@@ -45,8 +45,39 @@ ENEMY_BULLET = [
 ]
 
 
+# Missile del giocatore (16x8, hitbox 10x4, muso a destra): corpo d'acciaio,
+# alette blu (tono "amico" del pickup missile), ogiva arancio e scarico
+# giallo che tremola nei 2 frame. Meta' alta, specchiata.
+MISSILE_TOP = [
+    """
+................
+................
+....BbD.........
+..Juydb5666667oF
+""",
+    """
+................
+................
+....BbD.........
+.jyYYdb5666667oF
+""",
+]
+
+
+def _missile(top):
+    g = pk.from_ascii(top, LEGEND, width=16)
+    return pk.mirror_half_v(g, shade_delta=-1)
+
+
 def sprites():
     return [
+        pk.SpriteDef(
+            name="missile",
+            frames=[_missile(t) for t in MISSILE_TOP],
+            hitbox=(10, 4),
+            fps=12,
+            group="projectile",
+        ),
         pk.SpriteDef(
             name="bullet_player",
             frames=[pk.from_ascii(PLAYER_BULLET, LEGEND, width=12)],

@@ -3,9 +3,11 @@
     venv/Scripts/python.exe tools/mock_scene.py [--frames-only] [--no-gif]
 
 Scrive in build/art_preview/:
-- `mock_scene.png` e `mock_scene_x3.png`: un frame 640x360 con bioma City,
-  nave giocatore e nave AI, Drone (uno in hit-flash, uno elite), proiettili,
-  esplosione M, pickup, particelle, bloom e HUD in font bitmap;
+- `mock_scene.png` e `mock_scene_x3.png`: un frame 640x360 con bioma City
+  (insegne, finestre e auto animate), nave giocatore al tier 6 e nave AI al
+  tier 3, i 6 archetipi nemici (Drone in formazione, Weaver, Diver,
+  Charger, Gunner in hit-flash, Bulwark), asteroidi di 4 taglie, missili,
+  pickup, esplosioni S/M/L, particelle, bloom e HUD in font bitmap;
 - `mock_animation.gif` (~2 s a 30 fps, x2) e i frame PNG in
   `mock_animation/` se Pillow non c'e' (o con `--frames-only`);
 - `city_biome.png`: la tile completa 1280x360 e, sotto, i 5 layer separati;
@@ -53,83 +55,135 @@ class MockScene:
         self.big = BitmapFont(self.atlas, "display")
         self.surface = pygame.Surface((640, 360)).convert()
         self.tick = 0
+        self._hud_static = self._build_hud()
+        self._hud_static.set_colorkey((255, 0, 255), pygame.RLEACCEL)
+        self._life = self.atlas.get("hud_life").frames[0]
 
     # posizioni come funzioni del tick: la scena e' riproducibile da ogni tick
     def _player_y(self, t):
         return 170 + 46 * math.sin(t / 34)
 
+    # esplosioni in ciclo: (sprite, x, y, frame, periodo in tick, sfasamento)
+    EXPLOSIONS = (("explosion_l", 452, 214, 14, 54, 0),
+                  ("explosion_m", 330, 120, 10, 40, 17),
+                  ("explosion_s", 560, 300, 8, 24, 5),
+                  ("explosion_s", 250, 260, 8, 30, 21))
+
     def items(self, t):
         R = self.pg.Rect
         out = []
-        # pickup che deriva
-        out.append(("pickup_power", R(470 - (t * 0.6) % 520, 118, 12, 12), None, None))
-        out.append(("pickup_power", R(560 - (t * 0.6 + 260) % 520, 292, 12, 12), "missile", None))
-        # nemici in formazione a onda
-        for i in range(6):
+        # asteroidi: campo che deriva lento, dal grande al piccolo
+        for kind, x0, y, v, hb in (("asteroid_xl0", 700, 70, 0.35, 38),
+                                   ("asteroid_l1", 900, 318, 0.5, 26),
+                                   ("asteroid_m2", 560, 40, 0.7, 16),
+                                   ("asteroid_m0", 820, 150, 0.6, 16),
+                                   ("asteroid_s1", 600, 120, 0.9, 10),
+                                   ("asteroid_s2", 760, 250, 1.0, 10)):
+            x = 700 - ((700 - x0) + t * v) % 760
+            out.append((kind, R(x - hb // 2, y - hb // 2, hb, hb), None, None))
+        # pickup che derivano
+        for i, (kind, y) in enumerate((("pickup_weapon", 118), ("pickup_shield", 292),
+                                       ("pickup_missile", 206))):
+            x = 640 - ((t * 0.6 + i * 210) % 680)
+            out.append((kind, R(x - 6, y - 6, 12, 12), None, None))
+        # Bulwark che avanza piano e Gunner fermo che spara
+        bx = 560 - (t * 0.25) % 40
+        out.append(("bulwark", R(bx - 19, 236 - 15, 38, 30), None, None))
+        out.append(("gunner", R(540 - 11, 118 - 10, 22, 20),
+                    "flash" if (t // 3) % 9 == 0 else None, None))
+        for k in range(3):
+            age = (t + k * 20) % 60
+            out.append(("bullet_enemy", R(522 - age * 3 - 2, 118 - 2 + (k - 1) * age // 12, 4, 4),
+                        None, None))
+        # Drone in formazione a onda
+        for i in range(4):
             x = 660 - ((t * 1.4 + i * 70) % 560)
-            y = 120 + i * 26 + 18 * math.sin((t + i * 22) / 20)
-            variant = "elite" if i == 4 else None
-            if i == 2 and (t // 3) % 6 == 0:
-                variant = "flash"
+            y = 150 + i * 30 + 18 * math.sin((t + i * 22) / 20)
+            variant = "elite" if i == 3 else None
             out.append(("drone", R(x - 9, y - 7, 18, 14), variant, None))
-            # proiettili nemici sparati dal drone
-            for k in range(2):
-                age = (t + i * 17 + k * 30) % 60
-                bx = x - 12 - age * 2.6
-                by = y + (k * 2 - 1) * age * 0.35
-                if bx > -10:
-                    out.append(("bullet_enemy", R(bx - 2, by - 2, 4, 4), None, None))
-        # navi: giocatore e AI, frame di banking dalla velocita' verticale
-        for kind_var, base_x, phase in ((None, 150, 0.0), ("ai", 104, 2.1)):
-            y = self._player_y(t + phase * 30) + (60 if kind_var else 0)
-            vy = y - (self._player_y(t - 1 + phase * 30) + (60 if kind_var else 0))
+            age = (t + i * 17) % 60
+            bx = x - 12 - age * 2.6
+            if bx > -10:
+                out.append(("bullet_enemy", R(bx - 2, y - 2, 4, 4), None, None))
+        # coppia di Weaver sinuosi
+        for i in range(2):
+            x = 680 - ((t * 1.1 + i * 36) % 720)
+            y = 52 + 28 * math.sin((t + i * 30) / 16)
+            out.append(("weaver", R(x - 10, y - 7, 20, 14), "elite" if i else None, None))
+        # Diver in picchiata e Charger in carica
+        dx = 700 - (t * 3.2) % 820
+        out.append(("diver", R(dx - 11, 150 + (700 - dx) * 0.18 - 4, 22, 8), None, None))
+        cx = 720 - (t * 2.2) % 840
+        out.append(("charger", R(cx - 12, 316 - 8, 24, 16), None, None))
+        # navi: giocatore al tier 6 (STAR) e AI al tier 3
+        for kind, var, base_x, phase, off in (("ship_t6", None, 150, 0.0, 0),
+                                              ("ship_t3", "ai", 96, 2.1, 70)):
+            y = self._player_y(t + phase * 30) + off
+            vy = y - (self._player_y(t - 1 + phase * 30) + off)
             frame = 1 if vy < -0.6 else (2 if vy > 0.6 else 0)
-            out.append(("ship_t1", R(base_x - 11, y - 5, 22, 10), kind_var, frame))
-            # raffica di proiettili
-            for k in range(6):
-                age = (t + k * 9 + (4 if kind_var else 0)) % 54
-                bx = base_x + 26 + age * 9
+            out.append((kind, R(base_x - 11, y - 5, 22, 10), var, frame))
+            lanes = (-12, -6, 0, 6, 12) if kind == "ship_t6" else (-5, 0, 5)
+            for k in range(5):
+                age = (t + k * 11 + (4 if var else 0)) % 54
+                bx = base_x + 30 + age * 9
                 if bx < 650:
-                    out.append(("bullet_player", R(bx - 4, y - 1, 8, 2), None, None))
-        # esplosione in ciclo (10 frame a 20 fps = 30 tick)
-        cyc = t % 36
-        if cyc < 30:
-            ex = 420 + 40 * math.sin(t // 36)
-            out.append(("explosion_m", R(ex, 196, 0, 0), None, cyc // 3))
+                    for ly in lanes:
+                        out.append(("bullet_player", R(bx - 4, y - 1 + ly * (1 + age / 40), 8, 2),
+                                    None, None))
+            # missile che parte ogni 40 tick
+            age = (t + int(phase * 10)) % 40
+            out.append(("missile", R(base_x + 14 + age * 7, y + 10 + age * 0.4 - 2, 10, 4),
+                        None, None))
+        # esplosioni di taglie diverse
+        for kind, ex, ey, n, period, ph in self.EXPLOSIONS:
+            cyc = (t + ph) % period
+            fr = cyc * n // (period - 4)
+            if fr < n:
+                out.append((kind, R(ex, ey, 0, 0), None, fr))
         return out
 
     def step(self, t):
         """Fa avanzare gli effetti al tick t (scintille, scia, shake)."""
         fx = self.fx
-        if t % 36 == 0:
-            ex = 420 + 40 * math.sin(t // 36)
-            fx.burst(ex, 196, 22, ramp="or", speed=(0.8, 3.2))
-            fx.burst(ex, 196, 8, ramp="ye", speed=(0.4, 1.4), size=2)
-            fx.shake(0.35)
+        for kind, ex, ey, _n, period, ph in self.EXPLOSIONS:
+            if (t + ph) % period == 0:
+                big = kind == "explosion_l"
+                fx.burst(ex, ey, 30 if big else 12, ramp="or", speed=(0.8, 3.6 if big else 2.4))
+                fx.burst(ex, ey, 10 if big else 4, ramp="ye", speed=(0.4, 1.4), size=2)
+                if big:
+                    fx.burst(ex, ey, 14, ramp="vi", speed=(0.3, 1.2), life=(24, 40), size=2)
+                    fx.shake(0.45)
         if t % 3 == 0:
-            for base_x, off in ((150, 0), (104, 60)):
+            for base_x, off, ramp in ((150, 0, "cy"), (96, 70, "gr")):
                 y = self._player_y(t + (2.1 * 30 if off else 0)) + off
-                fx.trail(base_x - 26, y, ramp="or" if not off else "gr")
+                fx.trail(base_x - 34, y, ramp=ramp)
         fx.update()
 
     def overlay(self, surf):
+        """HUD: le scritte fisse sono pre-renderizzate in `_hud_static`."""
         C = self.C
-        big, small = self.big, self.small
-        big.render_to(surf, (8, 6), "SCORE", C["cy3"], shadow=C["n0"])
-        big.render_to(surf, (8, 17), f"{12450 + self.tick * 10:07d}", C["n7"], shadow=C["n0"])
-        big.render_to(surf, (632, 6), "HI-SCORE", C["ye3"], shadow=C["n0"], align="right")
-        big.render_to(surf, (632, 17), "0098000", C["n7"], shadow=C["n0"], align="right")
-        # vite
-        life = self.atlas.get("hud_life").frames[0]
+        surf.blit(self._hud_static, (0, 0))
+        self.big.render_to(surf, (8, 17), f"{12450 + self.tick * 10:07d}", C["n7"], shadow=C["n0"])
+        life = self._life
         for i in range(3):
             surf.blit(life, (8 + i * 15, 28))
-        small.render_to(surf, (320, 8), "WEAPON", C["n6"], shadow=C["n0"], align="center")
         for i in range(10):
-            c = C["ye3"] if i < 4 else C["n3"]
             surf.fill(C["n0"], (290 + i * 6, 18, 5, 5))
-            surf.fill(c, (291 + i * 6, 19, 3, 3))
-        small.render_to(surf, (8, 350), "MISSILES 3   BOMBS 2", C["n6"], shadow=C["n0"])
-        small.render_to(surf, (632, 350), "STAGE 1  NEON CITY", C["mg3"], shadow=C["n0"], align="right")
+            surf.fill(C["ye3"] if i < 10 else C["n3"], (291 + i * 6, 19, 3, 3))
+
+    def _build_hud(self):
+        pg, C = self.pg, self.C
+        s = pg.Surface((640, 360))
+        s.fill((255, 0, 255))
+        s.set_colorkey((255, 0, 255))
+        big, small = self.big, self.small
+        big.render_to(s, (8, 6), "SCORE", C["cy3"], shadow=C["n0"])
+        big.render_to(s, (632, 6), "HI-SCORE", C["ye3"], shadow=C["n0"], align="right")
+        big.render_to(s, (632, 17), "0098000", C["n7"], shadow=C["n0"], align="right")
+        small.render_to(s, (320, 8), "WEAPON MAX - STAR", C["ye3"], shadow=C["n0"], align="center")
+        small.render_to(s, (8, 350), "MISSILES 3   BOMBS 2", C["n6"], shadow=C["n0"])
+        small.render_to(s, (632, 350), "STAGE 1  NEON CITY", C["mg3"], shadow=C["n0"], align="right")
+        return s.convert() if pg.display.get_surface() is not None else s
 
     def render(self, t):
         self.tick = t

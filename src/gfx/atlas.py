@@ -7,6 +7,14 @@ altrimenti restano come caricate: l'atlas e' usabile anche senza finestra.
 
 Chiavi: `nome` oppure `nome:variante` (`ship_t1:ai`, `drone:flash`).
 `get(kind, variant)` ricade sullo sprite base se la variante non esiste.
+
+Blit veloci: gli sprite hanno solo pixel opachi o trasparenti (lo garantisce
+tools/lint_assets.py), quindi con il display attivo ogni frame diventa una
+surface opaca con colorkey RLE (magenta, fuori palette) invece che alpha
+per pixel, e ogni frame emissivo una surface con colorkey nero (la pagina
+emissiva e' sommata su nero). Il risultato a schermo e' identico, il blit
+costa circa la meta'. Il font resta in alpha: `BitmapFont` tinge i glifi
+moltiplicando l'RGB, che sporcherebbe il colorkey.
 """
 
 import json
@@ -16,6 +24,18 @@ import pygame
 
 from src.paths import resource_path
 
+KEY = (255, 0, 255)  # colorkey dei frame convertiti: fuori palette
+
+
+def _keyed(sub, key):
+    """Copia opaca con colorkey RLE di un frame dell'atlas (solo alpha 0/255)."""
+    w, h = sub.get_size()
+    out = pygame.Surface((w, h)).convert()
+    out.fill(key)
+    out.blit(sub, (0, 0))
+    out.set_colorkey(key, pygame.RLEACCEL)
+    return out
+
 
 class Sprite:
     """Un'entita' dell'atlas: frame, frame emissivi e metadati."""
@@ -23,7 +43,7 @@ class Sprite:
     __slots__ = ("key", "size", "hitbox", "fps", "anchors", "attach", "group",
                  "frames", "emissive", "half")
 
-    def __init__(self, key, meta, image, emissive_image):
+    def __init__(self, key, meta, image, emissive_image, keyed=False):
         self.key = key
         self.size = tuple(meta["size"])
         self.hitbox = tuple(meta["hitbox"])
@@ -35,10 +55,16 @@ class Sprite:
         self.half = (w // 2, h // 2)
         self.frames = []
         self.emissive = []
+        keyed = keyed and self.group != "font"
         for (x, y), has_e in zip(meta["frames"], meta["emissive"]):
             r = pygame.Rect(x, y, w, h)
-            self.frames.append(image.subsurface(r))
-            self.emissive.append(emissive_image.subsurface(r) if has_e else None)
+            f = image.subsurface(r)
+            e = emissive_image.subsurface(r) if has_e else None
+            if keyed:
+                f = _keyed(f, KEY)
+                e = _keyed(e, (0, 0, 0)) if e is not None else None
+            self.frames.append(f)
+            self.emissive.append(e)
 
     def __len__(self):
         return len(self.frames)
@@ -67,7 +93,7 @@ class Atlas:
             emissive = emissive.convert_alpha()
         self.image = image
         self.emissive_image = emissive
-        self.sprites = {k: Sprite(k, m, image, emissive)
+        self.sprites = {k: Sprite(k, m, image, emissive, keyed=convert)
                         for k, m in self.meta["sprites"].items()}
         self.fonts = self.meta.get("fonts", {})
 

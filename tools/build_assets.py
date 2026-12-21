@@ -6,7 +6,7 @@
 Passi per ogni `SpriteDef`:
 1. outline n0 (se richiesto) su ogni frame;
 2. varianti di palette (`swaps`) e frame di hit-flash (`:flash`: sagoma n7
-   con l'outline scuro conservato);
+   con il solo outline esterno n0);
 3. impacchettamento a scaffali di tutti i frame in `sprites.png` (padding di
    1 px), con la stessa disposizione in `sprites_e.png` che contiene solo i
    pixel dei toni emissivi (pagina emissiva per il bloom);
@@ -66,8 +66,13 @@ def expand(defs):
         for var, mapping in d.swaps.items():
             out[f"{d.name}:{var}"] = (d, [pk.swap_ramps(f, mapping) for f in base])
         if d.flash:
-            keep = {"n0"} if d.outline else set()
-            out[f"{d.name}:flash"] = (d, [pk.silhouette(f, "n7", keep) for f in base])
+            # sagoma piena n7 con il solo outline esterno: i pixel n0 interni
+            # (dettagli scuri, toni specchiati) diventano bianchi anche loro
+            if d.outline:
+                flash = [pk.outline(pk.silhouette(f, "n7")) for f in d.frames]
+            else:
+                flash = [pk.silhouette(f, "n7") for f in base]
+            out[f"{d.name}:flash"] = (d, flash)
     return out
 
 

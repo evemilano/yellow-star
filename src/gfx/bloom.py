@@ -10,8 +10,11 @@ Pipeline:
    filtro a tenda sempre piu' largo, e la loro somma da' un alone stretto e
    luminoso piu' una coda larga e tenue. Costa ~0.15 ms contro ~0.5 ms di un
    solo `box_blur` a 160x90, e l'alone e' rotondo invece che quadrato;
-4. `smoothscale` di nuovo a piena risoluzione e somma sul target con
-   BLEND_ADD. Il bloom aggiunge solo l'alone: gli sprite sono gia' disegnati.
+4. risalita a piena risoluzione in due tempi: `smoothscale` a meta'
+   risoluzione (bilineare) e poi `scale` x2 (nearest), somma sul target con
+   BLEND_ADD. L'alone e' morbido, i blocchi 2x2 non si vedono e il passo
+   costa meno della meta' di uno `smoothscale` a 640x360 (~0.1 ms contro
+   ~0.23). Il bloom aggiunge solo l'alone: gli sprite sono gia' disegnati.
 
 Lo spike display (docs/spikes/display_640x360.md) ha misurato ~1.1 ms per la
 versione con box_blur; questa sta sotto gli 0.8 ms sulla stessa macchina.
@@ -34,6 +37,7 @@ class Bloom:
         for _ in range(levels):
             w, h = max(1, w // 2), max(1, h // 2)
             self.mips.append(pygame.Surface((w, h)))
+        self.half = pygame.Surface((max(1, self.size[0] // 2), max(1, self.size[1] // 2)))
         self.big = pygame.Surface(self.size)
         self.enabled = True
 
@@ -52,5 +56,6 @@ class Bloom:
             sm(mip, self.small_size, self.up)
             self.acc.blit(self.up, (0, 0), special_flags=pygame.BLEND_ADD)
             src = mip
-        sm(self.acc, self.size, self.big)
+        sm(self.acc, self.half.get_size(), self.half)
+        pygame.transform.scale(self.half, self.size, self.big)
         target.blit(self.big, dest, special_flags=pygame.BLEND_ADD)

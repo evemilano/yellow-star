@@ -17,6 +17,16 @@ in un thread):
 I layer oltre il cielo sono ritagliati alla fascia verticale che occupano e
 usano il colorkey (blit veloci, niente alpha per pixel: lo spike display ha
 misurato ~2.2 ms per 10 layer alpha a tutto schermo).
+
+Elementi animati, economici e deterministici (stato in funzione del tick,
+surface preparate in `build()`, nessuna allocazione in `draw()`):
+- insegne: cotte spente nel layer; la versione accesa con l'alone e' una
+  piccola surface a parte disegnata sopra quando e' accesa (fisse, a
+  intermittenza o che sfarfallano);
+- finestre che si accendono e si spengono con periodi lunghi (strato medio
+  e vicino);
+- auto volanti sullo strato medio, davanti allo skyline e dietro i palazzi
+  vicini, con fari, fanali e una scia corta.
 """
 
 import math
@@ -77,6 +87,13 @@ class _Patterns:
         surf.set_clip(old)
 
 
+def _keyed(surf):
+    """Copia convertita con colorkey (blit veloci) di una surface animata."""
+    out = surf.convert()
+    out.set_colorkey(KEY, pygame.RLEACCEL)
+    return out
+
+
 def _wrapped(rect):
     """Il rect e, se sborda a destra, la sua copia a x - W."""
     r = pygame.Rect(rect)
@@ -106,6 +123,11 @@ class CityBiome:
         self.rng = random.Random(seed)
         self.pat = _Patterns()
         self.layers = []
+        # elementi animati per layer (indice del layer -> lista)
+        self.signs = {2: [], 3: []}
+        self.windows = {2: [], 3: []}
+        self.cars = []
+        self._tick = 0
 
     # ------------------------------------------------------------------
     # Primitive con wrap
@@ -149,18 +171,26 @@ class CityBiome:
             for k in range(n):
                 y = y0 + k * 4
                 self.pat.fill(s, (0, y, W, min(4, y1 - y)), C[c1], (k + 0.5) / n)
-        # nuvole lontane: banchi a lente, piu' densi al centro, con le righe
-        # sfalsate in modo irregolare (niente righe dritte)
+        # nuvole lontane: banchi a lente fatti di ellissi annidate (piu' dense
+        # al centro), righe da 4 px allineate al pattern: niente linee dritte
+        # isolate (il banding a righe singole del vertical slice A1)
         for _ in range(7):
-            w = rng.randint(140, 320)
+            w = rng.randint(110, 230)
             x = rng.randrange(W)
-            y = rng.randint(70, 200)
-            rows = rng.randint(4, 7)
-            for j in range(rows):
-                k = 1 - abs(j - (rows - 1) / 2) / (rows / 2)
-                rw = int(w * (0.35 + 0.65 * k))
-                rx = x + (w - rw) // 2 + rng.randint(-18, 18)
-                self._dither(s, (rx, y + j * 2, rw, 2), C["vi1"], 0.06 + 0.22 * k)
+            y = rng.randint(70, 190)
+            hh = rng.randint(18, 32)
+            for frac, dens in ((1.0, 0.1), (0.7, 0.19), (0.42, 0.3)):
+                ry = hh * frac / 2
+                rx = w * frac / 2
+                cx = x + w / 2 + rng.randint(-10, 10)
+                cy = y + hh / 2
+                yy = int(cy - ry) - int(cy - ry) % 4
+                while yy < cy + ry:
+                    k = (yy + 2 - cy) / max(1.0, ry)
+                    half = rx * math.sqrt(max(0.0, 1 - k * k))
+                    if half > 3:
+                        self._dither(s, (int(cx - half), yy, int(2 * half), 4), C["vi1"], dens)
+                    yy += 4
         # stelle
         for _ in range(170):
             x, y = rng.randrange(W), rng.randint(0, 210)
@@ -264,6 +294,9 @@ class CityBiome:
                     if rng.random() < p:
                         c = lit if rng.random() < 0.85 else rng.choice(("cy2", "ye2", "n3"))
                         self._fill(s, C[c], (wx, wy, 2, 3))
+                    elif rng.random() < 0.05:
+                        # finestra che si accende e si spegne
+                        self.windows[2].append(self._window((wx, wy, 2, 3), lit))
             # cartellone sul tetto
             if bw > 40 and rng.random() < 0.45:
                 sw, sh = rng.randint(22, bw - 8), rng.randint(8, 12)
@@ -273,20 +306,9 @@ class CityBiome:
                 self._fill(s, C["n1"], (sr.right - 4, sr.bottom, 1, 8))
             x += bw + rng.randint(2, 14)
         for sr, ramp in signs:
-            self._halo(s, sr, C[f"{ramp}0"], C[f"{ramp}1"], steps=3, spread=2)
-            self._fill(s, C["n0"], sr)
-            self._fill(s, C[f"{ramp}2"], (sr.x, sr.y, sr.w, 1))
-            self._fill(s, C[f"{ramp}2"], (sr.x, sr.bottom - 1, sr.w, 1))
-            self._fill(s, C[f"{ramp}2"], (sr.x, sr.y, 1, sr.h))
-            self._fill(s, C[f"{ramp}2"], (sr.right - 1, sr.y, 1, sr.h))
-            # "scritta": blocchetti di 2-3 px
-            gx = sr.x + 3
-            while gx < sr.right - 4:
-                gw = rng.randint(2, 4)
-                for gy in range(sr.y + 3, sr.bottom - 3):
-                    if rng.random() < 0.7:
-                        self._fill(s, C[f"{ramp}1"], (gx, gy, gw, 1))
-                gx += gw + 2
+            self._sign_off(s, sr, ramp)
+            patch, pos = self._sign_patch(sr, ramp, vertical=False)
+            self.signs[2].append(self._anim_sign(patch, pos))
         return Layer(s, top, 0.25)
 
     def _near(self):
@@ -315,6 +337,10 @@ class CityBiome:
                             self._fill(s, C[f"{band}2"], (wx, wy + 1, 3, 1))
                 else:
                     self._fill(s, C["n1"], (r.x + 4, wy, bw - 12, 3))
+                    # in un piano spento qualcuno accende la luce ogni tanto
+                    for wx in range(r.x + 5, r.right - 12, 8):
+                        if rng.random() < 0.12:
+                            self.windows[3].append(self._window((wx, wy, 5, 3), f"{band}1"))
             # dettagli sul tetto: condizionatori e antenne
             for _ in range(rng.randint(1, 3)):
                 ux = r.x + rng.randint(4, bw - 12)
@@ -329,18 +355,9 @@ class CityBiome:
                 ramp = rng.choice(("mg", "cy", "or", "rd"))
                 sh = rng.randint(28, min(56, bh - 10))
                 sr = pygame.Rect(r.x + rng.choice((2, bw - 12)), r.y + rng.randint(6, 14), 9, sh)
-                self._halo(s, sr, C[f"{ramp}0"], C[f"{ramp}1"], steps=3, spread=2)
-                self._fill(s, C["n0"], sr)
-                self._fill(s, C[f"{ramp}2"], (sr.x, sr.y, 1, sh))
-                self._fill(s, C[f"{ramp}2"], (sr.right - 1, sr.y, 1, sh))
-                self._fill(s, C[f"{ramp}2"], (sr.x, sr.y, 9, 1))
-                self._fill(s, C[f"{ramp}2"], (sr.x, sr.bottom - 1, 9, 1))
-                # glifi 5x5 impilati
-                for gy in range(sr.y + 3, sr.bottom - 6, 7):
-                    for px in range(5):
-                        for py in range(5):
-                            if rng.random() < 0.45:
-                                self._fill(s, C[f"{ramp}2"], (sr.x + 2 + px, gy + py, 1, 1))
+                self._sign_off(s, sr, ramp)
+                patch, pos = self._sign_patch(sr, ramp, vertical=True)
+                self.signs[3].append(self._anim_sign(patch, pos))
             x += bw + rng.randint(30, 90)
         return Layer(s, top, 0.5)
 
@@ -383,10 +400,145 @@ class CityBiome:
         return Layer(s, top, 1.0)
 
     # ------------------------------------------------------------------
+    # Elementi animati (frame precalcolati, stato in funzione del tick)
+    # ------------------------------------------------------------------
+    def _window(self, rect, color):
+        """Finestra che si accende e si spegne: (x, y, w, h, rgb, periodo, fase)."""
+        rng = self.rng
+        x, y, w, h = rect
+        return (x % W, y, w, h, C[color], rng.randint(180, 720), rng.randrange(720))
+
+    def _sign_off(self, surf, sr, ramp):
+        """Insegna spenta, cotta nel layer: cassonetto scuro e tubi spenti
+        (tono 1 sul bordo, tono 0 dentro)."""
+        self._fill(surf, C["n0"], sr)
+        self._dither(surf, sr.inflate(-4, -4), C[f"{ramp}0"], 0.5)
+        for r in ((sr.x, sr.y, sr.w, 1), (sr.x, sr.bottom - 1, sr.w, 1),
+                  (sr.x, sr.y, 1, sr.h), (sr.right - 1, sr.y, 1, sr.h)):
+            self._fill(surf, C[f"{ramp}1"], r)
+
+    def _sign_patch(self, sr, ramp, vertical):
+        """Insegna accesa con l'alone, in una surface a parte (colorkey).
+
+        Ritorna (surface, posizione nel layer). Disegnata sopra l'insegna
+        spenta quando e' accesa: alone, cornice tono 2, scritta.
+        """
+        rng = self.rng
+        pad = 6
+        patch = pygame.Surface((sr.w + 2 * pad, sr.h + 2 * pad))
+        patch.fill(KEY)
+        patch.set_colorkey(KEY)
+        loc = pygame.Rect(pad, pad, sr.w, sr.h)
+        for i in range(3, 0, -1):
+            d = 0.12 + 0.5 * (3 - i) / 3
+            self.pat.fill(patch, loc.inflate(i * 4, i * 4), C[f"{ramp}0" if i > 1 else f"{ramp}1"], d)
+        patch.fill(C["n0"], loc)
+        edge = C[f"{ramp}2"]
+        for r in ((loc.x, loc.y, loc.w, 1), (loc.x, loc.bottom - 1, loc.w, 1),
+                  (loc.x, loc.y, 1, loc.h), (loc.right - 1, loc.y, 1, loc.h)):
+            patch.fill(edge, r)
+        if vertical:
+            # glifi 5x5 impilati
+            for gy in range(loc.y + 3, loc.bottom - 6, 7):
+                for px in range(5):
+                    for py in range(5):
+                        if rng.random() < 0.45:
+                            patch.fill(edge, (loc.x + 2 + px, gy + py, 1, 1))
+        else:
+            # "scritta": blocchetti di 2-4 px
+            gx = loc.x + 3
+            while gx < loc.right - 4:
+                gw = rng.randint(2, 4)
+                for gy in range(loc.y + 3, loc.bottom - 3):
+                    if rng.random() < 0.7:
+                        patch.fill(C[f"{ramp}1"], (gx, gy, gw, 1))
+                gx += gw + 2
+        return patch, ((sr.x - pad) % W, sr.y - pad)
+
+    def _anim_sign(self, patch, pos):
+        """Comportamento dell'insegna: fissa, a intermittenza o che sfarfalla."""
+        rng = self.rng
+        k = rng.random()
+        if k < 0.4:
+            mode, period, duty = 0, 1, 1
+        elif k < 0.75:
+            mode, period = 1, rng.randint(50, 140)
+            duty = int(period * rng.uniform(0.55, 0.8))
+        else:
+            mode, period, duty = 2, rng.randint(150, 400), 0
+        return (patch, pos[0], pos[1], patch.get_width(), mode, period, duty,
+                rng.randrange(400))
+
+    def _build_cars(self):
+        """Auto volanti sullo strato medio: 3 sagome per verso, 10 auto."""
+        rng = self.rng
+        shapes = []
+        for body, light in (("n2", "ye2"), ("bl0", "cy2"), ("n1", "ye2")):
+            s = pygame.Surface((11, 3))
+            s.fill(KEY)
+            s.set_colorkey(KEY)
+            s.fill(C["n3"], (6, 0, 3, 1))           # tettuccio
+            s.fill(C[body], (5, 1, 5, 1))
+            s.fill(C["n1"], (6, 2, 3, 1))
+            s.fill(C["rd2"], (4, 1, 1, 1))          # fanale posteriore
+            s.fill(C[light], (10, 1, 1, 1))         # faro
+            for x, c in ((0, "rd0"), (2, "rd0"), (3, "rd1")):
+                s.fill(C[c], (x, 1, 1, 1))          # scia
+            shapes.append((s, pygame.transform.flip(s, True, False)))
+        self.cars = []
+        for _ in range(10):
+            right, left = shapes[rng.randrange(len(shapes))]
+            v = rng.uniform(0.35, 1.1) * rng.choice((-1, 1))
+            y = rng.randint(28, 112)               # nel layer medio (top 120)
+            self.cars.append((right if v > 0 else left, rng.randrange(W), y, v))
+
+    def anim_surfaces(self):
+        """Surface degli elementi animati (per il lint dei colori)."""
+        out = [c[0] for c in self.cars]
+        for lst in self.signs.values():
+            out.extend(sg[0] for sg in lst)
+        return out
+
+    @staticmethod
+    def _screen_x(lx, xoff, w, tw):
+        sx = (lx - xoff) % W
+        if sx >= tw:
+            sx -= W
+        if sx + w <= 0 or sx >= tw:
+            return None
+        return sx
+
+    def _draw_anim(self, target, i, xoff, y, tick, tw):
+        sx_of = self._screen_x
+        for (lx, ly, w, h, rgb, period, phase) in self.windows.get(i, ()):
+            if ((tick + phase) // period) % 2 == 0:
+                sx = sx_of(lx, xoff, w, tw)
+                if sx is not None:
+                    target.fill(rgb, (sx, y + ly, w, h))
+        for (patch, lx, ly, w, mode, period, duty, phase) in self.signs.get(i, ()):
+            if mode == 1 and (tick + phase) % period >= duty:
+                continue
+            if mode == 2:
+                g = (tick + phase) % period
+                if g < 9 and g % 3 != 2:
+                    continue
+            sx = sx_of(lx, xoff, w, tw)
+            if sx is not None:
+                target.blit(patch, (sx, y + ly))
+        if i == 2:
+            for (surf, x0, ly, v) in self.cars:
+                sx = sx_of(int(x0 + v * tick) % W, xoff, 11, tw)
+                if sx is not None:
+                    target.blit(surf, (sx, y + ly))
+
+    # ------------------------------------------------------------------
     def build(self):
         """Costruisce i 5 layer (sicuro in un thread: niente convert)."""
+        self.signs = {2: [], 3: []}
+        self.windows = {2: [], 3: []}
         self.layers = [self._sky(), self._far_skyline(), self._mid_skyline(),
                        self._near(), self._highway()]
+        self._build_cars()
         return self
 
     def prepare(self):
@@ -397,14 +549,22 @@ class CityBiome:
             L.surface = L.surface.convert()
             if not L.opaque:
                 L.surface.set_colorkey(KEY, pygame.RLEACCEL)
+        for i, lst in self.signs.items():
+            self.signs[i] = [(_keyed(sg[0]),) + sg[1:] for sg in lst]
+        self.cars = [(_keyed(c[0]),) + c[1:] for c in self.cars]
         return self
 
-    def draw(self, target, scroll, offset=(0, 0)):
+    def draw(self, target, scroll, offset=(0, 0), tick=None):
         """Disegna i layer; `scroll` in pixel percorsi dal primo piano.
 
         Lo shake (`offset`) sposta i layer in orizzontale con il wrap della
         tile, in verticale tutti tranne il cielo (nessun bordo scoperto).
+        `tick` anima insegne, finestre e auto; senza, il bioma conta da se'
+        le chiamate (una per frame disegnato). Nessuna surface creata qui.
         """
+        if tick is None:
+            tick = self._tick
+            self._tick += 1
         ox, oy = offset
         tw = target.get_width()
         for i, L in enumerate(self.layers):
@@ -413,10 +573,14 @@ class CityBiome:
             target.blit(L.surface, (-x, y))
             if W - x < tw:
                 target.blit(L.surface, (W - x, y))
+            if i == 2 or i == 3:
+                self._draw_anim(target, i, x, y, tick, tw)
 
     def render_full(self):
         """Tutta la tile 1280x360 composta (anteprima e lint)."""
         out = pygame.Surface((W, H))
-        for L in self.layers:
+        for i, L in enumerate(self.layers):
             out.blit(L.surface, (0, L.y))
+            if i == 2 or i == 3:
+                self._draw_anim(out, i, 0, L.y, 0, W)
         return out

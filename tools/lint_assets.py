@@ -5,7 +5,8 @@
 Controlli:
 - **colori fuori palette**: ogni pixel opaco di sprites.png e sprites_e.png
   e' un colore della palette con alpha 255 (niente semitrasparenze); i layer
-  del bioma City usano solo `palette.BACKGROUND` (meta' scura);
+  del bioma City e le sue surface animate (insegne, auto) usano solo
+  `palette.BACKGROUND` (meta' scura);
 - **pagina emissiva coerente**: un pixel e' nella pagina emissiva se e solo
   se nella principale ha un tono emissivo (o uno degli `emissive_colors`
   dello sprite), con lo stesso colore;
@@ -116,13 +117,15 @@ def lint_city(errors, seed=0):
 
     allowed = {pal.COLORS[n] for n in pal.BACKGROUND}
     city = CityBiome(seed).build()
-    for i, L in enumerate(city.layers):
-        for r, g, b, _a in _surface_colors(L.surface):
-            if (r, g, b) == KEY and not L.opaque:
+    surfaces = [(f"layer {i}", L.surface, not L.opaque) for i, L in enumerate(city.layers)]
+    surfaces += [(f"animazione {i}", s, True) for i, s in enumerate(city.anim_surfaces())]
+    for label, surf, keyed in surfaces:
+        for r, g, b, _a in _surface_colors(surf):
+            if (r, g, b) == KEY and keyed:
                 continue
             if (r, g, b) not in allowed:
                 name = pal.RGB_TO_NAME.get((r, g, b), "fuori palette")
-                errors.append(f"city layer {i}: colore #{r:02x}{g:02x}{b:02x} ({name}) "
+                errors.append(f"city {label}: colore #{r:02x}{g:02x}{b:02x} ({name}) "
                               "non ammesso negli sfondi")
 
 
