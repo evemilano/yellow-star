@@ -61,6 +61,73 @@ def test_atlas_headless(atlas):
     assert raw.get("ship_t1").frames[0].get_size() == (48, 24)
 
 
+def test_nave_6_tier_stessa_hitbox(atlas):
+    from assets_src import archetypes as A
+
+    sizes = []
+    for t in range(1, 7):
+        for key in (f"ship_t{t}", f"ship_t{t}:ai", f"ship_t{t}:flash"):
+            assert key in atlas, key
+        ship = atlas.get(f"ship_t{t}")
+        assert ship.hitbox == (22, 10) and len(ship) == 3
+        assert ship.size == A.PLAYER["tiers"][t]
+        sizes.append(ship.size[0] * ship.size[1])
+        # ogni fiamma agganciata esiste e ha la sua ancora
+        assert ship.attach
+        for att in ship.attach:
+            assert att["sprite"] in atlas and att["anchor"] in ship.anchors
+    assert sizes == sorted(sizes) and sizes[0] < sizes[-1]
+    assert atlas.get("ship_t6").size == (64, 32)
+    assert any(a["sprite"] == "ship_aura_t6" for a in atlas.get("ship_t6").attach)
+    # piu' motori salendo di tier
+    assert len(atlas.get("ship_t1").attach) < len(atlas.get("ship_t4").attach)
+    lv = [A.tier_for_weapon(n) for n in range(11)]
+    assert lv == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]
+
+
+def test_archetipi_nemici_e_oggetti(atlas):
+    from assets_src import archetypes as A
+
+    assert set(A.ENEMIES) == {"drone", "weaver", "diver", "charger", "gunner", "bulwark"}
+    for kind, spec in A.ENEMIES.items():
+        spr = atlas.get(kind)
+        assert spr.size == spec["canvas"] and spr.hitbox == spec["hitbox"], kind
+        assert len(spr) == 2
+        for var in ("flash", "elite"):
+            assert f"{kind}:{var}" in atlas
+    for size, spec in A.ASTEROIDS.items():
+        for form in range(A.ASTEROID_SHAPES):
+            spr = atlas.get(f"asteroid_{size}{form}")
+            assert spr.size == spec["canvas"] and spr.hitbox == spec["hitbox"]
+            assert len(spr) == A.ASTEROID_FRAMES
+    for kind in A.PICKUPS:
+        spr = atlas.get(f"pickup_{kind}")
+        assert spr.size == (16, 16) and spr.hitbox == (12, 12) and len(spr) == 4
+    assert len(atlas.get("missile")) == 2 and atlas.get("missile").hitbox == (10, 4)
+    for name, spec in A.EXPLOSIONS.items():
+        spr = atlas.get(name)
+        assert spr.size == spec["canvas"] and len(spr) == spec["frames"]
+
+
+def test_flash_senza_neri_interni():
+    """Il frame di hit-flash e' una sagoma piena: l'unico n0 e' l'outline."""
+    from tools import build_assets
+    from tools import pixelkit as pk
+
+    entries = build_assets.expand(build_assets.load_defs())
+    for key, (d, frames) in entries.items():
+        if not key.endswith(":flash"):
+            continue
+        for raw, f in zip(d.frames, frames):
+            for y, row in enumerate(f):
+                for x, c in enumerate(row):
+                    if raw[y][x] is not None:
+                        assert c == "n7", (key, x, y, c)
+                    else:
+                        assert c in (None, "n0"), (key, x, y, c)
+            assert pk.colors_used(f) <= {"n0", "n7"}
+
+
 def test_font(atlas):
     small = BitmapFont(atlas, "small")
     big = BitmapFont(atlas, "display")
@@ -101,12 +168,12 @@ def test_renderer_scena_di_prova(atlas):
     r2 = Renderer(atlas, bloom=False)
     r2.draw(probe, [("bullet_enemy", pygame.Rect(318, 178, 4, 4), None, 0)])
     assert probe.get_at((320, 180))[:3] == pal.COLORS["n7"]
-    # il canvas 8x8 (outline compreso) occupa esattamente 316..323
+    # il canvas 10x10 (outline compreso) occupa esattamente 315..324
     # (draw_item: draw() riempirebbe lo sfondo con n0, il colore dell'outline)
     probe.fill((0, 0, 0))
     r2.draw_item(probe, "bullet_enemy", pygame.Rect(318, 178, 4, 4), frame=0)
     probe.set_colorkey((0, 0, 0))
-    assert pygame.mask.from_surface(probe).get_bounding_rects() == [pygame.Rect(316, 176, 8, 8)]
+    assert pygame.mask.from_surface(probe).get_bounding_rects() == [pygame.Rect(315, 175, 10, 10)]
     # rect di dimensioni dispari: la hitbox resta dove la mette il lint
     # (w//2 - hw//2 dal bordo del canvas)
     probe.fill((0, 0, 0))
@@ -134,6 +201,27 @@ def test_city_deterministica_e_a_tile():
     a.prepare().draw(t, scroll=(CITY_W - 100) / 0.04, offset=(3, -2))
     raw = pygame.image.tobytes(t, "RGB")
     assert bytes((255, 0, 255)) * 1 not in raw[:3 * 640]  # prima riga senza buchi
+
+
+def test_city_animata_deterministica():
+    """Insegne, finestre e auto dipendono solo dal tick: stesso tick, stessa
+    immagine; tick diversi cambiano qualcosa; draw() non crea surface."""
+    a = CityBiome(4).build().prepare()
+    b = CityBiome(4).build().prepare()
+    assert a.signs[2] and a.signs[3] and a.windows[3] and a.cars
+    ta, tb = pygame.Surface((640, 360)), pygame.Surface((640, 360))
+    frames = set()
+    for tick in (0, 37, 211, 640):
+        a.draw(ta, scroll=900, tick=tick)
+        b.draw(tb, scroll=900, tick=tick)
+        ra = pygame.image.tobytes(ta, "RGB")
+        assert ra == pygame.image.tobytes(tb, "RGB")
+        frames.add(ra)
+    assert len(frames) > 1
+    # senza tick il bioma conta da se' i frame
+    a.draw(ta, scroll=0)
+    a.draw(ta, scroll=0)
+    assert a._tick == 2
 
 
 def test_city_build_in_un_thread():

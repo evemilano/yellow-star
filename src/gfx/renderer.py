@@ -49,8 +49,30 @@ class Renderer:
         self.clear_color = pal.COLORS["n0"]
         self.debug_hitboxes = False
         self.stats = {"sprites": 0}
+        # (kind, variant) -> (sprite, agganci risolti): niente lookup, f-string
+        # o liste create a ogni item
+        self._resolved = {}
+        self._count = 0
         # Segnaposto per i kind senza sprite nell'atlas (src/gfx/placeholder.py)
         self._placeholders = {}
+
+    def _resolve(self, kind, variant, rect=None):
+        if kind not in self.atlas.sprites:
+            # kind senza sprite nell'atlas: segnaposto (gia' in cache), senza agganci
+            return self.sprite(kind, variant, rect), (), ()
+        key = (kind, variant)
+        r = self._resolved.get(key)
+        if r is None:
+            spr = self.atlas.get(kind, variant)
+            behind, front = [], []
+            for att in spr.attach:
+                sub = self.atlas.get(att["sprite"], variant)
+                ax, ay = spr.anchors.get(att["anchor"], (0, 0))
+                ox, oy = sub.anchors.get("origin", sub.half)
+                (behind if att.get("behind", True) else front).append((sub, ax - ox, ay - oy))
+            r = (spr, tuple(behind), tuple(front))
+            self._resolved[key] = r
+        return r
 
     def sprite(self, kind, variant=None, rect=None):
         """Sprite dell'atlas, o il segnaposto del kind se l'atlas non lo ha.
@@ -88,29 +110,25 @@ class Renderer:
         e = spr.emissive[idx]
         if emit and e is not None:
             self.emissive.blit(e, (x, y))
-        self.stats["sprites"] += 1
+        self._count += 1
 
     def draw_item(self, target, kind, rect, variant=None, frame=None, tick=0,
                   offset=(0, 0), emit=True):
-        spr = self.sprite(kind, variant, rect)
-        cx, cy = _center(rect)
+        spr, behind, front = self._resolve(kind, variant, rect)
+        if hasattr(rect, "centerx"):
+            cx, cy = rect.centerx, rect.centery
+        else:
+            cx, cy = _center(rect)
         hw, hh = spr.half
         x = cx - hw + offset[0]
         y = cy - hh + offset[1]
-        idx = spr.frame_at(frame, tick, self.fps_tick)
-        after = []
-        for att in spr.attach:
-            sub = self.atlas.get(att["sprite"], variant)
-            ax, ay = spr.anchors.get(att["anchor"], (0, 0))
-            ox, oy = sub.anchors.get("origin", sub.half)
-            job = (sub, sub.frame_at(None, tick, self.fps_tick), x + ax - ox, y + ay - oy)
-            if att.get("behind", True):
-                self._blit_sprite(target, *job, emit)
-            else:
-                after.append(job)
-        self._blit_sprite(target, spr, idx, x, y, emit)
-        for job in after:
-            self._blit_sprite(target, *job, emit)
+        fps_tick = self.fps_tick
+        for sub, dx, dy in behind:
+            self._blit_sprite(target, sub, sub.frame_at(None, tick, fps_tick), x + dx, y + dy, emit)
+        self._blit_sprite(target, spr, spr.frame_at(frame, tick, fps_tick), x, y, emit)
+        for sub, dx, dy in front:
+            self._blit_sprite(target, sub, sub.frame_at(None, tick, fps_tick), x + dx, y + dy, emit)
+        self.stats["sprites"] = self._count
         if self.debug_hitboxes and spr.hitbox[0]:
             bw, bh = spr.hitbox
             pygame.draw.rect(target, pal.COLORS["gr3"],
@@ -125,6 +143,7 @@ class Renderer:
         spento). `overlay(target)`, se dato, e' chiamato dopo il bloom e
         prima del flash (HUD: testo nitido, senza alone).
         """
+        self._count = 0
         self.stats["sprites"] = 0
         offset = fx.offset() if fx is not None else (0, 0)
         if background is not None:
