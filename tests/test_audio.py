@@ -14,9 +14,13 @@ from src import audio
 from tools.audio import analyze
 
 AUDIO_DIR = analyze.AUDIO_DIR
+SHOT_TIERS = [f"shoot_t{k}" for k in range(1, 7)]
+EXPLOSIONS = ["explosion", "explosion_s", "explosion_m", "explosion_l"]
 EXPECTED_EVENTS = {"shoot", "explosion", "powerup", "player_hit", "missile", "bomb",
-                   "shield_hit", "shield_break", "level_up", "game_over"}
+                   "shield_hit", "shield_break", "level_up", "game_over",
+                   *SHOT_TIERS, "explosion_s", "explosion_m", "explosion_l"}
 MAX_ASSETS_BYTES = 6_000_000
+EXPL_BOMB_MIN_DISTANCE_DB = 8.0   # le vecchie esplosioni stavano a 5.8-7.4 dalla bomba
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +43,10 @@ def test_manifest_covers_all_events(manifest):
     variants = lambda ev: [r for r, e in files.items() if e["event"] == ev]  # noqa: E731
     assert len(variants("shoot")) == 3
     assert len(variants("explosion")) == 3
+    for ev in SHOT_TIERS:
+        assert sorted(variants(ev)) == [f"sfx/{ev}_a.wav", f"sfx/{ev}_b.wav"]
+    for size in "sml":
+        assert variants(f"explosion_{size}") == [f"sfx/explosion_{size}.wav"]
     music = {e["event"]: e for e in files.values() if e["kind"] == "music"}
     assert {"title", "menu"} <= set(music)
     assert music["title"]["group"] == music["menu"]["group"]
@@ -83,7 +91,8 @@ def test_manifest_matches_files(manifest):
 
 def test_sfx_synthesis_is_deterministic(manifest):
     from tools.audio import build_audio
-    built = build_audio.build_sfx({"shoot", "shield_hit", "explosion_2"})
+    built = build_audio.build_sfx({"shoot", "shield_hit", "explosion_2", "shoot_t6", "explosion_l",
+                                   "bomb"})
     assert built
     for rel, (_, entry) in built.items():
         assert entry["pcm_sha256"] == manifest["files"][rel]["pcm_sha256"], rel
@@ -96,15 +105,21 @@ def test_title_score_lints_clean():
     assert errors == []
 
 
-def _effective_lufs(manifest, event):
-    """Loudness K-weighted piu' alta tra le varianti, col volume di SOUND_DEFS."""
+def _variant_lufs(manifest, event):
+    """Loudness K-weighted di ogni variante, col volume di SOUND_DEFS."""
     import math
-    best = -200.0
+    out = []
     for rel, e in manifest["files"].items():
         if e.get("event") == event and e["kind"] == "sfx":
             x, sr = analyze.read_audio(os.path.join(AUDIO_DIR, rel))
-            best = max(best, analyze.momentary_lufs(x, sr))
-    return best + 20 * math.log10(audio.SOUND_DEFS[event].volume)
+            out.append(analyze.momentary_lufs(x, sr))
+    assert out, event
+    return [v + 20 * math.log10(audio.SOUND_DEFS[event].volume) for v in out]
+
+
+def _effective_lufs(manifest, event):
+    """Loudness K-weighted piu' alta tra le varianti, col volume di SOUND_DEFS."""
+    return max(_variant_lufs(manifest, event))
 
 
 def test_shoot_below_explosion(manifest):
@@ -116,6 +131,107 @@ def test_shoot_below_explosion(manifest):
     longest_shot = max(e["duration_s"] for e in files.values() if e.get("event") == "shoot")
     shortest_expl = min(e["duration_s"] for e in files.values() if e.get("event") == "explosion")
     assert longest_shot < shortest_expl / 3
+
+
+def test_shot_tiers_below_explosions(manifest):
+    """Anche il tier piu' forte (variante piu' forte) resta 6 LU sotto la
+    variante piu' debole di ogni esplosione, e ogni sparo dura meno di 0.25 s."""
+    weakest_expl = min(min(_variant_lufs(manifest, ev)) for ev in EXPLOSIONS)
+    for ev in SHOT_TIERS + ["shoot"]:
+        assert _effective_lufs(manifest, ev) <= weakest_expl - 6.0, ev
+    for rel, e in manifest["files"].items():
+        if e["event"].startswith("shoot"):
+            assert e["duration_s"] < 0.25, rel
+
+
+def test_shot_tiers_crescendo(manifest):
+    """Dal t1 al t6 la loudness sale a gradini regolari; crescono bassi e bande occupate."""
+    import numpy as np
+    loud = [_effective_lufs(manifest, ev) for ev in SHOT_TIERS]
+    # ogni gradino sale di almeno 0.4 LU (0.17 tra t1 e t2 non si sentiva)
+    assert all(b >= a + 0.4 for a, b in zip(loud, loud[1:])), loud
+    assert 2.5 <= loud[-1] - loud[0] <= 4.0, loud
+    low, rich = [], []
+    for ev in SHOT_TIERS:
+        lo, ri = [], []
+        for rel, e in manifest["files"].items():
+            if e["event"] == ev:
+                x, sr = analyze.read_audio(os.path.join(AUDIO_DIR, rel))
+                prof = analyze.band_profile(x, sr)
+                lo.append(float(np.sum(10 ** (prof[:9] / 10))))      # sotto ~250 Hz
+                ri.append(int((prof >= prof.max() - 20).sum()))
+        low.append(np.mean(lo))
+        rich.append(np.mean(ri))
+    assert all(b > a for a, b in zip(low[1:], low[2:])), low
+    assert low[-1] > 0.3 and low[0] < 0.01, low
+    assert rich[-1] >= rich[0] + 5, rich
+
+
+def test_explosions_distinct_from_bomb(manifest):
+    """Esplosione = colpo secco e corto, bomba = evento lungo: spettri e durate diversi."""
+    bomb, sr = analyze.read_audio(os.path.join(AUDIO_DIR, "sfx/bomb.wav"))
+    files = manifest["files"]
+    for rel, e in files.items():
+        if e["event"] in EXPLOSIONS:
+            x, _ = analyze.read_audio(os.path.join(AUDIO_DIR, rel))
+            d = analyze.spectral_distance(x, bomb, sr)
+            assert d >= EXPL_BOMB_MIN_DISTANCE_DB, (rel, d)
+            assert e["duration_s"] <= 1.0, rel
+    assert 1.1 <= files["sfx/bomb.wav"]["duration_s"] <= 1.8
+    sizes = [files[f"sfx/explosion_{s}.wav"]["duration_s"] for s in "sml"]
+    assert sizes == sorted(sizes)
+
+
+def _decaying_noise(seed=1, seconds=0.6):
+    import numpy as np
+    from tools.audio.synth.filters import lowpass
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(seconds * 44100)) / 44100
+    x = lowpass(rng.standard_normal(len(t)), 3000.0) * np.exp(-t / 0.1)
+    x[0] = 0.0
+    return x, t
+
+
+def test_distortion_metrics_flag_saturation():
+    """Crest e campioni al limite separano un colpo pulito da uno saturato."""
+    import numpy as np
+    from tools.audio.build_audio import finish_sfx
+    x, t = _decaying_noise()
+    clean = finish_sfx(x, "sfx")
+    m, fails = analyze.analyze_signal(clean, 44100, "sfx")
+    assert not fails, fails
+    assert m["crest_db"] >= 9.0
+    # tanh x4 sul segnale gia' a livello: picchi schiacciati come nelle vecchie esplosioni
+    driven = finish_sfx(np.tanh(4.0 * x / np.abs(x).max()), "sfx")
+    md, fd = analyze.analyze_signal(driven, 44100, "sfx")
+    assert md["crest_db"] < analyze.CREST_MIN_DB
+    assert md["flat_pct"] > m["flat_pct"] * 2
+    assert any("crest" in f for f in fd)
+    # limiter che cavalca: segnale gia' a fondo scala per lunghi tratti
+    sq = np.sign(np.sin(2 * np.pi * 220.0 * t)) * np.exp(-t / 0.3) * 0.9
+    sq[0] = 0.0
+    ms, fs = analyze.analyze_signal(sq, 44100, "sfx")
+    assert ms["near_limit_pct"] > analyze.NEAR_LIMIT_MAX_PCT
+    assert any("ginocchio" in f for f in fs)
+    # la grana voluta (bitcrush del colpo subito) e' esentata solo dal crest
+    _, fg = analyze.analyze_signal(driven, 44100, "sfx", event="player_hit")
+    assert not any("crest" in f for f in fg)
+
+
+def test_finish_sfx_keeps_transients_whole():
+    """Un transiente oltre il ginocchio non viene schiacciato: si rinuncia a livello."""
+    import numpy as np
+    from tools.audio.build_audio import HEADROOM_TRADE_DB, SOFT_CLIP_KNEE, finish_sfx
+    x, t = _decaying_noise(seed=2)
+    x[1:40] += np.hanning(39) * 40 * np.abs(x).max()          # schiocco di 1 ms
+    y = finish_sfx(x, "sfx")
+    _, target, tol = analyze.LEVEL_TARGETS["sfx"]
+    st = analyze._db(float(analyze.windowed_rms(y, 44100, 0.05, 0.01).max()))
+    assert target - HEADROOM_TRADE_DB - 0.2 <= st <= target + 0.2
+    assert abs(st - target) <= tol
+    knee = 10 ** (-1.5 / 20) * SOFT_CLIP_KNEE
+    assert np.abs(y).max() <= 10 ** (-1.5 / 20) + 1e-9
+    assert (np.abs(y) > knee).sum() < 40
 
 
 def test_title_theme_is_a_period():
@@ -231,6 +347,49 @@ def test_min_interval_and_variants():
         picks.append(am._last_variant["explosion"])
     assert all(a != b for a, b in zip(picks, picks[1:]))  # mai la stessa due volte
     assert len(set(picks)) == 3
+
+
+def test_burst_stacking_lowers_overlapping_voices():
+    """Esplosioni ravvicinate entrano via via piu' basse e la musica fa spazio;
+    il fuoco continuo (4-6 colpi al secondo) non viene attenuato."""
+    am, clock = _manager()
+    am.play_music("title", fade_ms=0)
+    gains = []
+    for ev in ("explosion_s", "explosion", "explosion_m", "explosion_s"):
+        assert am.play(ev) is not None
+        v = am._voices[-1]
+        gains.append(v.base_l / audio.SOUND_DEFS[ev].volume)
+        clock.t += 40
+    assert gains == pytest.approx([audio.stack_gain(k) for k in range(4)])
+    assert am._duck_target <= audio.BURST_DUCK["explosion"][1]
+    am2, clock2 = _manager()
+    for _ in range(12):
+        am2.play("shoot_t6")
+        v = am2._voices[-1]
+        assert v.base_l == pytest.approx(audio.SOUND_DEFS["shoot_t6"].volume)
+        clock2.t += 167
+    assert am2.duck_db == 0.0
+
+
+def test_burst_of_six_explosions_does_not_clip(tmp_path):
+    """Raffiche di 6 esplosioni in 200 ms, anche col title sotto: la somma
+    del mixer (simulata con l'AudioManager vero) resta sotto il fondo scala."""
+    from tools.audio import demos
+    for seed in (5, 10):
+        info = demos.render_explosions(path=str(tmp_path / f"b{seed}.wav"), seed=seed)
+        assert info["clipped"] == 0, info
+        assert max(info["burst_peaks_db"]) < 0.0, info
+
+
+def test_dense_mix_headroom():
+    """Momento piu' denso (6 esplosioni in 40 ms, bomba, due navi al t6, title):
+    il mixer di SDL non ha limiter, il picco resta sotto -1 dBFS. I seed sono
+    i peggiori su 100 (demos.render_stress)."""
+    from tools.audio import demos
+    for seed in (1071, 1019, 1048):
+        info = demos.render_stress(seed)
+        assert info["clipped"] == 0, (seed, info)
+        assert info["peak_db"] <= -1.0, (seed, info)
 
 
 def test_ducking_recovers():

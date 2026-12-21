@@ -174,6 +174,14 @@ def drive(x: np.ndarray, amount: float) -> np.ndarray:
     return np.tanh(x * amount) / np.tanh(amount)
 
 
+def drive_os(x: np.ndarray, amount: float, factor: int = 4) -> np.ndarray:
+    """Come `drive` ma con sovracampionamento: le armoniche della tanh oltre
+    Nyquist non si ripiegano nella banda udibile (aliasing)."""
+    from scipy.signal import resample_poly
+    up = resample_poly(x, factor, 1, axis=0)
+    return resample_poly(np.tanh(up * amount) / np.tanh(amount), 1, factor, axis=0)[:len(x)]
+
+
 def bitcrush(x: np.ndarray, bits: int = 8, hold: int = 2) -> np.ndarray:
     """Riduzione di bit e sample-and-hold: grana lo-fi per gli impatti."""
     q = 2.0 ** (bits - 1)
