@@ -245,6 +245,9 @@ class Game:
             self.input.clear_pulses()
             self.audio.pause()
         else:
+            # Missile e bomba premuti nei menu di pausa (B del gamepad chiude
+            # la pausa ed e' anche BOMB) non devono scattare alla ripresa
+            self.input.clear_pulses()
             self.audio.resume()
             self.reset_clock()
 

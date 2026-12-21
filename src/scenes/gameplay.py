@@ -1,14 +1,15 @@
 """Scene di gioco: partita (Game), attract mode del Title e WATCH AI PLAY.
 
 `GameScene` possiede una sessione `src.game.Game` (senza ciclo proprio): le
-passa il tempo del frame e le azioni, la disegna. PAUSE (o indietro) apre
-la scena di pausa; dopo il game over (2 s di effetti) passa ai risultati.
+passa il tempo del frame e le azioni, la disegna. PAUSE (Esc, P, Start)
+apre la scena di pausa; dopo il game over (2 s di effetti) passa ai risultati.
 La partita usa il WorldView condiviso dell'App (City, effetti con le
 impostazioni video) e l'AudioManager dell'App.
 
 `AttractScene`: demo muta (solo musica) guidata dal genoma allenato o dalla
 politica a soglie; qualsiasi input torna al Title. `WatchScene`: la stessa
-demo con l'audio, dall'AI Lab; a game over riparte con un altro seed.
+demo con l'audio, dall'AI Lab; a game over riparte con un altro seed, e
+Quit dalla pausa torna all'AI Lab.
 """
 
 from src import input as inp
@@ -80,7 +81,10 @@ class GameScene(Scene):
         game = self.game
         if game.game_over:
             return
-        if action in (inp.PAUSE, inp.UI_BACK):
+        # Solo PAUSE: Esc la produce sempre (tasto fisso), Start sul gamepad.
+        # UI_BACK no: il pulsante B del gamepad e' anche BOMB, e ogni bomba
+        # aprirebbe la pausa
+        if action == inp.PAUSE:
             self.open_pause()
 
     def update(self, dt):
@@ -130,6 +134,11 @@ class WatchScene(GameScene):
     def on_game_over(self):
         self.runs += 1
         self.game._restart()
+
+    def quit_to_menu(self):
+        """Uscita dalla demo: si torna alla scena che l'ha aperta (AI Lab)."""
+        self.game.quit()
+        self.app.scenes.pop(self)
 
     def open_pause(self):
         from src.scenes.pause import PauseScene

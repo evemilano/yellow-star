@@ -146,6 +146,31 @@ def test_escape_in_game_opens_pause_without_closing_it(app):
     assert type(app.scenes.top).__name__ == "GameScene" and not game.paused
 
 
+def test_pad_bomb_does_not_pause_and_pause_drops_pulses(app):
+    """B del gamepad (BOMB + UI_BACK) in partita lancia la bomba senza aprire
+    la pausa; missile e bomba premuti in pausa non scattano alla ripresa."""
+    from src import input as inp
+    from src.scenes.gameplay import GameScene
+    from src.scenes.menu import MainMenuScene
+    app.scenes.reset(MainMenuScene(app))
+    scene = app.scenes.push(GameScene(app, seed=4, record=False))
+    for _ in range(5):
+        app.tick(16.7)
+    b = pygame.event.Event(pygame.CONTROLLERBUTTONDOWN,
+                           button=getattr(pygame, "CONTROLLER_BUTTON_B", 1), instance_id=0)
+    acts = app.input.translate(b)
+    assert inp.BOMB in acts and inp.UI_BACK in acts
+    app.dispatch(acts)
+    assert app.scenes.top is scene and not scene.game.paused
+    scene.open_pause()
+    app.dispatch(app.input.translate(
+        pygame.event.Event(pygame.KEYDOWN, key=pygame.K_m, unicode="m")))
+    app.dispatch(app.input.translate(b))          # B chiude la pausa
+    assert app.scenes.top is scene and not scene.game.paused
+    acts = app.input.game_actions(consume=False)
+    assert not acts["missile"] and not acts["bomb"]
+
+
 def test_coop_option_disabled_without_genome(app):
     from src.scenes.endless import EndlessSetupScene
     from src.scenes.menu import MainMenuScene

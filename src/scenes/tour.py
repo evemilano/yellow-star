@@ -187,6 +187,8 @@ def tour(app):
     press(app, inp.PAUSE)
     expect(app, "PauseScene")
     choose(app, "quit")
+    expect(app, "AiLabScene")           # la demo torna a chi l'ha aperta
+    press(app, inp.UI_BACK)
     expect(app, "MainMenuScene")
 
     # Endless: setup, partita, pausa con opzioni e regole, restart, uscita
@@ -217,7 +219,7 @@ def tour(app):
     press(app, inp.PAUSE)
     press(app, inp.PAUSE)               # riprende
     expect(app, "GameScene")
-    press(app, inp.UI_BACK)
+    press(app, inp.PAUSE)
     choose(app, "quit")
     expect(app, "ConfirmScene")
     press(app, inp.UI_LEFT)
@@ -246,7 +248,7 @@ def tour(app):
     expect(app, "LeaderboardScene")
     choose(app, "again")
     expect(app, "GameScene")
-    press(app, inp.UI_BACK)
+    press(app, inp.PAUSE)
     choose(app, "quit")
     press(app, inp.UI_LEFT)
     press(app, inp.UI_CONFIRM)

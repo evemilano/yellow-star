@@ -88,7 +88,7 @@ def draw_stats(surface, vm, app=None):
     fr = L.FOOTER
     path = vm.get("dashboard_path", "")
     if path:
-        T.draw(surface, (fr.x, fr.y + 4), T.fit(path, L.g(40)), theme.FAINT)
+        T.draw(surface, (fr.x, fr.y + 4), T.fit(path, L.g(40)), theme.DIM)
     if app is not None:
         draw_hints(surface, fr, _hints(app))
 
