@@ -1,0 +1,8 @@
+tests/golden/** -text
+assets/gfx/*.json -text
+assets/audio/manifest.json -text
+*.png binary
+*.wav binary
+*.ogg binary
+*.ico binary
+*.pkl binary
