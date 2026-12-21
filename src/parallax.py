@@ -46,6 +46,7 @@ class BiomeBackground:
         self.lead = max(0, min(lead, self.duration - 1))
         self.threaded = threaded
         self.rotate = biome is None
+        self._start = biome         # bioma di partenza (None = rotazione)
         self.tick = 0               # passi dall'inizio (animazioni)
         self._since = 0             # passi sul bioma corrente
         self._lock = threading.Lock()
@@ -172,6 +173,13 @@ class BiomeBackground:
         self._since = 0
         if start is not None:
             self.set_biome(start)
+
+    def restart(self):
+        """Nuova partita: torna subito al bioma iniziale e alla modalita' di
+        partenza (rotazione da `order[0]` o fisso), senza dissolvenza."""
+        self.rotate = self._start is None
+        self.set_biome(self._start or self.order[0], fade=False)
+        self._since = 0
 
     def set_biome(self, name, fade=True):
         """Porta lo sfondo su `name`: dissolvenza appena e' costruito (con

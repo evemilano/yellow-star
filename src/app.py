@@ -233,8 +233,8 @@ class App:
         """WorldView condiviso delle partite, con gli effetti delle impostazioni."""
         if self._view is None:
             from src.gfx.view import WorldView
-            self._view = WorldView(background=False)
-            self._view.city = self.city
+            # sfondo: i 7 biomi (src/parallax.py), che seguono biome_change
+            self._view = WorldView()
             self._flash = self._view.fx.flash
         v = self.settings.data["video"]
         view = self._view

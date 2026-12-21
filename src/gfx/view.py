@@ -115,6 +115,8 @@ class WorldView:
         self.fx.particles.clear()
         self.fx.trauma = 0.0
         self.fx.flash_t = 0
+        if self.background is not None:
+            self.background.restart()
 
     # ── eventi ──
 
