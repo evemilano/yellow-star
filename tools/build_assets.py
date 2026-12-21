@@ -214,6 +214,9 @@ def check(files, out_dir=OUT_DIR):
             continue
         if name.endswith(".png") and _decode(disk) == _decode(blob):
             continue
+        # con core.autocrlf=true il checkout scrive il json con CRLF
+        if name.endswith(".json") and disk.replace(b"\r\n", b"\n") == blob:
+            continue
         stale.append(name)
     return stale
 
