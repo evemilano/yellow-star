@@ -16,9 +16,9 @@
    "beats_per_bar": 4,
    "key": "D harmonic_minor",
    "excluded_stems": [],
-   "peak_dbfs": -2.41,
+   "peak_dbfs": -2.31,
    "rms_dbfs": -18.0,
-   "pcm_sha256": "88872bfd510d3f64387206754dd75ad9f6f295fddf6c2a4c97811e3a1d679cba"
+   "pcm_sha256": "f1ba7640ef78a91e2a90637602582ccc72641e0f43e4e397e0ab677c46b8d0ca"
   },
   "music/boss_final.ogg": {
    "kind": "music",
@@ -34,9 +34,9 @@
    "beats_per_bar": 4,
    "key": "E harmonic_minor",
    "excluded_stems": [],
-   "peak_dbfs": -2.31,
+   "peak_dbfs": -2.22,
    "rms_dbfs": -18.0,
-   "pcm_sha256": "e8a56e9a129049bc55b8cfc906296c8f852e442ec3dfae64dc75b420f0ef6d6c"
+   "pcm_sha256": "a473fa1886e7f1a3add00c003ec95dd83820bdf432510a4cfa662aefb2e9d384"
   },
   "music/menu.ogg": {
    "kind": "music",
@@ -72,9 +72,9 @@
    "beats_per_bar": 4,
    "key": "C major",
    "excluded_stems": [],
-   "peak_dbfs": -1.64,
+   "peak_dbfs": -1.63,
    "rms_dbfs": -18.0,
-   "pcm_sha256": "69b35f8d4e6f3c3adc26c8eb131de95b1e02bacb93dfe6c343f5d3b5f667c489"
+   "pcm_sha256": "0b7757db14cc15f99a1573326f688c8e507a4666d2656341f8b1cb8fb4f25e3b"
   },
   "music/stage_b.ogg": {
    "kind": "music",
@@ -108,9 +108,9 @@
    "beats_per_bar": 4,
    "key": "E harmonic_minor",
    "excluded_stems": [],
-   "peak_dbfs": -2.41,
+   "peak_dbfs": -2.34,
    "rms_dbfs": -18.0,
-   "pcm_sha256": "141aa861cad637d118231b02af0da5715a75d8caf595099ea8b1ae964a6aae44"
+   "pcm_sha256": "6ee324d5056887ddf105565e66724b72df459213d11e7f5c6ae29314bbb04994"
   },
   "music/stage_d.ogg": {
    "kind": "music",
@@ -126,9 +126,9 @@
    "beats_per_bar": 4,
    "key": "A minor",
    "excluded_stems": [],
-   "peak_dbfs": -1.94,
+   "peak_dbfs": -1.84,
    "rms_dbfs": -18.0,
-   "pcm_sha256": "7b5e8e641e8a97868f1676f93cb23685f023764f0290e15e1f866bfc9f21c5cc"
+   "pcm_sha256": "8a8cac6ac01033845ed8ca519aa41d0d452427c29d4190f1234f2d4faaa560e0"
   },
   "music/title.ogg": {
    "kind": "music",
@@ -442,12 +442,12 @@
    "event": "low_life_alarm",
    "seed": "sfx/low_life_alarm",
    "channels": 1,
-   "samples": 44100,
-   "duration_s": 1.0,
+   "samples": 70560,
+   "duration_s": 1.6,
    "loop": true,
-   "peak_dbfs": -3.6,
-   "rms_dbfs": -22.43,
-   "pcm_sha256": "97256d065a18a0b1d1bcf7bad43d9931f06f8d19f84450130538f82da67debbe"
+   "peak_dbfs": -4.91,
+   "rms_dbfs": -24.64,
+   "pcm_sha256": "16a5847b1b5cab78bdb5fc4fd8f1a5f7467277ddf7aa6dfa02834f71bb983ee3"
   },
   "sfx/missile.wav": {
    "kind": "sfx",

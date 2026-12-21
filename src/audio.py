@@ -34,7 +34,8 @@ Struttura:
 - Stinger (`STINGERS`: game_over, boss_warning, stage_clear, victory,
   new_record) sul canale dedicato, uno alla volta, col ducking della musica.
 - Effetti in loop (`SoundDef.loop`, l'allarme dell'ultima vita): suonano
-  finche' `stop(evento)`.
+  finche' `stop(evento)` o, con `loop_count` >= 0, per `loop_count + 1` giri
+  (l'allarme: 5 giri da 1.6 s, poi tace da solo per non stancare).
 - Suoni d'interfaccia (`SoundDef.ui`): suonano anche col gioco in pausa
   (pause_in va suonato dopo `pause()`, pause_out prima di `resume()` o dopo).
 - Colonna sonora: `MUSIC_BY_SCENE`, `MUSIC_BY_BIOME` e `music_for_biome`
@@ -82,12 +83,13 @@ class SoundDef:
     """Regole di riproduzione di un evento sonoro."""
 
     __slots__ = ("volume", "max_instances", "min_interval_ms", "steal", "priority",
-                 "duck_db", "duck_hold_ms", "pan", "family", "loop", "ui")
+                 "duck_db", "duck_hold_ms", "pan", "family", "loop", "loop_count", "ui")
 
     def __init__(self, volume=1.0, max_instances=4, min_interval_ms=0, steal=True,
                  priority=False, duck_db=0.0, duck_hold_ms=0, pan=True, family=None,
-                 loop=False, ui=False):
+                 loop=False, loop_count=-1, ui=False):
         self.loop = loop                # suona in loop finche' `stop(evento)`
+        self.loop_count = loop_count    # ripetizioni dopo la prima (-1 = senza fine)
         self.ui = ui                    # interfaccia: suona anche col gioco in pausa
         self.family = family            # famiglia per l'attenuazione delle raffiche
         self.volume = volume
@@ -143,7 +145,7 @@ SOUND_DEFS = {
     # Volumi calibrati sulla loudness K-weighted effettiva (LUFS momentanei
     # col volume applicato), in ordine dal piu' basso:
     #   -37 sparo nemico, -36.5 sparo alleato (sotto il t1 del giocatore,
-    #   -33), -33 colpo non letale, -32 tick del punteggio, -30 allarme
+    #   -33), -33 colpo non letale, -32 tick del punteggio, -31.5 allarme
     #   ultima vita, -29/-28 tasti e cursore, -27 colpo sul boss, -25
     #   telegraph, impatto missile, missile alleato; -24/-23 asteroide, menu,
     #   pausa, ricarica scudo; -22 nave alleata persa; -20/-19 power-up per
@@ -192,8 +194,9 @@ SOUND_DEFS = {
     # nave del giocatore
     "player_death": SoundDef(volume=0.93, max_instances=1, priority=True,
                              duck_db=-10.0, duck_hold_ms=1500, pan=False),
-    "low_life_alarm": SoundDef(volume=0.257, max_instances=1, steal=False, pan=False,
-                               loop=True),
+    # allarme: 5 giri da 1.6 s (8 s) poi tace; si riarma con un nuovo play
+    "low_life_alarm": SoundDef(volume=0.239, max_instances=1, steal=False, pan=False,
+                               loop=True, loop_count=4),
     "shield_recharge": SoundDef(volume=0.5, max_instances=1, min_interval_ms=200, pan=False),
     "extra_life": SoundDef(volume=0.63, max_instances=1, priority=True, duck_db=-5.0,
                            duck_hold_ms=800, pan=False),
@@ -621,10 +624,14 @@ class AudioManager:
         recent = sum(1 for v in self._voices
                      if now - v.start < win and family_of(v.event) == fam)
         vol = rule.volume * volume * stack_gain(recent)
-        end = LOOP_END if rule.loop else now + max(1, self._lengths.get(rel, 0))
+        loops = (rule.loop_count if rule.loop else 0)
+        if loops < 0:
+            end = LOOP_END
+        else:
+            end = now + max(1, self._lengths.get(rel, 0)) * (loops + 1)
         voice = _Voice(event, channel, now, end, gl * vol, gr * vol)
         ch = self.backend.channel(channel)
-        ch.play(self._sounds[rel], loops=-1 if rule.loop else 0)
+        ch.play(self._sounds[rel], loops=loops)
         self._apply_voice_volume(voice)
         self._voices.append(voice)
         self._last_start[event] = now

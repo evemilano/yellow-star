@@ -4,10 +4,10 @@ Stesso universo sonoro del title (supersaw, basso FM, pluck, lead con
 portamento, batteria anni '80 con riverbero gated), ogni brano con una sua
 identita' e il leitmotiv `THEME_HOOK` variato:
 
-- stage_a (Mountain, Jungle): outrun luminoso, Do maggiore, 110.25 BPM. Il
-  tema del title cade tutto nella relativa maggiore: stesse note, ma sopra
-  F | Am | C | G (IV vi I V) suona aperto e solare. Cassa dritta, basso a
-  sedicesimi nel B e nel drop.
+- stage_a (Mountain, Jungle): outrun luminoso, Do maggiore, 110.25 BPM,
+  sopra F | Am | C | G (IV vi I V). La testa del tema in ritmo puntato, che
+  nella terza battuta torna in maggiore (Sol-Do-Mi); la coda del title
+  resta come firma. Cassa dritta, basso a sedicesimi nel B e nel drop.
 - stage_b (Sea, Arctic): arioso, Re dorico, 108 BPM. Pad larghi (attacco
   lento, chorus e riverbero ampi), arpeggi di campana FM, batteria a tempo
   dimezzato. Il tema arriva aumentato (ogni battuta del tema dura due
@@ -16,8 +16,10 @@ identita' e il leitmotiv `THEME_HOOK` variato:
   ottavi a ottave alternate per tutto il brano, stab di accordi, lead
   saturato. Il tema si piega sulla sensibile Re# (Sol-Mi-Re#-Mi).
 - stage_d (Space, finale): il piu' denso, La minore (la tonalita' del
-  title, si torna a casa), 126 BPM. Tema letterale con raddoppio
-  all'ottava bassa, contromelodia di campane, due arpeggi, basso al galoppo.
+  title, si torna a casa), 126 BPM. Il tema si allarga all'ottava e va in
+  sequenza nella prima frase, torna letterale nella seconda e nel drop con
+  raddoppio all'ottava bassa; contromelodia di campane, due arpeggi, basso
+  al galoppo.
 - boss: 140 BPM, Re minore armonico, lead aggressivo e saturato sopra un
   ostinato di basso a sedicesimi; la testa del tema (Re-Fa-La) diventa il
   riff. 24 battute.
@@ -117,6 +119,12 @@ ARP16 = [(i, 1, tok, 1.0 if i % 4 == 0 else 0.7) for i, tok in enumerate(_ARP)]
 FILL_TOMS = beat(K=FOUR, S="....X...........", h="x.x.x.x.........",
                  T="........x.x.....", M="............x.x.", L="..............xx")
 ROLL = beat(K=FOUR, S="g.g.g.g.x.x.xxXX")
+# Build (revisione S3): la rullata a sedicesimi pieni e gli ottavi pieni della
+# battuta prima facevano la battuta 24 piu' forte di 3-4 LU del drop, che
+# arrivava come un buco. Ora crescono dal ghost all'accento e la battuta 24
+# resta entro ~1 LU dalla prima del drop.
+ROLL_UP = beat(K=FOUR, S="g.g.g.g.ggggxxXX")
+BUILD8 = beat(K=FOUR, S="g.g.g.g.x.x.x.x.", h=HAT8)
 DRUM_LEVELS = {"K": 0.8, "S": 0.9, "h": 0.36, "o": 0.28, "C": 0.32, "T": 0.6, "M": 0.6,
                "L": 0.6, "P": 0.45, "B": 0.85}
 
@@ -128,9 +136,17 @@ def stage_a_score() -> Score:
             + ["Am", "F", "C", "G"] + ["Am", "F", "Dm", "G"]
             + ["F", "G", "Am", "G"]
             + ["F", "Am", "C", "G"] + ["F", "Am", "Dm", "G"])
-    h1, h2, h3, h4 = THEME_HOOK
+    h4 = THEME_HOOK[3]
     p = {
-        "h1": h1, "h2": h2, "h3": h3, "h4": h4,
+        # tema variato (revisione S3: prima era il title nota per nota, uguale
+        # anche a stage_d): la testa La-Do-Mi in ritmo puntato outrun, sopra
+        # Fa diventa una settima maggiore e chiude sul Fa-Mi; nella battuta 3
+        # la stessa cellula torna in maggiore (Sol-Do-Mi-Sol, la "luce" del
+        # brano); la coda Re-Si-Sol del title resta come firma.
+        "h1": [(0, 3, "A4"), (3, 3, "C5"), (6, 4, "E5"), (10, 2, "F5"), (12, 4, "E5")],
+        "h2": [(0, 2, "E5"), (2, 2, "D5"), (4, 4, "C5"), (8, 4, "E5"), (12, 4, "A4")],
+        "h3": [(0, 3, "G4"), (3, 3, "C5"), (6, 4, "E5"), (10, 2, "G5"), (12, 4, "E5")],
+        "h4": h4,
         # risposta: sale al Si e chiude sul Do
         "a3": [(0, 2, "D5"), (2, 2, "G5"), (4, 4, "B5"), (8, 4, "G5"), (12, 4, "D5")],
         "a4": [(0, 6, "E5"), (6, 2, "D5"), (8, 8, "C5")],
@@ -169,7 +185,7 @@ def stage_a_score() -> Score:
                     C=CRASH),
         "bl1": beat(K=FOUR, h=HAT8),
         "bl2": beat(K=FOUR, S="x...x...x...x...", h=HAT8),
-        "roll": beat(K=FOUR, S="x.x.x.x.xxxxXXXX"),
+        "roll": ROLL_UP,
         "drop": beat(K=FOUR, S=BACK, P="....x.......x...", h=".g.gxg.gxg.gxg.g", o=OPEN_OFF,
                      C=CRASH, B=CRASH),
         "fill": FILL_TOMS,
@@ -367,8 +383,8 @@ def stage_c_score() -> Score:
         "dc_f": beat(K="x.....x...x.....", S="....X.......X.xx", h="xgxgxgxgxgxg...."),
         "db": beat(K="x..x..x...x..x..", S=BACK, h=HAT8, o="......x.......x."),
         "bl1": beat(K=FOUR, h="xgxgxgxgxgxgxgxg"),
-        "bl2": beat(K=FOUR, S="x.x.x.x.x.x.x.x.", h=HAT8),
-        "roll": beat(K=FOUR, S="xxxxxxxxXXXXXXXX"),
+        "bl2": BUILD8,
+        "roll": ROLL_UP,
         "drop": beat(K="x.....x...x.....", S=BACK, P="....x.......x...",
                      h=".gxgxgxgxgxgxgxg", C=CRASH, B=CRASH),
         "fill": FILL_TOMS,
@@ -424,6 +440,16 @@ def stage_d_score() -> Score:
     h1, h2, h3, h4 = THEME_HOOK
     p = {
         "h1": h1, "h2": h2, "h3": h3, "h4": h4,
+        # A variato (revisione S3: prima le battute 5-12 erano le 1-8 del
+        # title nota per nota e sugli stessi accordi): la testa si allarga
+        # all'ottava e ricade, poi la stessa cellula in sequenza su Do
+        # maggiore; il tema letterale arriva dalla seconda frase e nel drop,
+        # il ritorno a casa del finale.
+        "v5": [(0, 2, "A4"), (2, 2, "C5"), (4, 2, "E5"), (6, 2, "A5"), (8, 4, "G5"),
+               (12, 4, "E5")],
+        "v6": [(0, 4, "F5"), (4, 4, "C5"), (8, 2, "A4"), (10, 2, "C5"), (12, 4, "F5")],
+        "v7": [(0, 2, "C5"), (2, 2, "E5"), (4, 2, "G5"), (6, 2, "C6"), (8, 4, "B5"),
+               (12, 4, "G5")],
         "h7": [(0, 2, "D5"), (2, 2, "G5"), (4, 4, "B5"), (8, 4, "G5"), (12, 4, "D5")],
         "h8": [(0, 6, "C5"), (6, 2, "B4"), (8, 8, "A4")],
         "n13": [(0, 2, "A5"), (2, 2, "C6"), (4, 2, "A5"), (6, 2, "F5"), (8, 4, "C6"),
@@ -455,15 +481,15 @@ def stage_d_score() -> Score:
         "b_c": beat(K=FOUR, S=BACK, P="....x.......x...", h=".gxgxgxgxgxgxgxg", o=OPEN_OFF,
                     C=CRASH),
         "bl1": beat(K=FOUR, S="....x.......x...", h=HAT8),
-        "bl2": beat(K=FOUR, S="x.x.x.x.x.x.x.x.", h=HAT8),
-        "roll": beat(K=FOUR, S="xxxxxxxxXXXXXXXX"),
+        "bl2": BUILD8,
+        "roll": ROLL_UP,
         "drop": beat(K=FOUR, S=BACK, P="....x.......x...", h=".gxgxgxgxgxgxgxg", o=OPEN_OFF,
                      C=CRASH, B=CRASH),
         "fill": FILL_TOMS,
     }
     for k in ("h1", "h2", "h3", "h4", "h7", "n13", "n14", "n15", "n16", "n19", "n20"):
         p[k + "_lo"] = octave(p[k], -1)
-    lead = ([None] * 4 + ["h1", "h2", "h3", "h4", "h1", "h2", "h7", "h8"]
+    lead = ([None] * 4 + ["v5", "v6", "v7", "h4", "h1", "h2", "h7", "h8"]
             + ["n13", "n14", "n15", "n16", "n13", "n14", "n19", "n20"]
             + ["w21", "w22", "w23", "w24"]
             + ["h1", "h2", "h3", "h4", "h1", "h2", "h7", "h4"])
@@ -552,8 +578,8 @@ def _boss(semis: int, final: bool) -> Score:
         "d_c": beat(K="x..x..x.x...x...", S=BACK, h="..xgxgxgxgxgxgxg", C=CRASH),
         "d_f": beat(K=FOUR, S="....X.......X.xx", h="xgxgxgxgxgxg....", T="..............x."),
         "half": beat(K="x.......x.......", S="........X.......", h=HAT8),
-        "bl": beat(K=FOUR, S="x.x.x.x.x.x.x.x.", h=HAT8),
-        "roll": beat(K=FOUR, S="xxxxxxxxXXXXXXXX"),
+        "bl": BUILD8,
+        "roll": ROLL_UP,
         "drop": beat(K="x..x..x.x...x...", S=BACK, h="..xgxgxgxgxgxgxg", C=CRASH, B=CRASH),
         "fill": FILL_TOMS,
     }

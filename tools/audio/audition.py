@@ -346,7 +346,7 @@ S3_SFX_GROUPS = [
       ("boss_death", "2.5 s: a chain of explosions, the big blast, long sub and debris.")]),
     ("Player ship",
      [("player_death", "Last life lost: blast, collapsing saw cluster, glass shards, sub."),
-      ("low_life_alarm", "Last life warning, 1 s loop: two beeps then silence."),
+      ("low_life_alarm", "Last life warning: two soft beeps every 1.6 s, five times, then it stops."),
       ("shield_recharge", "Rising FM shimmer."),
       ("extra_life", "The hook head in major in FM bells, then a held high A.")]),
     ("Pickups by type",

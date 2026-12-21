@@ -733,25 +733,30 @@ def player_death() -> np.ndarray:
     return _with_reverb(fade(out, fade_out=0.3), 1.4, 0.16, "player_death", predelay=0.015)
 
 
-LOW_LIFE_LOOP_S = 1.0
+LOW_LIFE_LOOP_S = 1.6
 
 
 def low_life_alarm() -> np.ndarray:
-    """Ultima vita (loop da 1 s): due bip Mi6 -> Si5, poi silenzio.
+    """Ultima vita (loop da 1.6 s): due bip morbidi La5 -> Mi5, poi silenzio.
 
     Il file dura esattamente un giro e finisce in silenzio: suonato in loop
-    (SoundDef.loop) ripete il segnale senza cuciture.
+    (SoundDef.loop) ripete il segnale senza cuciture. Revisione S3: il primo
+    disegno (Mi6 -> Si5 con onda quadra e transiente, ogni secondo, all'infinito)
+    era il classico allarme che stanca; ora e' un'ottava piu' basso, quasi
+    sinusoidale (seconda armonica leggera, un accento di 6 ms sull'attacco
+    perche' il bip si stacchi dalla musica), un giro ogni 1.6 s e un numero
+    limitato di ripetizioni (`SoundDef.loop_count`).
     """
     n = samples(LOW_LIFE_LOOP_S)
     t = time_axis(n)
     out = np.zeros(n)
-    for t0, name in ((0.0, "E6"), (0.17, "B5")):
+    for t0, name, g in ((0.0, "A5", 1.0), (0.2, "E5", 0.8)):
         tt = np.clip(t - t0, 0, None)
         hz = note_hz(name)
-        x = lowpass(pulse(hz, n, 0.4), 5000.0) * 0.5 + sine(hz, n) * 0.5
-        env = (t >= t0) * np.clip(tt / 0.0008, 0, 1) * np.where(
-            tt < 0.09, np.exp(-tt / 0.06), np.exp(-0.09 / 0.06) * np.exp(-(tt - 0.09) / 0.008))
-        out += x * env * (1.0 + 0.8 * np.exp(-tt / 0.004))
+        x = sine(hz, n) + 0.18 * sine(2 * hz, n)
+        env = (t >= t0) * np.clip(tt / 0.003, 0, 1) * np.where(
+            tt < 0.12, np.exp(-tt / 0.09), np.exp(-0.12 / 0.09) * np.exp(-(tt - 0.12) / 0.012))
+        out += x * env * g * (1.0 + 0.9 * np.exp(-tt / 0.006))
     return out
 
 

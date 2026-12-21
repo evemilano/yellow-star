@@ -83,7 +83,7 @@ giocatore, le altre sono l'alleato AI in coop.
 | `level_up` | | `level_up` |
 | `shield_hit` / `shield_break` | nave del giocatore | `shield_hit` / `shield_break` |
 | `ship_hit` | giocatore, `lives > 1` | `player_hit` |
-| `ship_hit` | giocatore, `lives == 1` | `player_hit` e `play("low_life_alarm")` (loop) |
+| `ship_hit` | giocatore, `lives == 1` | `player_hit` e `play("low_life_alarm")`: due bip ogni 1.6 s per 8 s, poi tace da solo (`loop_count`); non va riarmato a tempo |
 | vita extra / ricarica scudo | giocatore | `stop("low_life_alarm")` se le vite tornano > 1 |
 | `ship_eliminated` | nave alleata | `ally_down` |
 | `game_over` | | `stop("low_life_alarm")`, `player_death`, poi lo stinger `game_over` |

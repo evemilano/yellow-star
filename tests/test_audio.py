@@ -30,9 +30,12 @@ STAGE_TRACKS = ("stage_a", "stage_b", "stage_c", "stage_d")
 GAME_TRACKS = (*STAGE_TRACKS, "boss", "boss_final")
 MAX_ASSETS_BYTES = 12_000_000
 # peggiori casi di demos.render_stress_s3 sui seed 2000-2059 (brano, suono grande,
-# seed): -2.6 dBFS col cambio di fase, -2.1 con la morte del giocatore
-S3_STRESS_WORST = [("boss_final", "boss_phase", 2028), ("stage_d", "boss_phase", 2015),
-                   ("stage_d", "player_death", 2003), ("boss_final", "player_death", 2003)]
+# seed), dopo la revisione S3 della colonna sonora: -1.45 dBFS con la morte del
+# giocatore sopra boss, -1.6/-1.8 sopra stage_d e boss_final, -3.4/-3.9 col
+# cambio di fase
+S3_STRESS_WORST = [("boss", "player_death", 2025), ("stage_d", "player_death", 2025),
+                   ("boss_final", "player_death", 2025), ("boss_final", "boss_phase", 2028),
+                   ("stage_d", "boss_phase", 2015)]
 EXPL_BOMB_MIN_DISTANCE_DB = 8.0   # le vecchie esplosioni stavano a 5.8-7.4 dalla bomba
 
 
@@ -241,7 +244,7 @@ def test_event_durations(manifest):
     assert 2.3 <= files["sfx/boss_death.wav"]["duration_s"] <= 2.7
     assert files["sfx/telegraph.wav"]["duration_s"] <= 0.6
     alarm = files["sfx/low_life_alarm.wav"]
-    assert alarm["loop"] and alarm["duration_s"] == 1.0
+    assert alarm["loop"] and alarm["duration_s"] == 1.6
     assert audio.SOUND_DEFS["low_life_alarm"].loop
 
 
@@ -623,7 +626,7 @@ def test_loop_sound_until_stopped():
     am, clock = _manager()
     ch = am.play("low_life_alarm")
     assert ch is not None
-    clock.t += 60_000
+    clock.t += 3_000
     am.update()
     assert am.playing("low_life_alarm")
     assert am.play("low_life_alarm") is None
@@ -633,6 +636,26 @@ def test_loop_sound_until_stopped():
     assert am.playing("low_life_alarm")
     assert am.stop("low_life_alarm") == 1
     assert not am.playing("low_life_alarm")
+
+
+def test_alarm_stops_by_itself():
+    """L'allarme non insiste: `loop_count + 1` giri, poi tace da solo (la
+    pausa non consuma giri). Un loop con loop_count -1 resta senza fine."""
+    rule = audio.SOUND_DEFS["low_life_alarm"]
+    assert 2 <= rule.loop_count <= 6
+    total_ms = round(1600 * (rule.loop_count + 1))
+    am, clock = _manager()
+    am.play("low_life_alarm")
+    clock.t += total_ms - 100
+    am.pause()
+    clock.t += 10_000
+    am.resume()
+    am.update()
+    assert am.playing("low_life_alarm")
+    clock.t += 200
+    am.update()
+    assert not am.playing("low_life_alarm")
+    assert am.play("low_life_alarm") is not None     # si puo' riarmare
 
 
 def test_ui_sounds_play_while_paused():
@@ -659,7 +682,7 @@ def test_stingers_share_one_channel():
 def test_dense_mix_headroom_s3():
     """Momento piu' denso coi suoni di S3 (spari nemici e alleati, colpi,
     telegraph, raffica con asteroide e missili, bomba, cambio di fase o morte,
-    allarme in loop) sopra stage_d e boss_final: picco sotto -1 dBFS. I seed
+    allarme in loop) sopra stage_d, boss e boss_final: picco sotto -1 dBFS. I seed
     sono i peggiori su 60 (demos.render_stress_s3)."""
     from tools.audio import demos
     for track, big, seed in S3_STRESS_WORST:
