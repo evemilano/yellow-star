@@ -174,7 +174,10 @@ def _nose_muzzle(s, x_tip, hot="ye4"):
 # I 6 tier
 # --------------------------------------------------------------------------
 
-CY = ("cy1", "cy2")
+# Inserto delle ali: teal medio con filo acceso parallelo al bordo d'attacco.
+# Con ("cy1", "cy2") il tier 2 risultava piu' spento del tier 1 (piastra
+# quasi nera): il primo potenziamento deve sembrare un passo avanti.
+CY = ("cy2", "cy3")
 SILVER = ("n3", "n4", "n5", "n6")
 SILVER_PANEL = ("n4", "ye2")
 

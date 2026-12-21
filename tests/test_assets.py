@@ -168,12 +168,12 @@ def test_renderer_scena_di_prova(atlas):
     r2 = Renderer(atlas, bloom=False)
     r2.draw(probe, [("bullet_enemy", pygame.Rect(318, 178, 4, 4), None, 0)])
     assert probe.get_at((320, 180))[:3] == pal.COLORS["n7"]
-    # il canvas 8x8 (outline compreso) occupa esattamente 316..323
+    # il canvas 10x10 (outline compreso) occupa esattamente 315..324
     # (draw_item: draw() riempirebbe lo sfondo con n0, il colore dell'outline)
     probe.fill((0, 0, 0))
     r2.draw_item(probe, "bullet_enemy", pygame.Rect(318, 178, 4, 4), frame=0)
     probe.set_colorkey((0, 0, 0))
-    assert pygame.mask.from_surface(probe).get_bounding_rects() == [pygame.Rect(316, 176, 8, 8)]
+    assert pygame.mask.from_surface(probe).get_bounding_rects() == [pygame.Rect(315, 175, 10, 10)]
     # rect di dimensioni dispari: la hitbox resta dove la mette il lint
     # (w//2 - hw//2 dal bordo del canvas)
     probe.fill((0, 0, 0))

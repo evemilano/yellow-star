@@ -11,10 +11,11 @@ tempo, la variante `:flash` (colpo) e `:elite` (scambio di rampa di
   pulsa.
 - **Charger**: scafo a esagono con ariete d'acciaio e punte rosse; il
   bordo dell'ariete si scalda (frame 1).
-- **Gunner**: disco a otto lati con torretta centrale e canna lunga; la
-  bocca si carica (frame 1).
-- **Bulwark**: fortezza a piastre sovrapposte, scudi viola davanti, nucleo
-  magenta nelle feritoie che pulsa.
+- **Gunner**: disco volante tondo, senza alette, con anello di luci a
+  segmenti che ruota, torretta centrale e canna lunga; la bocca si carica
+  (frame 1).
+- **Bulwark**: fortezza a piastre sovrapposte, scudi viola davanti, cannoni
+  gemelli che sporgono dalla prua, nucleo magenta nelle feritoie che pulsa.
 
 Le forme procedurali sono costruite col muso a destra (assets_src/forms.py)
 e girate a sinistra alla fine.
@@ -185,32 +186,41 @@ def _charger(k):
 # --------------------------------------------------------------------------
 
 def _gunner(k):
+    # Sagoma "disco volante + asta": tonda e senza alette, l'unica cosi' tra
+    # gli archetipi (il Drone e' un cuneo con alette, il Bulwark e' grande
+    # il doppio). Il bordo del disco e' un anello di luci a segmenti che
+    # ruota tra i due frame; la canna lunga sporge oltre il bordo.
     w, h = A.ENEMIES["gunner"]["canvas"]
     s = F.Half(w, h)
-    # stabilizzatori laterali
-    F.wing(s, [(6, 9), (14, 9), (12, 13), (4, 13)], plate=F.DARK_PLATE, edge=MG_EDGE)
-    # disco a otto lati
-    disc = s.poly([(4, 0), (4, 4), (10, 10), (22, 10), (28, 4), (28, 0)])
-    F.wing(s, None, plate=("n1", "n2", "n3", "n4"), edge=None, mask=disc)
-    # luci sul bordo del disco
-    for (x, u) in ((8, 6), (13, 9), (19, 9), (24, 6)):
-        s.px(x, u, "mg3")
-    # anello della torretta e torretta
-    ring = s.ellipse(15, 6.5, 6.5)
-    F.dome(s, ring, ("n1", "n2", "n3"))
-    tur = s.ellipse(15, 4.6, 4.6)
-    F.dome(s, tur, ("n2", "n3", "n4", "n5", "n6"))
-    # canna lunga che sporge oltre il muso
-    for x in range(16, 31):
-        s.px(x, 0, "n5" if x % 3 else "n4")
-        if x < 26:
-            s.px(x, 1, "n2")
+    cx = 13.5
+    disc = s.ellipse(cx, 12.6, 10.6)
+    F.dome(s, disc, ("n1", "n2", "n3", "n4", "n5"))
+    # anello di luci sul bordo: segmenti accesi alterni per frame
+    for (x, u) in disc:
+        if all(p in disc for p in ((x - 1, u), (x + 1, u), (x, u + 1))):
+            continue
+        a = math.atan2(u + 0.5, x + 0.5 - cx)                 # 0..pi
+        seg = int(a / math.pi * 7)
+        s.px(x, u, "mg3" if (seg + k) % 2 == 0 else "mg1")
+    # cupola interna scura (zoccolo della torretta) con filo magenta
+    sock = s.ellipse(cx + 3, 6.2, 6.0)
+    for (x, u) in sock:
+        edge = not all(p in sock for p in ((x - 1, u), (x + 1, u), (x, u + 1)))
+        s.px(x, u, "mg2" if edge else "n1")
+    tur = s.ellipse(cx + 3, 4.4, 4.2)
+    F.dome(s, tur, ("n3", "n4", "n5", "n6"))
+    # canna lunga (2 righe sull'asse, 3 px di spessore) oltre il disco
+    root = int(cx) + 4
+    for x in range(root, 31):
+        s.px(x, 0, "n6" if x % 3 else "n5")
+        if x < 28:
+            s.px(x, 1, "n3")
+    s.px(27, 1, "n4")
     s.px(31, 0, "mg3" if k == 0 else "mg4")
-    if k == 1:
+    if k == 1:                                            # bocca in carica
         s.px(30, 0, "mg3")
         s.px(29, 0, "mg2")
-    s.px(13, 1, "mg3")                                    # occhio del puntatore
-    s.px(14, 1, "mg4" if k == 1 else "mg3")
+    s.px(root - 1, 1, "mg4" if k == 1 else "mg3")         # occhio del puntatore
     return _flip(s.mirror())
 
 
@@ -254,6 +264,16 @@ def _bulwark(k):
         s.px((x0 + x1) // 2 + (k * 2 - 1), u, "mg3")
     for x in range(18, 32):
         s.px(x, 1, "n1")
+    # cannoni gemelli che sporgono dallo scudo di prua: rompono la sagoma
+    # a "bidone" e dicono "fortezza armata" anche in silhouette
+    for x in range(33, 47):
+        s.px(x, 13, "n6" if x % 2 else "n5")
+        s.px(x, 12, "n3")
+    for u in (11, 12, 13, 14):
+        for x in (33, 34, 35):
+            s.px(x, u, "n4" if u != 14 else "n5")
+    s.px(46, 13, "mg3" if k == 0 else "mg4")
+    s.px(46, 12, "mg2")
     # sensore frontale
     s.px(44, 0, "mg4")
     s.px(43, 0, "mg3")
