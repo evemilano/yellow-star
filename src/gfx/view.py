@@ -10,7 +10,7 @@
 - `step(world)` avanza effetti e sfondo di un passo di simulazione: con la
   pausa e l'hit-stop non viene chiamato e tutto resta fermo;
 - `draw(target, world, overlay)` disegna sfondo City, entita', scudi e campi,
-  particelle, bloom e HUD (in `overlay`).
+  particelle, bloom e HUD (in `overlay`; l'HUD e' src/ui/hud.py).
 
 Effetti, sfondo e particelle hanno RNG propri (Fx, CityBiome): accenderli o
 spegnerli non cambia la simulazione. Niente allocazioni per frame: scudo,
@@ -266,47 +266,10 @@ class WorldView:
     # ── HUD ──
 
     def draw_hud(self, target, world, hi_score=None):
-        """HUD in inglese: score, vite, scudo, missili, bombe, livello, upgrade."""
-        big, small = self.big, self.small
-        shadow = C["n0"]
-        ship = world.ships[0]
-        p = ship.player
-        up = p.upgrades
-        small.render_to(target, (8, 6), "SCORE", C["cy3"], shadow=shadow)
-        big.render_to(target, (8, 15), f"{world.score:07d}", C["n7"], shadow=shadow)
-        if hi_score is not None:
-            small.render_to(target, (632, 6), "HI-SCORE", C["ye3"], shadow=shadow, align="right")
-            big.render_to(target, (632, 15), f"{max(hi_score, world.score):07d}", C["n7"],
-                          shadow=shadow, align="right")
-        level = world.level_manager.level
-        big.render_to(target, (320, 6), f"LEVEL {level}", C["ye3"], shadow=shadow, align="center")
+        """HUD essenziale del World: delega a src/ui/hud.py (HudState).
 
-        # Vite e scudo
-        for i in range(max(0, p.lives)):
-            target.blit(self._life, (8 + i * 16, 27))
-        smax = up.shield_max
-        if smax > 0:
-            for i in range(smax):
-                c = C["bl3"] if i < p.shield_hp else C["n3"]
-                target.fill(shadow, (8 + i * 7, 37, 6, 4))
-                target.fill(c, (8 + i * 7, 37, 5, 3))
-
-        # Livelli dei potenziamenti, sotto il livello
-        x = 320 - 2 * 46 + 4
-        for label, key in (("ENG", "engine"), ("WPN", "weapon"), ("SHD", "shield"), ("BMB", "bomb")):
-            lv = up.levels[key]
-            col = POWERUP_COLORS[key] if lv > 0 else C["n4"]
-            small.render_to(target, (x, 18), f"{label}{lv}", col, shadow=shadow)
-            x += 46
-
-        # Missili e bombe in basso a sinistra, con il tasto
-        small.render_to(target, (8, 348), f"MISSILES {p.missiles} [M]   BOMBS {p.bombs} [B]",
-                        C["n6"], shadow=shadow)
-
-        # Nave AI in coop
-        if len(world.ships) > 1:
-            ai = world.ships[1]
-            if not ai.eliminated:
-                small.render_to(target, (632, 348), "AI", C["gr3"], shadow=shadow, align="right")
-                for i in range(max(0, ai.player.lives)):
-                    target.blit(self._life_ai, (612 - (i + 1) * 16, 347))
+        La partita costruisce il suo HudState completo (pickup, toast, REC,
+        glifi dei tasti) in src/game.py; qui resta l'HUD di GameEnv con render.
+        """
+        from src.ui.hud import draw_world_hud
+        draw_world_hud(target, world, hi_score)

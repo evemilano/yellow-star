@@ -17,6 +17,10 @@ scores.json
 scores.json.tmp
 scores.json.bak
 scores_v1.json
+# Impostazioni personali (src/user_settings.py)
+settings.json
+settings.json.tmp
+settings.json.bak
 ai/neat-checkpoint-tmp
 ai/*.tmp
 ai/human_sessions/*.tmp

@@ -358,20 +358,19 @@ def test_game_single_headless_game_over_and_restart(monkeypatch, sessions_dir, s
         game._advance()
         if game.game_over:
             break
-    assert game.game_over and game.game_over_phase == 1
+    assert game.game_over
     assert game.audio.am.count('game_over') == 1
     saved = list(sessions_dir.glob("*.pkl"))
     assert len(saved) == 1
     game._draw()
-    # Nome e conferma: classifica v2 nella tabella dell'endless single
-    from src import input as inp
-    from src.scores import load_scores
-    game.player_name = "ACE"
-    game._on_actions((inp.UI_CONFIRM,))
-    assert game.game_over_phase == 2
-    assert load_scores("endless:normal:solo")[0]["name"] == "ACE"
+    # Dopo il game over solo effetti (le scene dei risultati leggono summary)
+    tick = game.world.tick
+    game._run_steps(3)
+    assert game.world.tick == tick and game.game_over_steps == 3
+    summary = game.summary()
+    assert summary["table"] == "endless:normal:solo" and summary["score"] == game.score
     game._draw()
-    game._on_actions((inp.UI_CONFIRM,))
+    game._restart()
     assert not game.game_over and game.world.tick == 0
     assert game.score == 0 and game.player.lives == 3
     game._advance()
