@@ -19,3 +19,7 @@ ai/*.tmp
 dashboard/data.js
 dashboard/live.js
 dashboard/*.tmp
+.pytest_cache/
+tests/golden/*.tmp
+# esiti di --selftest scritti in user_path('logs') (da sorgente: la root)
+logs/

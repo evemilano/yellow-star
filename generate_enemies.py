@@ -4,11 +4,12 @@ Le navi sono orientate verso sinistra (puntano a sx, arrivano da destra).
 """
 import os
 import pygame
+from src.paths import resource_path
 
 pygame.init()
 pygame.display.set_mode((1, 1))  # serve per le surface
 
-OUT_DIR = os.path.join(os.path.dirname(__file__), "assets", "images", "enemies")
+OUT_DIR = resource_path("assets", "images", "enemies")  # strumento di sviluppo: scrive nel repo
 os.makedirs(OUT_DIR, exist_ok=True)
 
 PX = 3  # dimensione pixel logico

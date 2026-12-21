@@ -1,7 +1,9 @@
 import json
 import os
 
-SCORES_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "scores.json")
+from src.paths import ensure_parent, user_path
+
+SCORES_FILE = user_path("scores.json")
 MAX_SCORES = 10
 
 
@@ -73,6 +75,7 @@ def save_score(name: str, score: int) -> int:
 
     tmp = SCORES_FILE + ".tmp"
     try:
+        ensure_parent(SCORES_FILE)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(scores, f, ensure_ascii=False, indent=2)
         os.replace(tmp, SCORES_FILE)

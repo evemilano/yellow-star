@@ -26,9 +26,12 @@ import pygame
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, FPS
 from src.game_env import GameEnv, OBS_VERSION
 from src.training_dashboard import TrainingDashboard
+from src.paths import ensure_parent, resource_path, user_path
 
-AI_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ai")
-CONFIG_PATH = os.path.join(AI_DIR, "neat_config.txt")
+# Dati scrivibili in user_path (da sorgente la root del repo); la config NEAT
+# e' una risorsa in sola lettura
+AI_DIR = user_path("ai")
+CONFIG_PATH = resource_path("ai", "neat_config.txt")
 BEST_GENOME_PATH = os.path.join(AI_DIR, "best_genome.pkl")
 # Record di validazione di best_genome.pkl (media, seed, versione della fitness)
 BEST_GENOME_META_PATH = os.path.join(AI_DIR, "best_genome_meta.json")
@@ -38,7 +41,7 @@ SESSIONS_DIR = os.path.join(AI_DIR, "human_sessions")
 # Storico per generazione (stato del training, versionato) e cartella della
 # dashboard HTML (index.html versionato, data.js e live.js generati)
 HISTORY_PATH = os.path.join(AI_DIR, "training_history.jsonl")
-DASHBOARD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard")
+DASHBOARD_DIR = user_path("dashboard")
 DASHBOARD_AUTO_OPEN = True  # apre la dashboard nel browser all'avvio del training
 
 # Durate in secondi di gioco, convertite in frame con settings.FPS (GameEnv
@@ -678,6 +681,7 @@ class _RollingCheckpointer(neat.Checkpointer):
         filename = f'{self.filename_prefix}{generation}'
         tmp = f'{self.filename_prefix}tmp'
         print(f"Saving checkpoint to {filename}")
+        ensure_parent(tmp)  # da eseguibile la cartella utente puo' non esistere
         with gzip.open(tmp, 'w', compresslevel=5) as f:
             data = (generation, config, population, species_set, random.getstate())
             pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)

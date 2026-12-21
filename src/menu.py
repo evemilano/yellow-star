@@ -3,10 +3,9 @@
 import os
 import pygame
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT
+from src.paths import user_path
 
-BEST_GENOME_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)), "ai", "best_genome.pkl"
-)
+BEST_GENOME_PATH = user_path("ai", "best_genome.pkl")
 
 
 class MainMenu:

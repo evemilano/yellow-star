@@ -8,6 +8,7 @@ from settings import (
     ENEMY_BURST_ANGLES,
 )
 from src.enemy_bullet import EnemyBullet
+from src.paths import resource_path
 
 # Cache degli sprite caricati (condivisa tra tutte le istanze)
 _enemy_sprites: list[pygame.Surface] = []
@@ -15,8 +16,7 @@ _enemy_sprites: list[pygame.Surface] = []
 
 def _load_enemy_sprites():
     """Carica tutti i 16 modelli di navi nemiche da file PNG."""
-    base = os.path.join(os.path.dirname(os.path.dirname(__file__)),
-                        "assets", "images", "enemies")
+    base = resource_path("assets", "images", "enemies")
     for i in range(1, ENEMY_MODELS + 1):
         path = os.path.join(base, f"enemy_{i:02d}.png")
         img = pygame.image.load(path).convert_alpha()

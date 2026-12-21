@@ -7,11 +7,9 @@ Gli sprite vengono scalati per adattarsi al gioco (larghezza target crescente).
 
 import os
 import pygame
+from src.paths import resource_path
 
-_SPRITES_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)),
-    "assets", "images", "player",
-)
+_SPRITES_DIR = resource_path("assets", "images", "player")
 
 _cache: dict[int, pygame.Surface] = {}
 

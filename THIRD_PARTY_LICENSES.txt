@@ -1,0 +1,100 @@
+Yellow Star - Third-party licenses
+==================================
+
+Yellow Star is distributed under the MIT License (see LICENSE). The binary
+distribution (PyInstaller build) also contains the following third-party
+software, each under its own license. The full license texts are available at
+the URLs below; the source code of the LGPL components is available from the
+respective projects.
+
+
+Python 3.14
+-----------
+Copyright (c) 2001-2026 Python Software Foundation. All rights reserved.
+License: Python Software Foundation License Version 2 (PSF-2.0)
+https://docs.python.org/3/license.html
+The Python runtime and standard library are bundled by PyInstaller.
+
+
+pygame-ce 2.5.6
+---------------
+Copyright (c) pygame-ce contributors and the pygame community.
+License: GNU Lesser General Public License, version 2.1 (LGPL-2.1)
+https://github.com/pygame-community/pygame-ce
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+pygame-ce is used unmodified, as a dynamically loaded library (separate .pyd
+and .dll files in the distribution folder): users may replace it with a
+modified version of the library, as permitted by the LGPL.
+
+
+SDL 2 (Simple DirectMedia Layer), SDL_image, SDL_mixer, SDL_ttf
+---------------------------------------------------------------
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+License: zlib License
+https://www.libsdl.org/license.php
+
+  This software is provided 'as-is', without any express or implied
+  warranty. In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+
+Libraries bundled with pygame-ce
+--------------------------------
+The pygame-ce wheel ships further libraries under their own permissive or
+LGPL licenses, among them: FreeType (FreeType License), libpng (libpng
+License), zlib (zlib License), libjpeg (IJG License), libtiff (libtiff
+License), libwebp (BSD-3-Clause), libogg and libopus/opusfile (BSD-3-Clause),
+libxmp (MIT), WavPack (BSD-3-Clause), PortMidi (MIT-style). See
+https://github.com/pygame-community/pygame-ce for the complete list.
+
+
+neat-python 1.1.0
+-----------------
+Copyright (c) 2007-2011, cesar.gomes and mirrorballu2
+Copyright (c) 2015-2025, CodeReclaimers, LLC
+License: BSD 3-Clause License
+https://github.com/CodeReclaimers/neat-python
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+PyInstaller bootloader
+----------------------
+Copyright (c) 2010-2026, PyInstaller Development Team
+License: GPL-2.0-or-later with an exception that allows distributing the
+bootloader with programs under any license.
+https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt

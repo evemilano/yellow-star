@@ -10,9 +10,10 @@ import pickle
 import time
 import pygame
 from src.game_env import build_observation, OBS_VERSION
+from src.paths import user_path
 
 
-AI_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ai")
+AI_DIR = user_path("ai")
 SESSIONS_DIR = os.path.join(AI_DIR, "human_sessions")
 
 # Versione del formato delle sessioni ('version' in session_data). Le sessioni
