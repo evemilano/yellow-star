@@ -14,21 +14,10 @@ Forma del brano "title" (periodo a domanda e risposta, poi sezione B):
   per ripartire dal tema al giro successivo.
 """
 
+from tools.audio.content.theme import _ARP, THEME_HOOK  # noqa: F401
 from tools.audio.synth.score import Score, Track
 
 KEY, MODE, BPM = "A", "minor", 100.0
-
-# Tema: 4 battute su Am | F | C | G, griglia di sedicesimi (step, durata, nota)
-THEME_HOOK = [
-    [(0, 2, "A4"), (2, 2, "C5"), (4, 6, "E5"), (10, 2, "D5"), (12, 4, "C5")],
-    [(0, 4, "C5"), (4, 6, "A4"), (12, 2, "G4"), (14, 2, "A4")],
-    [(0, 2, "E5"), (2, 2, "G5"), (4, 4, "E5"), (8, 4, "D5"), (12, 4, "C5")],
-    [(0, 6, "D5"), (6, 2, "B4"), (8, 8, "G4")],
-]
-
-# Arpeggio a sedicesimi sulle note dell'accordo (ottava della traccia)
-_ARP = ["c0", "c1", "c2", "c3", "c2", "c1", "c0", "c2",
-        "c0", "c1", "c2", "c3", "c2+1", "c2", "c1", "c2"]
 
 
 def _bass(octave_jump_steps=(6, 14), accent_steps=(0, 8)):
@@ -99,10 +88,20 @@ def title_score() -> Score:
     return Score("title", KEY, MODE, BPM, progression, p, tracks, seed="title-v1")
 
 
+from tools.audio.content.soundtrack import (boss_final_score, boss_score,  # noqa: E402
+                                            stage_a_score, stage_b_score,
+                                            stage_c_score, stage_d_score)
+
 # Brani prodotti: nome -> (partitura, stem esclusi, gruppo di sincronia)
 # I brani dello stesso gruppo hanno la stessa durata e si possono suonare in
 # parallelo e dissolvere l'uno nell'altro restando a tempo (AudioManager).
 TRACKS = {
     "title": (title_score, (), "title"),
     "menu": (title_score, ("drums",), "title"),
+    "stage_a": (stage_a_score, (), "stage_a"),
+    "stage_b": (stage_b_score, (), "stage_b"),
+    "stage_c": (stage_c_score, (), "stage_c"),
+    "stage_d": (stage_d_score, (), "stage_d"),
+    "boss": (boss_score, (), "boss"),
+    "boss_final": (boss_final_score, (), "boss_final"),
 }

@@ -7,7 +7,14 @@ seed del rumore: suonate a caso dal mixer evitano l'effetto "mitragliatrice"
 della ripetizione.
 
 Stessa tavolozza della musica: La minore, timbri polyBLEP e supersaw, code
-nel riverbero a convoluzione; il game over e' uno stinger col tema del title.
+nel riverbero a convoluzione. Gli stinger (game over compreso) sono in
+content/stingers.py.
+
+S3 aggiunge interfaccia, nave alleata, colpi non letali, boss, power-up per
+tipo e l'allarme dell'ultima vita (in loop, `LOOP_SFX`). Gerarchia: gli
+effetti frequenti (sparo nemico, colpo non letale, tick, tasti) durano meno
+di 100 ms e i volumi di SOUND_DEFS li tengono sotto gli altri
+(tests/test_audio.py).
 """
 
 import numpy as np
@@ -17,8 +24,7 @@ from tools.audio.synth.filters import (bandpass, highpass, highpass_tv, lowpass,
                                        lowpass_tv)
 from tools.audio.synth.fx import (bitcrush, convolve_full, drive, drive_os, pingpong,
                                   reverb_ir)
-from tools.audio.synth.osc import (fm_bass, lead_line, phase, pulse, saw, sine,
-                                   supersaw)
+from tools.audio.synth.osc import phase, pulse, saw, sine, supersaw, triangle
 
 
 def _mono(x):
@@ -384,43 +390,511 @@ def level_up() -> np.ndarray:
     return _with_reverb(dry, 1.6, 0.25, "level_up")
 
 
-def game_over() -> np.ndarray:
-    """Stinger di game over: impatto, poi il tema del title che scende e si spegne.
+# (il game over e' diventato uno stinger stereo in .ogg: content/stingers.py)
 
-    La testa del tema (La-Do-Mi) viene rovesciata: Mi-Re-Do che cade sul La,
-    sopra Fa maggiore -> La minore; tempo largo e lead con portamento.
-    """
-    n = samples(4.6)
+
+# ── S3: interfaccia ────────────────────────────────────────
+#
+# Suoni brevi e puliti, sulle note del La (maggiore per confermare, discesa
+# per tornare indietro), timbri pulse e sinusoide come gli spari. I piu'
+# frequenti (ui_move, name_key, score_tick) durano meno di 70 ms.
+
+def _taper(x, length_s):
+    """Chiusura cubica degli ultimi `length_s`: la coda arriva sotto -60 dBFS
+    anche se l'inviluppo del suono non e' ancora del tutto spento."""
+    n = len(x)
+    m = min(n, samples(length_s))
+    y = x.copy()
+    y[n - m:] *= np.linspace(1.0, 0.0, m) ** 3
+    return y
+
+
+def _blip(hz, n, tau, duty=0.25, bright=6000.0, t0=0.0):
+    """Nota breve: sinusoide piu' pulse filtrato, decadimento esponenziale."""
     t = time_axis(n)
-    gen = rng("game_over")
-    # impatto iniziale (attacco immediato) come una nota del tema "rotta"
-    imp_f = 55.0 + 140.0 * np.exp(-t / 0.04)
-    impact = np.sin(2 * np.pi * phase(imp_f, n)[0]) * np.exp(-t / 0.25) * np.clip(t / 0.001, 0, 1)
-    impact += lowpass_tv(gen.uniform(-1, 1, n), 300.0 + 6000.0 * np.exp(-t / 0.05)) \
-        * np.exp(-t / 0.3) * 0.6
-    beat = 0.6 * 1.25  # 100 BPM rallentato
-    lead_notes = [(0.12, beat * 0.95, note_hz("E5"), 1.0),
-                  (0.12 + beat, beat * 0.95, note_hz("D5"), 0.9),
-                  (0.12 + 2 * beat, beat * 0.95, note_hz("C5"), 0.85),
-                  (0.12 + 3 * beat, 1.1, note_hz("A4"), 0.8)]
-    lead = lead_line(lead_notes, n, glide_s=0.09, cutoff=2600.0, vib_cents=20.0)
-    # pad: Fa maggiore poi La minore
-    pad = np.zeros((n, 2))
-    for start, dur, names in ((0.12, 2 * beat, ("F3", "A3", "C4")),
-                              (0.12 + 2 * beat, 2.0, ("E3", "A3", "C4"))):
-        a = samples(start)
-        m = min(n - a, samples(dur + 0.9))
-        x = sum(supersaw(note_hz(nm), m, gen, detune=0.28) for nm in names)
-        env = adsr(m, 0.15, 0.5, 0.75, 0.9, gate=dur)
-        pad[a:a + m] += lowpass(x, 1400.0) * env[:, None] * 0.35
-    bass_a = samples(0.12 + 2 * beat)
-    m = n - bass_a
-    bass = np.zeros(n)
-    bass[bass_a:] = lowpass(fm_bass(note_hz("A2"), m, 2.0, index=1.2), 600.0) \
-        * adsr(m, 0.01, 0.5, 0.6, 1.0, gate=1.6)
-    dry = impact * 0.9 + lead * 0.55 + _mono(pad) + bass * 0.45
-    echo = _mono(pingpong(lead, 0.45, feedback=0.4, taps=5))
-    return _with_reverb(dry + echo * 0.25, 2.6, 0.3, "game_over", predelay=0.02)
+    tt = np.clip(t - t0, 0, None)
+    x = sine(hz, n) * 0.65 + lowpass(pulse(hz, n, duty), bright) * 0.35
+    return x * np.exp(-tt / tau) * (t >= t0) * np.clip(tt / 0.0006, 0, 1)
+
+
+def ui_move() -> np.ndarray:
+    """Spostamento nel menu: blip di Mi6, ~100 ms."""
+    n = samples(0.14)
+    t = time_axis(n)
+    gen = rng("ui_move")
+    click = highpass(gen.uniform(-1, 1, n), 4000.0) * np.exp(-t / 0.0015) * 0.3
+    return _blip(note_hz("E6"), n, 0.016) + click
+
+
+def ui_accept() -> np.ndarray:
+    """Conferma: quinta ascendente La5 -> Mi6 con un'eco corta."""
+    n = samples(0.6)
+    dry = _blip(note_hz("A5"), n, 0.04, duty=0.5) * 0.9
+    dry += _blip(note_hz("E6"), n, 0.07, duty=0.5, t0=0.055)
+    dry += _blip(note_hz("E7"), n, 0.03, t0=0.055) * 0.15
+    echo = _mono(pingpong(dry, 0.11, feedback=0.3, taps=2, damp_hz=4000.0))
+    return dry + echo * 0.35
+
+
+def ui_back() -> np.ndarray:
+    """Indietro: discesa Mi6 -> La5, piu' scura e corta."""
+    n = samples(0.5)
+    dry = _blip(note_hz("E6"), n, 0.03, bright=3500.0) * 0.85
+    dry += _blip(note_hz("A5"), n, 0.06, bright=3000.0, t0=0.05)
+    return dry
+
+
+def ui_error() -> np.ndarray:
+    """Errore: due ronzii gravi a tritono (Sib3 + Mi4)."""
+    n = samples(0.3)
+    t = time_axis(n)
+    out = np.zeros(n)
+    for t0 in (0.0, 0.1):
+        tt = np.clip(t - t0, 0, None)
+        x = saw(note_hz("A#3"), n) + saw(note_hz("E4"), n) * 0.8
+        env = (t >= t0) * np.clip(tt / 0.0008, 0, 1) * np.where(tt < 0.06, 1.0,
+                                                                   np.exp(-(tt - 0.06) / 0.012))
+        env *= 0.7 + 0.3 * np.exp(-tt / 0.01)
+        out += lowpass(x, 1800.0) * env
+    return out * 0.5
+
+
+def pause_in() -> np.ndarray:
+    """Pausa: nota che scende come un nastro che rallenta, filtro che si chiude."""
+    n = samples(0.32)
+    t = time_axis(n)
+    f = glide(t, [(0.0, 1320.0), (0.28, 330.0), (0.32, 300.0)])
+    x = pulse(f, n, 0.35) * 0.6 + sine(f * 0.5, n) * 0.4
+    x = lowpass_tv(x, glide(t, [(0.0, 8000.0), (0.3, 700.0), (0.32, 600.0)]), q=1.2)
+    env = np.clip(t / 0.0008, 0, 1) * np.exp(-t / 0.12)
+    gen = rng("pause_in")
+    click = highpass(gen.uniform(-1, 1, n), 3000.0) * np.exp(-t / 0.002) * 0.3
+    return _taper(x * env + click, 0.1)
+
+
+def pause_out() -> np.ndarray:
+    """Ripresa: nota che risale, filtro che si apre (inverso di pause_in)."""
+    n = samples(0.3)
+    t = time_axis(n)
+    f = glide(t, [(0.0, 330.0), (0.24, 1320.0), (0.3, 1400.0)])
+    x = pulse(f, n, 0.35) * 0.6 + sine(f * 0.5, n) * 0.4
+    x = lowpass_tv(x, glide(t, [(0.0, 1500.0), (0.25, 9000.0), (0.3, 9000.0)]), q=1.2)
+    env = np.clip(t / 0.0008, 0, 1) * np.exp(-t / 0.13)
+    gen = rng("pause_out")
+    click = highpass(gen.uniform(-1, 1, n), 3000.0) * np.exp(-t / 0.002) * 0.35
+    return _taper(x * env + click, 0.1)
+
+
+_KEY_VARIANTS = {"a": 1.0, "b": 1.06, "c": 0.944}
+
+
+def name_key(variant: str = "a") -> np.ndarray:
+    """Tasto dell'inserimento nome: clic da tastiera e un tono minuscolo."""
+    ps = _KEY_VARIANTS[variant]
+    n = samples(0.13)
+    t = time_axis(n)
+    gen = rng("name_key", variant)
+    click = bandpass(gen.uniform(-1, 1, n), 2000.0, 7000.0) * np.exp(-t / 0.0025)
+    return click * 0.8 + _blip(1760.0 * ps, n, 0.015, duty=0.5) * 0.6
+
+
+def score_tick(variant: str = "a") -> np.ndarray:
+    """Conteggio del punteggio: tick acuto, ~80 ms con la coda."""
+    hz = {"a": note_hz("E7"), "b": note_hz("A7")}[variant]
+    n = samples(0.12)
+    t = time_axis(n)
+    gen = rng("score_tick", variant)
+    click = highpass(gen.uniform(-1, 1, n), 6000.0) * np.exp(-t / 0.001) * 0.4
+    return sine(hz, n) * np.exp(-t / 0.014) * np.clip(t / 0.0004, 0, 1) + click
+
+
+# ── S3: nave alleata (AI) ──────────────────────────────────
+#
+# La nave AI suona sopra al giocatore senza coprirlo: spari piu' acuti e
+# piu' corti del tier 1 (niente corpo sotto i 400 Hz), volume basso in
+# SOUND_DEFS.
+
+def ally_shoot(variant: str = "a") -> np.ndarray:
+    ps, ts = _SHOT_VARIANTS[variant]
+    gen = rng("ally_shoot", variant)
+    n = samples(0.15)
+    t = time_axis(n)
+    f = (1400.0 + 2600.0 * np.exp(-t / (0.012 * ts))) * ps
+    las = pulse(f, n, 0.18 + gen.uniform(-0.01, 0.01)) + pulse(f * 2.0, n, 0.3) * 0.25
+    las = lowpass_tv(las, 2500.0 + 9000.0 * np.exp(-t / 0.015), q=1.1)
+    out = las * np.exp(-t / (0.02 * ts)) * np.clip(t / 0.0006, 0, 1)
+    out += highpass(gen.uniform(-1, 1, n), 6000.0) * np.exp(-t / 0.002) * 0.12
+    return highpass(out, 400.0)
+
+
+def ally_missile() -> np.ndarray:
+    """Lancio del missile dell'AI: come il missile, piu' acuto, leggero e corto."""
+    n = samples(0.5)
+    t = time_axis(n)
+    gen = rng("ally_missile")
+    nz = gen.uniform(-1, 1, n)
+    fc = glide(t, [(0.0, 900.0), (0.22, 6000.0), (0.5, 4000.0)])
+    jet = lowpass_tv(highpass_tv(nz, fc * 0.5, q=0.9), fc * 1.6, q=1.0)
+    env_j = adsr(n, 0.01, 0.15, 0.5, 0.25, gate=0.2)
+    f = glide(t, [(0.0, 220.0), (0.25, 820.0), (0.5, 760.0)])
+    motor = lowpass(saw(f, n) + saw(f * 1.01, n), 3000.0) * adsr(n, 0.003, 0.2, 0.35, 0.2,
+                                                                   gate=0.18)
+    ign = highpass(gen.uniform(-1, 1, n), 2500.0) * np.exp(-t / 0.004)
+    return highpass(jet * env_j + motor * 0.3 + ign * 0.8, 250.0)
+
+
+# ── S3: colpi e nemici ─────────────────────────────────────
+
+def missile_hit() -> np.ndarray:
+    """Impatto del missile: tonfo, anello metallico FM e crack, piu' tonale
+    dell'esplosione (il nemico, se muore, aggiunge la sua esplosione)."""
+    n = samples(0.42)
+    t = time_axis(n)
+    gen = rng("missile_hit")
+    thump = np.sin(2 * np.pi * phase(70.0 + 130.0 * np.exp(-t / 0.02), n)[0]) * np.exp(-t / 0.06)
+    idx = 3.5 * np.exp(-t / 0.03) + 0.3
+    ring = np.sin(2 * np.pi * phase(620.0, n)[0]
+                  + idx * np.sin(2 * np.pi * phase(620.0 * 1.41, n)[0])) * np.exp(-t / 0.07)
+    crack = highpass(gen.uniform(-1, 1, n), 3000.0) * np.exp(-t / 0.003)
+    body = bandpass(gen.uniform(-1, 1, n), 400.0, 3000.0) * np.exp(-t / 0.035)
+    dry = (thump * 0.8 + ring * 0.45 + crack * 0.6 + body * 0.7) * np.clip(t / 0.0006, 0, 1)
+    return _with_reverb(dry, 0.45, 0.12, "missile_hit")
+
+
+_ENEMY_SHOT_VARIANTS = {"a": 1.0, "b": 0.92, "c": 1.08}
+
+
+def enemy_shoot(variant: str = "a") -> np.ndarray:
+    """Sparo nemico: "pew" tenue a triangolo che scende, 80 ms, banda media."""
+    ps = _ENEMY_SHOT_VARIANTS[variant]
+    n = samples(0.16)
+    t = time_axis(n)
+    gen = rng("enemy_shoot", variant)
+    f = (420.0 + 700.0 * np.exp(-t / 0.018)) * ps
+    x = triangle(f, n) * 0.8 + pulse(f, n, 0.4) * 0.2
+    x = lowpass(x, 3200.0) * np.exp(-t / 0.022) * np.clip(t / 0.0008, 0, 1)
+    x += bandpass(gen.uniform(-1, 1, n), 1500.0, 5000.0) * np.exp(-t / 0.002) * 0.15
+    return highpass(x, 200.0)
+
+
+def enemy_hit(variant: str = "a") -> np.ndarray:
+    """Colpo non letale su un nemico: "tink" metallico da 70 ms."""
+    ps = {"a": 1.0, "b": 1.12}[variant]
+    n = samples(0.11)
+    t = time_axis(n)
+    gen = rng("enemy_hit", variant)
+    fc = 2400.0 * ps
+    idx = 2.5 * np.exp(-t / 0.008)
+    ping = np.sin(2 * np.pi * phase(fc, n)[0]
+                  + idx * np.sin(2 * np.pi * phase(fc * 2.76, n)[0])) * np.exp(-t / 0.014)
+    click = bandpass(gen.uniform(-1, 1, n), 3000.0, 9000.0) * np.exp(-t / 0.0015)
+    knock = sine(380.0 * ps, n) * np.exp(-t / 0.008) * 0.5
+    return (ping * 0.7 + click * 0.6 + knock) * np.clip(t / 0.0004, 0, 1)
+
+
+def asteroid_break(variant: str = "a") -> np.ndarray:
+    """Asteroide che si spacca: tonfo, sgretolamento di grani rocciosi, rombo."""
+    ps = {"a": 1.0, "b": 0.88}[variant]
+    n = samples(0.55)
+    t = time_axis(n)
+    gen = rng("asteroid_break", variant)
+    thud = np.sin(2 * np.pi * phase((60.0 + 70.0 * np.exp(-t / 0.03)) * ps, n)[0]) \
+        * np.exp(-t / 0.07)
+    rumble = lowpass(gen.uniform(-1, 1, n), 500.0 * ps) * np.exp(-t / 0.12)
+    crack = bandpass(gen.uniform(-1, 1, n), 800.0, 5000.0) * np.exp(-t / 0.004)
+    dry = thud * 0.9 + rumble * 1.4 + crack * 0.7
+    for _ in range(34):
+        u = gen.uniform() ** 1.4
+        t0 = 0.005 + u * 0.3
+        a = samples(t0)
+        m = samples(gen.uniform(0.004, 0.018))
+        if a + m >= n:
+            continue
+        fc = gen.uniform(300.0, 2600.0) * ps
+        dry[a:a + m] += _grain(gen, m, fc * 0.6, fc * 1.5) * gen.uniform(0.3, 1.0) \
+            * np.exp(-t0 / 0.15) * 1.6
+    dry *= np.clip(t / 0.0006, 0, 1)
+    return _with_reverb(dry, 0.4, 0.1, f"asteroid_break{variant}")
+
+
+def telegraph() -> np.ndarray:
+    """Avviso di carica o di mira nemica: ping acuto pulsante che sale, 0.45 s.
+
+    Timbro unico nel gioco (pulse con tremolo a 28 Hz sopra i 1.6 kHz): si
+    riconosce anche nel mezzo delle esplosioni senza essere forte.
+    """
+    n = samples(0.45)
+    t = time_axis(n)
+    f = glide(t, [(0.0, 1600.0), (0.4, 2100.0), (0.45, 2100.0)])
+    x = lowpass(pulse(f, n, 0.3), 7000.0) * 0.6 + sine(f, n) * 0.4
+    trem = 0.55 + 0.45 * (np.sin(2 * np.pi * 28.0 * t) > -0.2)
+    trem = lowpass(trem, 400.0)
+    env = np.clip(t / 0.0008, 0, 1) * np.clip((0.45 - t) / 0.1, 0, 1) ** 3 \
+        * (0.8 + 0.4 * np.exp(-t / 0.008))
+    return x * trem * env
+
+
+def boss_hit(variant: str = "a") -> np.ndarray:
+    """Colpo sul boss: clangore di metallo pesante con un tonfo, 0.2 s."""
+    ps = {"a": 1.0, "b": 0.9}[variant]
+    n = samples(0.35)
+    t = time_axis(n)
+    gen = rng("boss_hit", variant)
+    fc = 330.0 * ps
+    idx = 4.0 * np.exp(-t / 0.025) + 0.4
+    clank = np.sin(2 * np.pi * phase(fc, n)[0]
+                   + idx * np.sin(2 * np.pi * phase(fc * 1.41, n)[0])) * np.exp(-t / 0.05)
+    thump = np.sin(2 * np.pi * phase((70.0 + 60.0 * np.exp(-t / 0.015)) * ps, n)[0]) \
+        * np.exp(-t / 0.045)
+    crack = bandpass(gen.uniform(-1, 1, n), 2000.0, 9000.0) * np.exp(-t / 0.002)
+    return (clank * 0.6 + thump * 0.7 + crack * 0.5) * np.clip(t / 0.0005, 0, 1)
+
+
+def boss_phase() -> np.ndarray:
+    """Cambio di fase del boss: impatto, ruggito che sale e accordo d'allarme."""
+    n = samples(1.4)
+    t = time_axis(n)
+    gen = rng("boss_phase")
+    sub = np.sin(2 * np.pi * phase(35.0 + 60.0 * np.exp(-t / 0.08), n)[0]) * np.exp(-t / 0.4)
+    crack = highpass(gen.uniform(-1, 1, n), 2000.0) * np.exp(-t / 0.008)
+    f = glide(t, [(0.0, 55.0), (0.9, 110.0), (1.4, 116.0)])
+    roar = sum(saw(f * (1 + d), n, gen.uniform()) for d in (-0.012, 0.0, 0.009, 0.5))
+    roar = lowpass_tv(roar, glide(t, [(0.0, 300.0), (0.9, 3500.0), (1.4, 2500.0)]), q=1.4)
+    roar *= adsr(n, 0.05, 0.4, 0.8, 0.4, gate=1.0) * 0.16
+    chord = np.zeros(n)
+    a = samples(0.12)
+    m = n - a
+    for nm in ("D4", "F4", "A4", "C#5"):
+        chord[a:] += _mono(supersaw(note_hz(nm), m, gen, detune=0.25))
+    chord[a:] = lowpass(chord[a:], 3500.0) * adsr(m, 0.01, 0.3, 0.6, 0.5, gate=0.6) * 0.18
+    dry = (sub * 1.1 + crack * 1.2) * np.clip(t / 0.001, 0, 1) + roar + chord
+    return _with_reverb(fade(dry, fade_out=0.2), 1.2, 0.2, "boss_phase", predelay=0.015)
+
+
+def boss_death() -> np.ndarray:
+    """Morte del boss (2.5 s): catena di esplosioni che si avvicinano, poi lo
+    scoppio grande con sub lungo e una pioggia di detriti."""
+    dur = 2.5
+    n = samples(dur)
+    out = np.zeros(n)
+    chain = [(0.0, 1.0, 1.0, "a", 0.75), (0.22, 1.12, 0.9, "b", 0.6),
+             (0.42, 0.92, 1.05, "c", 0.65), (0.6, 1.2, 0.85, "d", 0.55),
+             (0.75, 1.0, 1.0, "e", 0.7)]
+    for t0, ps, ts, seed, amp in chain:
+        x = explosion_sized("m", ps, ts, seed)
+        a = samples(t0)
+        m = min(n - a, len(x))
+        out[a:a + m] += x[:m] * amp
+    big = explosion_sized("l", 0.85, 1.25, "boss")
+    a = samples(0.95)
+    m = min(n - a, len(big))
+    out[a:a + m] += big[:m] * 1.1
+    t = time_axis(n)
+    gen = rng("boss_death")
+    tt = np.clip(t - 0.95, 0, None)
+    sub = np.sin(2 * np.pi * phase(32.0 + 60.0 * np.exp(-tt / 0.1), n)[0]) * np.exp(-tt / 0.5)
+    out += sub * (t >= 0.95) * np.clip(tt / 0.002, 0, 1) * 0.9
+    for _ in range(40):
+        t0 = 1.0 + gen.uniform() ** 1.3 * 1.2
+        a = samples(t0)
+        m = samples(gen.uniform(0.003, 0.012))
+        if a + m >= n:
+            continue
+        fc = gen.uniform(800.0, 5000.0)
+        out[a:a + m] += _grain(gen, m, fc * 0.7, fc * 1.4) * gen.uniform(0.2, 0.7) \
+            * np.exp(-(t0 - 1.0) / 0.8)
+    wet = _with_reverb(fade(out, fade_out=0.3), 1.6, 0.18, "boss_death", predelay=0.02)
+    return fade(_pad_to(wet, n), fade_out=0.35)
+
+
+# ── S3: nave del giocatore ─────────────────────────────────
+
+def player_death() -> np.ndarray:
+    """Morte del giocatore (ultima vita): scoppio, la nave che crolla (cluster
+    di saw che precipita), schegge di vetro e un sub lungo."""
+    n = samples(1.7)
+    t = time_axis(n)
+    gen = rng("player_death")
+    blast = explosion_sized("l", 1.05, 1.1, "player")
+    out = _pad_to(blast, n) * 0.9
+    drop = glide(t, [(0.0, 1.0), (0.7, 0.18), (1.7, 0.12)])
+    cl = sum(saw(hz * drop, n, gen.uniform()) for hz in (330.0, 352.0, 494.0))
+    cl = lowpass_tv(cl, 300.0 + 6000.0 * np.exp(-t / 0.15), q=1.6)
+    out += cl * adsr(n, 0.002, 0.3, 0.5, 0.6, gate=0.6) * 0.28
+    sub = np.sin(2 * np.pi * phase(30.0 + 50.0 * np.exp(-t / 0.12), n)[0]) * np.exp(-t / 0.5)
+    out += sub * np.clip(t / 0.002, 0, 1) * 0.8
+    for _ in range(28):
+        hz = gen.uniform(2500.0, 9000.0)
+        off = samples(0.02 + gen.uniform() ** 1.6 * 0.4)
+        m = n - off
+        tt = time_axis(m)
+        out[off:] += np.sin(2 * np.pi * hz * tt + gen.uniform(0, 6.28)) * np.exp(-tt / gen.uniform(0.02, 0.12)) \
+            * gen.uniform(0.05, 0.18) * np.clip(tt / 0.0004, 0, 1)
+    return _with_reverb(fade(out, fade_out=0.3), 1.4, 0.16, "player_death", predelay=0.015)
+
+
+LOW_LIFE_LOOP_S = 1.0
+
+
+def low_life_alarm() -> np.ndarray:
+    """Ultima vita (loop da 1 s): due bip Mi6 -> Si5, poi silenzio.
+
+    Il file dura esattamente un giro e finisce in silenzio: suonato in loop
+    (SoundDef.loop) ripete il segnale senza cuciture.
+    """
+    n = samples(LOW_LIFE_LOOP_S)
+    t = time_axis(n)
+    out = np.zeros(n)
+    for t0, name in ((0.0, "E6"), (0.17, "B5")):
+        tt = np.clip(t - t0, 0, None)
+        hz = note_hz(name)
+        x = lowpass(pulse(hz, n, 0.4), 5000.0) * 0.5 + sine(hz, n) * 0.5
+        env = (t >= t0) * np.clip(tt / 0.0008, 0, 1) * np.where(
+            tt < 0.09, np.exp(-tt / 0.06), np.exp(-0.09 / 0.06) * np.exp(-(tt - 0.09) / 0.008))
+        out += x * env * (1.0 + 0.8 * np.exp(-tt / 0.004))
+    return out
+
+
+def shield_recharge() -> np.ndarray:
+    """Scudo che si ricarica: scintilla FM che sale con un tremolo, 0.7 s."""
+    n = samples(0.7)
+    t = time_axis(n)
+    gen = rng("shield_recharge")
+    f = glide(t, [(0.0, 600.0), (0.55, 2400.0), (0.7, 2600.0)])
+    idx = 1.4 + 0.8 * np.sin(2 * np.pi * 6.0 * t)
+    x = np.sin(2 * np.pi * phase(f, n)[0] + idx * np.sin(2 * np.pi * phase(f * 2.0, n)[0]))
+    trem = 0.75 + 0.25 * np.sin(2 * np.pi * 18.0 * t)
+    env = np.clip(t / 0.001, 0, 1) * np.exp(-t / 0.3) * np.clip((0.7 - t) / 0.12, 0, 1) ** 3 \
+        * (1.0 + 0.8 * np.exp(-t / 0.006))
+    zap = highpass(gen.uniform(-1, 1, n), 5000.0) * np.exp(-t / 0.004) * 0.8
+    dry = x * trem * env + zap
+    return _with_reverb(dry, 0.6, 0.15, "shield_recharge")
+
+
+def extra_life() -> np.ndarray:
+    """Vita extra: la testa del tema in maggiore (La-Do#-Mi) e il La acuto
+    tenuto, in campane FM con vibrato, 1 s."""
+    n = samples(1.0)
+    out = np.zeros(n)
+    gen = rng("extra_life")
+    seq = [(0.0, "A5", 0.06), (0.06, "C#6", 0.06), (0.12, "E6", 0.06), (0.2, "A6", 0.45)]
+    for t0, name, tau_extra in seq:
+        a = samples(t0)
+        m = n - a
+        tt = time_axis(m)
+        hz = note_hz(name) * (1.0 + 0.004 * np.sin(2 * np.pi * 6.0 * tt) * np.clip((tt - 0.1) / 0.1, 0, 1))
+        idx = 2.0 * np.exp(-tt / 0.05) + 0.3
+        bell = np.sin(2 * np.pi * phase(hz, m)[0] + idx * np.sin(2 * np.pi * phase(hz * 2.0, m)[0]))
+        tone = lowpass(pulse(hz, m, 0.5), 6000.0) * 0.3
+        env = np.clip(tt / 0.0006, 0, 1) * np.exp(-tt / (0.05 + tau_extra))
+        out[a:] += (bell + tone) * env * 0.7
+    t = time_axis(n)
+    spark = highpass(gen.uniform(-1, 1, n), 7000.0) * np.exp(-t / 0.05) * 0.15
+    dry = out + spark
+    echo = _mono(pingpong(dry, 0.16, feedback=0.3, taps=3, damp_hz=5000.0))
+    return _taper(dry + echo * 0.3, 0.3)
+
+
+def ally_down() -> np.ndarray:
+    """La nave AI e' fuori: tono che si spegne e scoppio smorzato, 0.9 s."""
+    n = samples(0.9)
+    t = time_axis(n)
+    f = glide(t, [(0.0, 880.0), (0.6, 110.0), (0.9, 90.0)])
+    x = lowpass_tv(pulse(f, n, 0.3) * 0.6 + saw(f * 0.5, n) * 0.4,
+                   glide(t, [(0.0, 6000.0), (0.6, 600.0), (0.9, 400.0)]), q=1.3)
+    x *= adsr(n, 0.002, 0.3, 0.6, 0.3, gate=0.55) * 0.5
+    blast = lowpass(_pad_to(explosion_sized("s", 0.8, 1.1, "ally"), n), 2500.0)
+    return x + blast * 0.8
+
+
+# ── S3: power-up per tipo ──────────────────────────────────
+#
+# Un timbro per tipo, diversi tra loro anche nello spettro
+# (test_pickups_are_distinct): motore = soffio e saw che salgono; arma =
+# accordo di quinte saturato e ping metallico; scudo = campane vetrose;
+# bomba = tonfo grave e miccia; missile = due scatti meccanici e un bip.
+
+def pickup_engine() -> np.ndarray:
+    n = samples(0.45)
+    t = time_axis(n)
+    gen = rng("pickup_engine")
+    f = glide(t, [(0.0, 220.0), (0.3, 880.0), (0.45, 900.0)])
+    x = sum(saw(f * (1 + d), n, gen.uniform()) for d in (-0.01, 0.0, 0.012))
+    x = lowpass_tv(x, glide(t, [(0.0, 900.0), (0.3, 7000.0), (0.45, 5000.0)]), q=1.2) * 0.4
+    wh = highpass_tv(gen.uniform(-1, 1, n), glide(t, [(0.0, 800.0), (0.3, 5000.0), (0.45, 5000.0)]),
+                     q=1.0) * 0.35
+    env = np.clip(t / 0.0008, 0, 1) * np.exp(-t / 0.2) * (0.8 + 0.2 * np.exp(-t / 0.01))
+    click = highpass(gen.uniform(-1, 1, n), 3000.0) * np.exp(-t / 0.002) * 0.4
+    return _taper((x + wh) * env + click, 0.12)
+
+
+def pickup_weapon() -> np.ndarray:
+    n = samples(0.45)
+    t = time_axis(n)
+    gen = rng("pickup_weapon")
+    chord = sum(pulse(note_hz(nm), n, 0.3, gen.uniform()) for nm in ("A3", "E4", "A4"))
+    chord = drive_os(lowpass(chord, 3500.0) / 3.0, 2.0) * np.exp(-t / 0.12) * 0.7
+    thump = np.sin(2 * np.pi * phase(80.0 + 120.0 * np.exp(-t / 0.015), n)[0]) * np.exp(-t / 0.05)
+    a = samples(0.07)
+    m = n - a
+    tt = time_axis(m)
+    ping = np.zeros(n)
+    ping[a:] = np.sin(2 * np.pi * phase(2637.0, m)[0]
+                      + 1.5 * np.sin(2 * np.pi * phase(2637.0 * 1.5, m)[0])) * np.exp(-tt / 0.09)
+    return _taper((chord + thump * 0.6 + ping * 0.35) * np.clip(t / 0.0006, 0, 1), 0.12)
+
+
+def pickup_shield() -> np.ndarray:
+    n = samples(0.6)
+    t = time_axis(n)
+    out = np.zeros(n)
+    for k, nm in enumerate(("C#6", "E6", "A6")):
+        a = samples(k * 0.035)
+        m = n - a
+        tt = time_axis(m)
+        hz = note_hz(nm)
+        idx = 1.6 * np.exp(-tt / 0.08) + 0.2
+        out[a:] += np.sin(2 * np.pi * phase(hz, m)[0]
+                          + idx * np.sin(2 * np.pi * phase(hz * 2.0, m)[0])) \
+            * np.exp(-tt / 0.22) * np.clip(tt / 0.0006, 0, 1) * (1.0 - 0.15 * k)
+    shimmer = sine(glide(t, [(0.0, 3500.0), (0.5, 6000.0)]), n) * np.exp(-t / 0.15) * 0.1
+    return _with_reverb(out * 0.6 + shimmer, 0.7, 0.2, "pickup_shield")
+
+
+def pickup_bomb() -> np.ndarray:
+    n = samples(0.5)
+    t = time_axis(n)
+    gen = rng("pickup_bomb")
+    thoom = np.sin(2 * np.pi * phase(45.0 + 55.0 * np.exp(-t / 0.05), n)[0]) * np.exp(-t / 0.18)
+    low = np.zeros(n)
+    for t0, nm in ((0.0, "A2"), (0.12, "E2")):
+        a = samples(t0)
+        m = n - a
+        tt = time_axis(m)
+        low[a:] += lowpass(pulse(note_hz(nm), m, 0.45), 1200.0) * np.exp(-tt / 0.08)
+    fuse = highpass(gen.uniform(-1, 1, n), 5000.0) * (0.25 + 0.15 * np.sin(2 * np.pi * 37.0 * t)) \
+        * np.exp(-t / 0.15)
+    return _taper((thoom * 0.9 + low * 0.45 + fuse * 0.5) * np.clip(t / 0.0008, 0, 1), 0.12)
+
+
+def pickup_missile() -> np.ndarray:
+    n = samples(0.33)
+    t = time_axis(n)
+    gen = rng("pickup_missile")
+    out = np.zeros(n)
+    for t0, fc in ((0.0, 2500.0), (0.06, 3400.0)):
+        a = samples(t0)
+        m = samples(0.02)
+        tt = time_axis(m)
+        out[a:a + m] += bandpass(gen.uniform(-1, 1, m), fc * 0.6, fc * 1.6) * np.exp(-tt / 0.003)
+        out[a:a + m] += np.sin(2 * np.pi * 900.0 * tt) * np.exp(-tt / 0.004) * 0.5
+    a = samples(0.11)
+    m = n - a
+    tt = time_axis(m)
+    f = glide(tt, [(0.0, 1200.0), (0.12, 1800.0), (0.22, 1800.0)])
+    beep = lowpass(pulse(f, m, 0.5), 6000.0) * np.where(tt < 0.14, 1.0, np.exp(-(tt - 0.14) / 0.02))
+    out[a:] += beep * np.clip(tt / 0.001, 0, 1) * 0.45
+    return _taper(out, 0.08)
 
 
 SHOT_TIERS = tuple(range(1, 7))
@@ -451,5 +925,41 @@ SFX = {
     "shield_hit": (shield_hit, "sfx", "shield_hit"),
     "shield_break": (shield_break, "sfx", "shield_break"),
     "level_up": (level_up, "sfx", "level_up"),
-    "game_over": (game_over, "stinger", "game_over"),
+    # S3: interfaccia
+    "ui_move": (ui_move, "sfx", "ui_move"),
+    "ui_accept": (ui_accept, "sfx", "ui_accept"),
+    "ui_back": (ui_back, "sfx", "ui_back"),
+    "ui_error": (ui_error, "sfx", "ui_error"),
+    "pause_in": (pause_in, "sfx", "pause_in"),
+    "pause_out": (pause_out, "sfx", "pause_out"),
+    **{f"name_key_{v}": ((lambda v=v: name_key(v)), "sfx", "name_key") for v in "abc"},
+    **{f"score_tick_{v}": ((lambda v=v: score_tick(v)), "sfx", "score_tick") for v in "ab"},
+    # S3: nave alleata
+    **{f"ally_shoot_{v}": ((lambda v=v: ally_shoot(v)), "sfx", "ally_shoot") for v in "ab"},
+    "ally_missile": (ally_missile, "sfx", "ally_missile"),
+    "ally_down": (ally_down, "sfx", "ally_down"),
+    # S3: colpi, nemici, boss
+    "missile_hit": (missile_hit, "sfx", "missile_hit"),
+    **{f"enemy_shoot_{v}": ((lambda v=v: enemy_shoot(v)), "sfx", "enemy_shoot") for v in "abc"},
+    **{f"enemy_hit_{v}": ((lambda v=v: enemy_hit(v)), "sfx", "enemy_hit") for v in "ab"},
+    **{f"asteroid_break_{v}": ((lambda v=v: asteroid_break(v)), "sfx", "asteroid_break")
+       for v in "ab"},
+    "telegraph": (telegraph, "sfx", "telegraph"),
+    **{f"boss_hit_{v}": ((lambda v=v: boss_hit(v)), "sfx", "boss_hit") for v in "ab"},
+    "boss_phase": (boss_phase, "sfx", "boss_phase"),
+    "boss_death": (boss_death, "sfx", "boss_death"),
+    # S3: nave del giocatore
+    "player_death": (player_death, "sfx", "player_death"),
+    "low_life_alarm": (low_life_alarm, "sfx", "low_life_alarm"),
+    "shield_recharge": (shield_recharge, "sfx", "shield_recharge"),
+    "extra_life": (extra_life, "sfx", "extra_life"),
+    # S3: power-up per tipo
+    "pickup_engine": (pickup_engine, "sfx", "pickup_engine"),
+    "pickup_weapon": (pickup_weapon, "sfx", "pickup_weapon"),
+    "pickup_shield": (pickup_shield, "sfx", "pickup_shield"),
+    "pickup_bomb": (pickup_bomb, "sfx", "pickup_bomb"),
+    "pickup_missile": (pickup_missile, "sfx", "pickup_missile"),
 }
+
+# Effetti in loop: nome file -> durata esatta del giro (niente rifilatura della coda)
+LOOP_SFX = {"low_life_alarm": LOW_LIFE_LOOP_S}

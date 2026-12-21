@@ -16,10 +16,23 @@ from tools.audio import analyze
 AUDIO_DIR = analyze.AUDIO_DIR
 SHOT_TIERS = [f"shoot_t{k}" for k in range(1, 7)]
 EXPLOSIONS = ["explosion", "explosion_s", "explosion_m", "explosion_l"]
+S3_SFX = {"ui_move", "ui_accept", "ui_back", "ui_error", "pause_in", "pause_out", "name_key",
+          "score_tick", "ally_shoot", "ally_missile", "missile_hit", "enemy_shoot", "enemy_hit",
+          "asteroid_break", "player_death", "low_life_alarm", "shield_recharge", "extra_life",
+          "pickup_engine", "pickup_weapon", "pickup_shield", "pickup_bomb", "pickup_missile",
+          "telegraph", "boss_hit", "boss_phase", "boss_death", "ally_down"}
+STINGER_EVENTS = {"game_over", "boss_warning", "stage_clear", "victory", "new_record"}
 EXPECTED_EVENTS = {"shoot", "explosion", "powerup", "player_hit", "missile", "bomb",
-                   "shield_hit", "shield_break", "level_up", "game_over",
-                   *SHOT_TIERS, "explosion_s", "explosion_m", "explosion_l"}
-MAX_ASSETS_BYTES = 6_000_000
+                   "shield_hit", "shield_break", "level_up",
+                   *SHOT_TIERS, "explosion_s", "explosion_m", "explosion_l",
+                   *S3_SFX, *STINGER_EVENTS}
+STAGE_TRACKS = ("stage_a", "stage_b", "stage_c", "stage_d")
+GAME_TRACKS = (*STAGE_TRACKS, "boss", "boss_final")
+MAX_ASSETS_BYTES = 12_000_000
+# peggiori casi di demos.render_stress_s3 sui seed 2000-2059 (brano, suono grande,
+# seed): -2.6 dBFS col cambio di fase, -2.1 con la morte del giocatore
+S3_STRESS_WORST = [("boss_final", "boss_phase", 2028), ("stage_d", "boss_phase", 2015),
+                   ("stage_d", "player_death", 2003), ("boss_final", "player_death", 2003)]
 EXPL_BOMB_MIN_DISTANCE_DB = 8.0   # le vecchie esplosioni stavano a 5.8-7.4 dalla bomba
 
 
@@ -38,8 +51,9 @@ def test_analyze_all_green(manifest):
 
 def test_manifest_covers_all_events(manifest):
     files = manifest["files"]
-    events = {e["event"] for e in files.values() if e["kind"] == "sfx"}
+    events = {e["event"] for e in files.values() if e["kind"] != "music"}
     assert EXPECTED_EVENTS <= events
+    assert {e["event"] for e in files.values() if e["kind"] == "stinger"} == STINGER_EVENTS
     variants = lambda ev: [r for r, e in files.items() if e["event"] == ev]  # noqa: E731
     assert len(variants("shoot")) == 3
     assert len(variants("explosion")) == 3
@@ -48,7 +62,7 @@ def test_manifest_covers_all_events(manifest):
     for size in "sml":
         assert variants(f"explosion_{size}") == [f"sfx/explosion_{size}.wav"]
     music = {e["event"]: e for e in files.values() if e["kind"] == "music"}
-    assert {"title", "menu"} <= set(music)
+    assert {"title", "menu", *GAME_TRACKS} <= set(music)
     assert music["title"]["group"] == music["menu"]["group"]
     assert music["title"]["samples"] == music["menu"]["samples"]
     assert "drums" in music["menu"]["excluded_stems"]
@@ -74,6 +88,10 @@ def test_manifest_matches_files(manifest):
             assert info.subtype == "PCM_16"
             pcm, _ = sf.read(path, dtype="int16")
             assert pcm_hash(pcm) == entry["pcm_sha256"], rel
+        elif entry["kind"] == "stinger":
+            assert rel.startswith("stingers/") and rel.endswith(".ogg")
+            assert entry["channels"] == 2
+            assert abs(entry["duration_s"] - entry["nominal_s"]) < 0.01, rel
         else:
             assert rel.endswith(".ogg") and entry["kind"] == "music" and entry["channels"] == 2
             beats = entry["bars"] * entry["beats_per_bar"]
@@ -103,6 +121,148 @@ def test_title_score_lints_clean():
     from tools.audio.synth.score import lint
     errors, _ = lint(title_score())
     assert errors == []
+
+
+# ── S3: colonna sonora ──
+
+def _score(name):
+    from tools.audio.content.music import TRACKS
+    return TRACKS[name][0]()
+
+
+@pytest.mark.parametrize("name", GAME_TRACKS)
+def test_soundtrack_scores_lint_clean(name):
+    from tools.audio.synth.score import lint
+    errors, warnings = lint(_score(name))
+    assert errors == []
+    assert warnings == []
+
+
+def test_soundtrack_tempi_and_lengths(manifest):
+    """BPM richiesti (110 e 118 arrotondati alla griglia a campioni interi),
+    32 battute per gli stage, un gruppo di sincronia per brano."""
+    files = manifest["files"]
+    want = {"stage_a": 110.25, "stage_b": 108.0, "stage_c": 118.125, "stage_d": 126.0,
+            "boss": 140.0, "boss_final": 140.0}
+    for name, bpm in want.items():
+        e = files[f"music/{name}.ogg"]
+        assert e["bpm"] == bpm, name
+        assert e["group"] == name
+        if name in STAGE_TRACKS:
+            assert e["bars"] == 32
+    assert files["music/boss.ogg"]["key"] == "D harmonic_minor"
+    assert files["music/boss_final.ogg"]["key"] == "E harmonic_minor"   # un tono sopra
+
+
+def _first_lead_notes(score, k=3):
+    from tools.audio.synth.score import resolve_note
+    lead = next(t for t in score.tracks if t.name == "lead")
+    for b, pname in enumerate(lead.bars):
+        if pname:
+            evs = sorted(score.patterns[pname], key=lambda e: e[0])[:k]
+            return [resolve_note(e[2], score.progression[b], lead.octave) for e in evs]
+
+
+@pytest.mark.parametrize("name", GAME_TRACKS)
+def test_leitmotiv_in_every_track(name):
+    """Ogni brano apre il lead con la testa del tema: arpeggio di triade minore
+    ascendente (La-Do-Mi nel title, trasposto e riarmonizzato negli altri)."""
+    from tools.audio.content.music import title_score
+    head = _first_lead_notes(title_score())
+    notes = _first_lead_notes(_score(name))
+    assert [b - a for a, b in zip(notes, notes[1:])] == [b - a for a, b in zip(head, head[1:])]
+
+
+@pytest.mark.parametrize("name", STAGE_TRACKS)
+def test_stage_form_has_sections_build_and_drop(name):
+    """Intro senza lead, A col tema, B con un'idea nuova, build con riser
+    sulle battute 23-24, drop con piatto e boom sulla 25."""
+    s = _score(name)
+    tr = {t.name: t for t in s.tracks}
+    lead = tr["lead"].bars
+    assert lead[:4] == [None] * 4
+    assert not set(lead[4:12]) & set(lead[12:20])          # B diverso da A
+    assert tr["riser"].bars[22] is not None
+    assert all(b is None for i, b in enumerate(tr["riser"].bars) if i != 22)
+    drop = s.patterns[tr["drums"].bars[24]]
+    assert drop["C"][0] in "xX" and drop["B"][0] in "xX"
+    assert "sweep" in tr["pad"].params
+
+
+def test_boss_final_is_boss_a_tone_up_with_extra_layer():
+    from tools.audio.synth.core import note_to_midi
+    boss, final = _score("boss"), _score("boss_final")
+    lead_b = next(t for t in boss.tracks if t.name == "lead")
+    r5b = boss.patterns[lead_b.bars[4]]
+    r5f = final.patterns[lead_b.bars[4]]
+    assert [note_to_midi(e[2]) + 2 for e in r5b] == [note_to_midi(e[2]) for e in r5f]
+    assert len(final.tracks) > len(boss.tracks)
+
+
+def test_stingers(manifest):
+    files = manifest["files"]
+    want = {"boss_warning": 3.0, "stage_clear": 4.0, "victory": 12.0, "new_record": 2.0}
+    for name, dur in want.items():
+        assert files[f"stingers/{name}.ogg"]["duration_s"] == pytest.approx(dur, abs=0.01)
+    assert files["stingers/game_over.ogg"]["duration_s"] < 4.6       # accorciato
+    assert "sfx/game_over.wav" not in files
+    assert audio.STINGERS == STINGER_EVENTS
+    for ev in STINGER_EVENTS:
+        assert audio.SOUND_DEFS[ev].duck_db < 0, ev
+
+
+# ── S3: effetti ──
+
+def test_sound_defs_cover_every_event(manifest):
+    events = {e["event"] for e in manifest["files"].values() if e["kind"] != "music"}
+    assert events <= set(audio.SOUND_DEFS)
+
+
+def test_frequent_sounds_are_quiet_and_short(manifest):
+    """Gerarchia: spari nemici e alleati sotto lo sparo del giocatore, colpi
+    non letali sotto le esplosioni, tick e tasti brevi e bassi."""
+    t1 = _effective_lufs(manifest, "shoot_t1")
+    weakest_expl = min(min(_variant_lufs(manifest, ev)) for ev in EXPLOSIONS)
+    assert _effective_lufs(manifest, "enemy_shoot") <= t1 - 3.0
+    assert _effective_lufs(manifest, "ally_shoot") <= t1 - 3.0
+    assert _effective_lufs(manifest, "enemy_hit") <= weakest_expl - 8.0
+    assert (_effective_lufs(manifest, "enemy_hit") < _effective_lufs(manifest, "boss_hit")
+            < weakest_expl)
+    assert _effective_lufs(manifest, "score_tick") < _effective_lufs(manifest, "ui_accept") - 6
+    assert _effective_lufs(manifest, "ui_move") < _effective_lufs(manifest, "ui_accept") - 3
+    for ev in ("enemy_shoot", "ally_shoot", "enemy_hit", "score_tick", "name_key", "ui_move"):
+        durs = [e["duration_s"] for e in manifest["files"].values() if e["event"] == ev]
+        assert max(durs) <= 0.16, ev
+        assert audio.SOUND_DEFS[ev].min_interval_ms > 0, ev
+
+
+def test_event_durations(manifest):
+    files = manifest["files"]
+    assert 2.3 <= files["sfx/boss_death.wav"]["duration_s"] <= 2.7
+    assert files["sfx/telegraph.wav"]["duration_s"] <= 0.6
+    alarm = files["sfx/low_life_alarm.wav"]
+    assert alarm["loop"] and alarm["duration_s"] == 1.0
+    assert audio.SOUND_DEFS["low_life_alarm"].loop
+
+
+def test_pickups_are_distinct(manifest):
+    import itertools
+    names = ["pickup_engine", "pickup_weapon", "pickup_shield", "pickup_bomb",
+             "pickup_missile", "powerup"]
+    x = {n: analyze.read_audio(os.path.join(AUDIO_DIR, f"sfx/{n}.wav"))[0] for n in names}
+    for a, b in itertools.combinations(names, 2):
+        assert analyze.spectral_distance(x[a], x[b], 44100) >= 10.0, (a, b)
+
+
+def test_music_maps_point_to_real_tracks():
+    am, _ = _manager()
+    tracks = set(am.tracks())
+    assert set(audio.MUSIC_BY_SCENE.values()) <= tracks
+    assert set(audio.MUSIC_BY_BIOME.values()) == set(STAGE_TRACKS)
+    for biome in ("Mountain", "Sea", "City", "Jungle", "Desert", "Arctic", "Space"):
+        assert audio.music_for_biome(biome) in tracks
+        assert audio.music_for_biome(biome + "Biome") == audio.music_for_biome(biome)
+    assert audio.music_for_biome("Space") == "stage_d"
 
 
 def _variant_lufs(manifest, event):
@@ -294,7 +454,8 @@ def test_burst_of_200_events_respects_voice_limits(enabled):
     am, clock = _manager(enabled=enabled)
     am.play_music("title", fade_ms=0)
     rnd = random.Random(3)
-    events = sorted(EXPECTED_EVENTS - {"game_over"})
+    events = sorted(e for e in EXPECTED_EVENTS - STINGER_EVENTS
+                    if not audio.SOUND_DEFS[e].loop)
     weights = [12 if e == "shoot" else 6 if e == "explosion" else 1 for e in events]
     for _ in range(200):
         ev = rnd.choices(events, weights)[0]
@@ -454,6 +615,57 @@ def test_pause_freezes_voices():
     clock.t += 10_000
     am.resume()
     assert am.active("bomb") == 1                # la pausa non consuma la voce
+
+
+def test_loop_sound_until_stopped():
+    """L'allarme dell'ultima vita suona in loop finche' non lo si ferma, e
+    una seconda richiesta non lo fa ripartire."""
+    am, clock = _manager()
+    ch = am.play("low_life_alarm")
+    assert ch is not None
+    clock.t += 60_000
+    am.update()
+    assert am.playing("low_life_alarm")
+    assert am.play("low_life_alarm") is None
+    am.pause()
+    clock.t += 5_000
+    am.resume()
+    assert am.playing("low_life_alarm")
+    assert am.stop("low_life_alarm") == 1
+    assert not am.playing("low_life_alarm")
+
+
+def test_ui_sounds_play_while_paused():
+    am, clock = _manager()
+    am.pause()
+    assert am.play("pause_in") is not None
+    clock.t += 200
+    assert am.play("ui_move") is not None
+    assert am.play("explosion") is None           # il gioco resta muto
+    am.resume()
+    assert am.play("pause_out") is not None
+
+
+def test_stingers_share_one_channel():
+    am, clock = _manager()
+    am.play_music("stage_a", fade_ms=0)
+    assert am.play("boss_warning") == audio.STINGER_CHANNEL
+    clock.t += 500
+    assert am.play("stage_clear") == audio.STINGER_CHANNEL
+    assert am.active("boss_warning") == 0
+    assert am._duck_target <= audio.SOUND_DEFS["stage_clear"].duck_db
+
+
+def test_dense_mix_headroom_s3():
+    """Momento piu' denso coi suoni di S3 (spari nemici e alleati, colpi,
+    telegraph, raffica con asteroide e missili, bomba, cambio di fase o morte,
+    allarme in loop) sopra stage_d e boss_final: picco sotto -1 dBFS. I seed
+    sono i peggiori su 60 (demos.render_stress_s3)."""
+    from tools.audio import demos
+    for track, big, seed in S3_STRESS_WORST:
+        info = demos.render_stress_s3(seed, track=track, big=big)
+        assert info["clipped"] == 0, (track, big, seed, info)
+        assert info["peak_db"] <= -1.0, (track, big, seed, info)
 
 
 def test_null_backend_when_disabled():

@@ -1,7 +1,9 @@
 """Genera gli asset audio del gioco e il loro manifest.
 
 - assets/audio/sfx/*.wav: effetti mono, 16 bit, 44.1 kHz;
-- assets/audio/music/*.ogg: musica stereo in loop (Vorbis, via soundfile);
+- assets/audio/music/*.ogg: musica stereo in loop (Vorbis, via soundfile),
+  resa in parallelo una partitura per processo (`--jobs`);
+- assets/audio/stingers/*.ogg: stinger stereo non in loop;
 - assets/audio/manifest.json: per ogni file seed, durata, BPM, battute,
   picco, RMS e hash sha256 del PCM int16 prima della codifica.
 
@@ -29,6 +31,7 @@ if ROOT not in sys.path:
 from tools.audio.analyze import LEVEL_TARGETS, windowed_rms  # noqa: E402
 from tools.audio.content import music as music_content  # noqa: E402
 from tools.audio.content import sfx as sfx_content  # noqa: E402
+from tools.audio.content import stingers as stinger_content  # noqa: E402
 from tools.audio.synth.core import (SR, db_to_lin, fade, pcm16, pcm_hash,  # noqa: E402
                                     samples)
 from tools.audio.synth.filters import dc_block  # noqa: E402
@@ -43,13 +46,14 @@ CEILING_DB = -1.5        # margine sotto il -1 dBFS dell'analisi (Vorbis sfora u
 OGG_QUALITY = 0.55       # compression_level di soundfile (0 = qualita' massima)
 SOFT_CLIP_KNEE = 0.85    # ginocchio del soft-clip degli effetti (frazione del ceiling)
 HEADROOM_TRADE_DB = 2.5  # livello a cui un effetto puo' rinunciare per non saturare
+STINGER_LEAD_S = 0.002   # silenzio in testa agli stinger (pre-eco di Vorbis)
 
 
 def _short_term_db(x: np.ndarray) -> float:
     return 20 * np.log10(max(float(windowed_rms(x, SR, 0.05, 0.01).max()), 1e-12))
 
 
-def finish_sfx(x: np.ndarray, category: str) -> np.ndarray:
+def finish_sfx(x: np.ndarray, category: str, loop_s: float | None = None) -> np.ndarray:
     """Livello al target della categoria, soft-clip, limiter, coda e fade.
 
     Il livello si misura come loudness a breve termine (RMS massimo su 50 ms),
@@ -58,6 +62,9 @@ def finish_sfx(x: np.ndarray, category: str) -> np.ndarray:
     `HEADROOM_TRADE_DB` dB: il transiente resta intero. Dopo il limiter la
     coda si taglia 20 ms dopo l'ultimo campione sopra -66 dBFS e si chiude con
     un fade: il file finisce in silenzio e senza code inutili.
+
+    Con `loop_s` (effetto in loop) la durata resta esattamente quella del
+    giro: niente rifilatura, solo il fade finale sul silenzio gia' presente.
     """
     _, target, _ = LEVEL_TARGETS[category]
     x = dc_block(np.asarray(x, dtype=np.float64), 25.0)
@@ -78,6 +85,12 @@ def finish_sfx(x: np.ndarray, category: str) -> np.ndarray:
         if abs(err) < 0.1:
             break
         gain *= db_to_lin(err)
+    if loop_s is not None:
+        n = samples(loop_s)
+        y = np.concatenate([y, np.zeros(max(0, n - len(y)))])[:n]
+        y = fade(y, fade_out=0.005)
+        y[0] = 0.0
+        return y
     above = np.flatnonzero(np.abs(y) > db_to_lin(-66.0))
     end = min(len(y), (above[-1] if len(above) else 0) + samples(0.02))
     y = fade(y[:end], fade_out=0.02)
@@ -85,9 +98,53 @@ def finish_sfx(x: np.ndarray, category: str) -> np.ndarray:
     return y
 
 
-def _wav_entry(name: str, category: str, pcm: np.ndarray, event: str) -> dict:
+def finish_stinger(x: np.ndarray) -> np.ndarray:
+    """Stinger stereo: livello al target "stinger" sul mono, soft-clip, limiter.
+
+    Stessa logica di `finish_sfx` (loudness a breve termine, rinuncia a un po'
+    di livello invece di schiacciare i transienti) ma la durata resta quella
+    data dal contenuto (il fade finale lo fa gia' lo stinger).
+    """
+    _, target, _ = LEVEL_TARGETS["stinger"]
+    x = dc_block(np.asarray(x, dtype=np.float64), 25.0)
+    # 2 ms di silenzio e un fade-in di 1.5 ms: il pre-eco di Vorbis non
+    # arriva al primo campione (l'analisi lo vuole sotto -40 dBFS)
+    x = np.concatenate([np.zeros((samples(STINGER_LEAD_S), 2)), x[:len(x) - samples(STINGER_LEAD_S)]])
+    x = fade(x, fade_out=0.01)
+    a = samples(STINGER_LEAD_S)
+    x[a:a + samples(0.0015)] *= np.linspace(0.0, 1.0, samples(0.0015))[:, None]
+    ceil = db_to_lin(CEILING_DB)
+
+    def st_db(z):
+        return _short_term_db(z.mean(axis=1))
+
+    st = st_db(x)
+    peak_db = 20 * np.log10(max(float(np.abs(x).max()), 1e-12))
+    room = CEILING_DB + 20 * np.log10(SOFT_CLIP_KNEE) - peak_db + st
+    target = max(target - HEADROOM_TRADE_DB, min(target, room))
+    gain = db_to_lin(target - st)
+    y = x
+    for _ in range(6):
+        y = limiter(soft_clip(x * gain / ceil, SOFT_CLIP_KNEE) * ceil, CEILING_DB)
+        err = target - st_db(y)
+        if abs(err) < 0.1:
+            break
+        gain *= db_to_lin(err)
+    y[0] = 0.0
+    return y
+
+
+def _levels(pcm: np.ndarray) -> dict:
     x = pcm.astype(np.float64) / 32768.0
     return {
+        "peak_dbfs": round(20 * np.log10(max(np.abs(x).max(), 1e-12)), 2),
+        "rms_dbfs": round(20 * np.log10(max(np.sqrt(np.mean(x ** 2)), 1e-12)), 2),
+        "pcm_sha256": pcm_hash(pcm),
+    }
+
+
+def _wav_entry(name: str, category: str, pcm: np.ndarray, event: str) -> dict:
+    entry = {
         "kind": "sfx",
         "category": category,
         "event": event,
@@ -95,10 +152,11 @@ def _wav_entry(name: str, category: str, pcm: np.ndarray, event: str) -> dict:
         "channels": 1,
         "samples": int(len(pcm)),
         "duration_s": round(len(pcm) / SR, 4),
-        "peak_dbfs": round(20 * np.log10(max(np.abs(x).max(), 1e-12)), 2),
-        "rms_dbfs": round(20 * np.log10(max(np.sqrt(np.mean(x ** 2)), 1e-12)), 2),
-        "pcm_sha256": pcm_hash(pcm),
     }
+    if name in sfx_content.LOOP_SFX:
+        entry["loop"] = True
+    entry.update(_levels(pcm))
+    return entry
 
 
 def build_sfx(only=None) -> dict[str, tuple[np.ndarray, dict]]:
@@ -106,53 +164,107 @@ def build_sfx(only=None) -> dict[str, tuple[np.ndarray, dict]]:
     for name, (fn, category, event) in sfx_content.SFX.items():
         if only and name not in only and event not in only and name.rsplit("_", 1)[0] not in only:
             continue
-        pcm = pcm16(finish_sfx(fn(), category))
+        pcm = pcm16(finish_sfx(fn(), category, sfx_content.LOOP_SFX.get(name)))
         out[f"sfx/{name}.wav"] = (pcm, _wav_entry(name, category, pcm, event))
     return out
 
 
-def build_music(only=None, stems_out: dict | None = None) -> dict[str, tuple[np.ndarray, dict]]:
+def build_stingers(only=None) -> dict[str, tuple[np.ndarray, dict]]:
+    """Stinger stereo non in loop (assets/audio/stingers/*.ogg)."""
     out = {}
-    stem_cache = {}
-    for name, (score_fn, exclude, group) in music_content.TRACKS.items():
+    for name, (fn, nominal_s) in stinger_content.STINGERS.items():
         if only and name not in only:
             continue
-        score = score_fn()
-        errors, warnings = lint(score)
-        for w in warnings:
-            print(f"  avviso lint {name}: {w}")
-        if errors:
-            raise SystemExit(f"lint di {name} fallito:\n  " + "\n  ".join(errors))
-        key = score_fn.__name__
-        if key not in stem_cache:
-            t0 = time.time()
-            stem_cache[key] = render_stems(score, cycles=2)
-            print(f"  stem di {score.name}: {time.time() - t0:.1f} s")
-        mix, cycle_stems = render_loop(score, exclude=exclude, rms_db=LEVEL_TARGETS["music"][1],
-                                       ceiling_db=CEILING_DB, stems=stem_cache[key])
-        if stems_out is not None:
-            for k, v in cycle_stems.items():
-                stems_out[f"{score.name}_{k}"] = v
-        pcm = pcm16(mix)
-        x = pcm.astype(np.float64) / 32768.0
-        out[f"music/{name}.ogg"] = (pcm, {
-            "kind": "music",
-            "category": "music",
+        pcm = pcm16(finish_stinger(fn()))
+        out[f"stingers/{name}.ogg"] = (pcm, {
+            "kind": "stinger",
+            "category": "stinger",
             "event": name,
-            "group": group,
-            "seed": score.seed,
+            "seed": f"stinger/{name}",
             "channels": 2,
             "samples": int(len(pcm)),
             "duration_s": round(len(pcm) / SR, 4),
-            "bpm": score.bpm,
-            "bars": score.bars,
-            "beats_per_bar": score.beats_per_bar,
-            "key": f"{score.key} {score.mode}",
-            "excluded_stems": list(exclude),
-            "peak_dbfs": round(20 * np.log10(max(np.abs(x).max(), 1e-12)), 2),
-            "rms_dbfs": round(20 * np.log10(max(np.sqrt(np.mean(x ** 2)), 1e-12)), 2),
-            "pcm_sha256": pcm_hash(pcm),
+            "nominal_s": nominal_s,
+            **_levels(pcm),
         })
+    return out
+
+
+def _render_score(job):
+    """Lint, stem e mix in loop dei brani di una partitura (anche nel pool).
+
+    `job` = (nome della funzione di partitura, [brani che la usano], stem?).
+    Ritorna i PCM int16 e non gli stem dei due giri: passarli tra processi
+    costerebbe centinaia di MB.
+    """
+    fn_name, names, want_stems = job
+    score_fn = music_content.TRACKS[names[0]][0]
+    score = score_fn()
+    errors, warnings = lint(score)
+    if errors:
+        raise SystemExit(f"lint di {score.name} fallito:\n  " + "\n  ".join(errors))
+    t0 = time.time()
+    stems = render_stems(score, cycles=2)
+    pcms, cycle = {}, {}
+    for name in names:
+        exclude = music_content.TRACKS[name][1]
+        mix, cycle_stems = render_loop(score, exclude=exclude, rms_db=LEVEL_TARGETS["music"][1],
+                                       ceiling_db=CEILING_DB, stems=stems)
+        pcms[name] = pcm16(mix)
+        if want_stems:
+            cycle.update({f"{score.name}_{k}": v for k, v in cycle_stems.items()})
+    return fn_name, warnings, pcms, cycle, time.time() - t0
+
+
+def _music_entry(name, score, exclude, group, pcm) -> dict:
+    return {
+        "kind": "music",
+        "category": "music",
+        "event": name,
+        "group": group,
+        "seed": score.seed,
+        "channels": 2,
+        "samples": int(len(pcm)),
+        "duration_s": round(len(pcm) / SR, 4),
+        "bpm": score.bpm,
+        "bars": score.bars,
+        "beats_per_bar": score.beats_per_bar,
+        "key": f"{score.key} {score.mode}",
+        "excluded_stems": list(exclude),
+        **_levels(pcm),
+    }
+
+
+def build_music(only=None, stems_out: dict | None = None,
+                jobs: int | None = None) -> dict[str, tuple[np.ndarray, dict]]:
+    """Brani in loop. Gli stem di partiture diverse si rendono in parallelo
+    (`jobs` processi; la sintesi e' deterministica, il risultato non cambia)."""
+    names = [n for n in music_content.TRACKS if not only or n in only]
+    # una sola resa per partitura: title e menu condividono gli stem
+    by_fn: dict[str, list] = {}
+    for name in names:
+        by_fn.setdefault(music_content.TRACKS[name][0].__name__, []).append(name)
+    todo = [(fn, ns, stems_out is not None) for fn, ns in by_fn.items()]
+    jobs = jobs if jobs is not None else max(1, min(len(todo), (os.cpu_count() or 2) - 1))
+    if jobs > 1 and len(todo) > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(_render_score, todo))
+    else:
+        results = [_render_score(j) for j in todo]
+    pcms = {}
+    for fn_name, warnings, track_pcms, cycle, dt in results:
+        for w in warnings:
+            print(f"  avviso lint {fn_name}: {w}")
+        print(f"  {fn_name}: {dt:.1f} s")
+        pcms.update(track_pcms)
+        if stems_out is not None:
+            stems_out.update(cycle)
+    out = {}
+    for name in names:
+        score_fn, exclude, group = music_content.TRACKS[name]
+        pcm = pcms[name]
+        out[f"music/{name}.ogg"] = (pcm, _music_entry(name, score_fn(), exclude, group, pcm))
     return out
 
 
@@ -189,9 +301,13 @@ def save_manifest(manifest: dict) -> None:
     os.replace(tmp, MANIFEST_PATH)
 
 
-def check(built: dict, manifest: dict) -> list[str]:
+def check(built: dict, manifest: dict, full: bool = True) -> list[str]:
     import soundfile as sf
     problems = []
+    if full:
+        for rel in manifest["files"]:
+            if rel not in built:
+                problems.append(f"{rel}: nel manifest ma non piu' prodotto dagli script")
     for rel, (pcm, entry) in built.items():
         old = manifest["files"].get(rel)
         if old is None:
@@ -218,24 +334,35 @@ def main(argv=None) -> int:
     ap.add_argument("--only", nargs="*", help="solo questi effetti o brani (es. shoot title)")
     ap.add_argument("--check", action="store_true", help="rigenera e confronta, senza scrivere")
     ap.add_argument("--stems", action="store_true", help="scrive gli stem in build/audio_stems")
+    ap.add_argument("--jobs", type=int, default=None,
+                    help="processi per i brani (default: cpu-1, al massimo uno per brano)")
     args = ap.parse_args(argv)
     only = set(args.only) if args.only else None
     t0 = time.time()
     stems = {} if args.stems else None
     built = build_sfx(only)
-    built.update(build_music(only, stems))
+    built.update(build_stingers(only))
+    built.update(build_music(only, stems, jobs=args.jobs))
     manifest = load_manifest()
     if args.check:
-        problems = check(built, manifest)
+        problems = check(built, manifest, full=only is None)
         for p in problems:
             print("FAIL", p)
-        print(f"{len(built) - len({p.split(':')[0] for p in problems})}/{len(built)} file "
-              f"identici al manifest ({time.time() - t0:.1f} s)")
+        print(f"{len(built) - len({p.split(':')[0] for p in problems} & set(built))}/{len(built)} "
+              f"file identici al manifest ({time.time() - t0:.1f} s)")
         return 1 if problems else 0
+    if only is None:
+        # build completa: via dal manifest (e dal disco) i file non piu' prodotti
+        for rel in [r for r in manifest["files"] if r not in built]:
+            path = os.path.join(AUDIO_DIR, rel)
+            if os.path.isfile(path):
+                os.remove(path)
+            del manifest["files"][rel]
+            print(f"  rimosso {rel}")
     for rel, (pcm, entry) in built.items():
         write_file(rel, pcm)
         manifest["files"][rel] = entry
-        print(f"  {rel:26s} {entry['duration_s']:7.3f} s  picco {entry['peak_dbfs']:6.2f}  "
+        print(f"  {rel:30s} {entry['duration_s']:7.3f} s  picco {entry['peak_dbfs']:6.2f}  "
               f"rms {entry['rms_dbfs']:6.2f}")
     manifest["version"] = MANIFEST_VERSION
     manifest["sample_rate"] = SR
