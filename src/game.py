@@ -1,35 +1,39 @@
+"""Partita giocabile (single player e coop umano + AI) sul nucleo World.
+
+Le regole stanno tutte in `src.sim.world.World`: Game legge i tasti, chiede
+le azioni della nave AI al controller, avanza il mondo a passo fisso con
+World.step e reagisce alle differenze di stato con audio, messaggi e HUD.
+"""
+
 import math
-import random
 import pygame
 from settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT, FPS, TITLE,
     WHITE, YELLOW, RED,
-    PLAYER_LIVES, LEVEL_MAX,
-    POWERUP_DROP_CHANCE,
-    BOMB_FREEZE_DURATION, BOMB_FIELD_DURATION,
-    ENEMY_BULLET_SPEED,
-    AI_MISSILE_INTERVAL,
 )
 from src.parallax import ParallaxBackground
-from src.player import Player
-from src.enemy import Enemy
-from src.asteroid import Asteroid
-from src.missile import MissilePowerUp
-from src.explosion import Explosion
-from src.enemy_bullet import EnemyBullet
 from src.scores import load_scores, save_score
-from src.level import LevelManager
-from src.powerup import PowerUp
 from src.sounds import SoundManager
-from src.game_env import build_observation, groupcollide_fast, MS_PER_FRAME, OBS_VERSION
+from src.ai.controller import NetworkController, decode_actions, keyboard_actions
+from src.sim.obs import OBS_VERSION
+from src.sim.world import World, MS_PER_FRAME
 
 # Passo fisso: Game.run esegue _update(1.0) ogni MS_PER_FRAME ms di tempo reale
-# (lo stesso frame virtuale di GameEnv), al massimo MAX_SIM_STEPS volte per frame
+# (lo stesso passo virtuale di GameEnv), al massimo MAX_SIM_STEPS volte per frame
 MAX_SIM_STEPS = 5
+
+# Indici delle navi nel World
+HUMAN_SHIP = 0
+AI_SHIP = 1
 
 
 class Game:
-    def __init__(self, screen=None, record_for_ai=False, coop_ai=False):
+    def __init__(self, screen=None, record_for_ai=False, coop_ai=False, sound=None):
+        """Partita su un World a 1 nave (umano) o 2 (umano + AI in coop).
+
+        `sound`: gestore audio da usare al posto di un nuovo SoundManager
+        (test headless: un oggetto con gli stessi metodi play_*).
+        """
         if screen is None:
             pygame.init()
             self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
@@ -49,35 +53,8 @@ class Game:
         # Parallasse
         self.background = ParallaxBackground()
 
-        # Gruppi di sprite
-        self.bullets = pygame.sprite.Group()
-        self.missiles = pygame.sprite.Group()
-        self.enemies = pygame.sprite.Group()
-        self.asteroids = pygame.sprite.Group()
-        self.powerups = pygame.sprite.Group()
-        self.explosions = pygame.sprite.Group()
-        self.enemy_bullets = pygame.sprite.Group()
-
-        # Giocatore
-        self.player = Player()
-
-        # Spawn timers
-        now = pygame.time.get_ticks()
-        self.last_enemy_spawn = now
-        self.last_asteroid_spawn = now
-        self.last_powerup_spawn = now
-
-        # Punteggio e livelli
-        self.score = 0
-        self.level_manager = LevelManager()
         self.font = pygame.font.Font(None, 36)
         self.font_big = pygame.font.Font(None, 72)
-
-        # Bomba: freeze spawn (globale) e campo protettivo (per nave: protegge
-        # solo chi ha lanciato la bomba, come in GameEnv)
-        self.bomb_freeze_until = 0     # timestamp ms
-        self.bomb_field_until = 0      # timestamp ms, campo dell'umano
-        self.ai_bomb_field_until = 0   # timestamp ms, campo della nave AI
 
         # Notifica raccolta power-up (testo, colore, timer)
         self.powerup_msg = ""
@@ -85,7 +62,7 @@ class Game:
         self.powerup_msg_timer = 0.0
 
         # Audio
-        self.sound = SoundManager()
+        self.sound = sound if sound is not None else SoundManager()
 
         # Icone HUD
         self.life_icon = self._create_life_icon()
@@ -107,30 +84,59 @@ class Game:
             from src.human_recorder import HumanRecorder
             self.recorder = HumanRecorder()
 
-        # Modalita' coop con AI
+        # Modalita' coop con AI: la nave AI e' la nave 1 del World, guidata
+        # dalla rete tramite NetworkController (stessa decodifica del training)
         self.coop_ai = coop_ai
-        self.ai_player = None
         self.ai_net = None
-        self.ai_bullets = pygame.sprite.Group()
-        self.ai_missiles = pygame.sprite.Group()
+        self.ai_controller = None
         self.ai_dead_msg_timer = 0.0
         self.ai_error_msg_timer = 0.0
-        # Missile dell'AI a output tenuto (uno ogni AI_MISSILE_INTERVAL ms) e
-        # bomba sul fronte di salita, come in GameEnv
-        self._ai_next_missile_at = 0
-        self._ai_prev_bomb = False
-        if coop_ai:
-            self.ai_player = Player()
-            self.ai_player.reset_position((100, SCREEN_HEIGHT // 2 + 80))
-            if not self._load_ai_genome():
-                # Genoma illeggibile o incompatibile: si gioca senza nave AI
-                # (come dopo "AI eliminata!"), con un avviso a schermo
-                self.coop_ai = False
-                self.ai_player = None
-                self.ai_error_msg_timer = 5.0
+        self._make_world(2 if coop_ai else 1)
+        if coop_ai and not self._load_ai_genome():
+            # Genoma illeggibile o incompatibile: si gioca senza nave AI
+            # (come dopo "AI eliminata!"), con un avviso a schermo
+            self.coop_ai = False
+            self._make_world(1)
+            self.ai_error_msg_timer = 5.0
 
         # Osservazione iniziale per il recorder (accoppiata al primo passo)
         self._capture_pending_obs()
+
+    def _make_world(self, n_ships):
+        """Crea il World (nave 0 da tastiera, nave 1 da rete) e gli alias.
+
+        Gli alias (player, gruppi, level_manager) sono gli stessi oggetti del
+        World: HUD, disegno e HumanRecorder li leggono come prima.
+        """
+        # Missile e bomba dell'umano arrivano come keydown (pulse_inputs)
+        self.world = World(n_ships=n_ships, pulse_inputs=(True, False)[:n_ships])
+        self.world.reset()
+        human = self.world.ships[HUMAN_SHIP]
+        self.player = human.player
+        self.bullets = human.bullets
+        self.missiles = human.missiles
+        self.enemies = self.world.enemies
+        self.asteroids = self.world.asteroids
+        self.powerups = self.world.powerups
+        self.explosions = self.world.explosions
+        self.enemy_bullets = self.world.enemy_bullets
+        self.level_manager = self.world.level_manager
+        if n_ships > AI_SHIP:
+            ai = self.world.ships[AI_SHIP]
+            self.ai_ship = ai
+            self.ai_player = ai.player
+            self.ai_bullets = ai.bullets
+            self.ai_missiles = ai.missiles
+        else:
+            self.ai_ship = None
+            self.ai_player = None
+            self.ai_bullets = pygame.sprite.Group()
+            self.ai_missiles = pygame.sprite.Group()
+
+    @property
+    def score(self):
+        """Punteggio condiviso della partita (World.score)."""
+        return self.world.score
 
     def _create_life_icon(self) -> pygame.Surface:
         """Piccola icona jet per l'HUD delle vite."""
@@ -189,18 +195,15 @@ class Game:
             self.sound.stop_music()
 
     def _start_clock(self):
-        """Azzera Clock, accumulatore e timer di spawn all'avvio di run().
+        """Azzera Clock e accumulatore all'avvio di run().
 
-        Clock e timer nascono in __init__, prima della generazione dell'audio
-        (alcuni secondi): senza questo reset il primo frame recupererebbe quel
-        tempo (salto di sfondo e player, spawn immediati di nemico e asteroide).
+        Il Clock nasce in __init__, prima della generazione dell'audio (alcuni
+        secondi): senza questo reset il primo frame recupererebbe quel tempo
+        con MAX_SIM_STEPS passi. I timer di gioco sono in passi del World
+        (tempo virtuale) e partono da zero con la partita.
         """
         self.clock.tick()
         self._sim_acc_ms = 0.0
-        now = pygame.time.get_ticks()
-        self.last_enemy_spawn = now
-        self.last_asteroid_spawn = now
-        self.last_powerup_spawn = now
 
     def _sim_steps(self, elapsed_ms: float) -> int:
         """Numero di passi _update(1.0) da eseguire per un frame di elapsed_ms.
@@ -269,160 +272,34 @@ class Game:
         self._frame_missile_pressed = False
         self._frame_bomb_pressed = False
 
-        # Nave AI: decide sullo stato di fine passo precedente e agisce prima
-        # che il mondo si muova, come in GameEnv.step (_apply_actions, poi
-        # _update); proiettili e collisioni AI in _update_ai, a fine passo
+        # Azioni del passo: umano dai tasti (stessa azione che registra il
+        # recorder), nave AI dalla rete sullo stato di fine passo precedente
+        actions = [keyboard_actions(pygame.key.get_pressed(), missile_pressed, bomb_pressed)]
         if self.coop_ai:
-            self._update_ai_actions(dt)
+            actions.append(self._ai_actions())
 
-        lm = self.level_manager
+        world = self.world
+        human = world.ships[HUMAN_SHIP]
+        prev = self._snapshot_stats()
 
-        self.background.update(dt, lm.level)
-        self.player.update(dt)
-        # Sparo, missile e bomba dell'umano dopo il movimento, nell'ordine di
-        # GameEnv._apply_actions (e della nave AI)
-        if pygame.key.get_pressed()[pygame.K_SPACE]:
-            if self.player.shoot(self.bullets):
-                self.sound.play_shoot()
-        if missile_pressed and self.player.shoot_missile(self.missiles, self.enemies):
-            self.sound.play_missile()
-        if bomb_pressed:
-            self._use_bomb(self.player)
-        self.bullets.update(dt)
-        # Snapshot: un missile esaurito o uscito dallo schermo lascia il gruppo
-        # dentro update(), ma le kill del suo ultimo frame vanno contate
-        live_missiles = self.missiles.sprites()
-        self.missiles.update(dt)
-        self.enemies.update(dt)
-        self.asteroids.update(dt)
-        self.powerups.update(dt)
-        self.explosions.update(dt)
-        self.enemy_bullets.update(dt)
-        lm.update(dt, FPS)
+        self.background.update(dt, self.level_manager.level)
 
-        now = pygame.time.get_ticks()
-        frozen = now < self.bomb_freeze_until
-
-        # Spawn nemici (parametri dal LevelManager)
-        if not frozen and now - self.last_enemy_spawn >= lm.enemy_spawn_delay:
-            self.last_enemy_spawn = now
-            shoot_type, shoot_delay = lm.pick_shoot_config()
-            self.enemies.add(Enemy(
-                speed_min=lm.enemy_speed_min,
-                speed_max=lm.enemy_speed_max,
-                shoot_type=shoot_type,
-                shoot_delay=shoot_delay,
-                enemy_bullets=self.enemy_bullets,
-                player=self.player,
-                # Coop: gli 'aimed' mirano alla nave viva più vicina
-                target_fn=self._aimed_target if self.coop_ai else None,
-            ))
-
-        # Spawn asteroidi
-        if not frozen and now - self.last_asteroid_spawn >= lm.asteroid_spawn_delay:
-            self.last_asteroid_spawn = now
-            self.asteroids.add(Asteroid(
-                speed_min=lm.asteroid_speed_min,
-                speed_max=lm.asteroid_speed_max,
-                size_min=lm.asteroid_size_min,
-                size_max=lm.asteroid_size_max,
-            ))
-
-        # Spawn power-up missili (timer dal LevelManager)
-        if now - self.last_powerup_spawn >= lm.powerup_spawn_delay:
-            self.last_powerup_spawn = now
-            self.powerups.add(MissilePowerUp())
-
-        # Aggiorna timer notifica power-up
+        # Timer visivi (prima del passo: un colpo di questo passo riparte da 0.6)
         if self.powerup_msg_timer > 0:
             self.powerup_msg_timer -= dt / FPS
-
-        # Aggiorna timer effetto rottura scudo
         if self.player.shield_break_timer > 0:
             self.player.shield_break_timer -= dt / FPS
 
-        # Collisioni proiettile-nemico
-        hits = groupcollide_fast(self.bullets, self.enemies, True, True)
-        for bullet, enemies_hit in hits.items():
-            self.score += len(enemies_hit) * 100
-            for enemy in enemies_hit:
-                self.explosions.add(Explosion(enemy.rect.centerx, enemy.rect.centery))
-                self._try_drop_powerup(enemy.rect.centerx, enemy.rect.centery)
-                self.sound.play_explosion()
+        done = world.step(actions, dt)
 
-        # Punti + esplosioni dai missili (150 punti per kill da missile),
-        # anche quelli usciti dal gruppo in questo frame
-        for missile in live_missiles:
-            if missile.total_kills > 0:
-                self.score += missile.total_kills * 150
-                missile.total_kills = 0
-            for pos in missile.kill_positions:
-                self.explosions.add(Explosion(*pos))
-                self._try_drop_powerup(*pos)
-                self.sound.play_explosion()
-            missile.kill_positions.clear()
+        self._react_to_step(prev, human)
 
-        # Collisioni proiettile-asteroide (scintilla sull'impatto)
-        ast_hits = groupcollide_fast(self.bullets, self.asteroids, True, False)
-        for bullet in ast_hits:
-            self.explosions.add(Explosion(bullet.rect.centerx, bullet.rect.centery))
+        if done:
+            self._trigger_game_over()
+            return
 
-        # Raccolta power-up
-        collected = pygame.sprite.spritecollide(self.player, self.powerups, True)
-        for pu in collected:
-            self.sound.play_powerup()
-            if isinstance(pu, MissilePowerUp):
-                self.player.missiles += 1
-            elif isinstance(pu, PowerUp):
-                self.player.collect_powerup(pu.ptype)
-                self._show_powerup_msg(pu.ptype)
-
-        # Controllo level-up
-        if lm.check_levelup(self.score):
-            self.sound.play_level_up()
-
-        # Campo protettivo da bomba lv10 (solo quello lanciato dall'umano)
-        bomb_field_active = now < self.bomb_field_until
-
-        # Collisioni col giocatore: alla perdita dell'ultima vita si esce
-        # subito (niente altri danni né _update_ai nello stesso frame), come
-        # GameEnv._update
-
-        # Collisione giocatore-nemico
-        if not self.player.invincible and not bomb_field_active:
-            hit_enemy = pygame.sprite.spritecollideany(self.player, self.enemies)
-            if hit_enemy:
-                hit_enemy.kill()
-                if not self.player.hit():
-                    self._trigger_game_over()
-                    return
-                self._play_hit_sound()
-
-        # Collisione giocatore-asteroide
-        if not self.player.invincible and not bomb_field_active:
-            hit_ast = pygame.sprite.spritecollideany(self.player, self.asteroids)
-            if hit_ast:
-                if not self.player.hit():
-                    self._trigger_game_over()
-                    return
-                self._play_hit_sound()
-
-        # Collisione proiettile nemico → giocatore
-        if not self.player.invincible and not bomb_field_active:
-            eb_hit = pygame.sprite.spritecollideany(
-                self.player, self.enemy_bullets
-            )
-            if eb_hit:
-                eb_hit.kill()
-                if not self.player.hit():
-                    self._trigger_game_over()
-                    return
-                self._play_hit_sound()
-
-        # Aggiorna AI coop
+        # Timer dei messaggi della nave AI
         if self.coop_ai:
-            self._update_ai(dt)
-            # Timer messaggio AI eliminata
             if self.ai_dead_msg_timer > 0:
                 self.ai_dead_msg_timer -= dt / FPS
         elif self.ai_error_msg_timer > 0:
@@ -433,6 +310,55 @@ class Game:
         # passo successivo
         self._capture_pending_obs()
 
+    def _snapshot_stats(self):
+        """Contatori del World letti prima del passo (per audio e messaggi)."""
+        ships = self.world.ships
+        h = ships[HUMAN_SHIP]
+        return {
+            'level': self.level_manager.level,
+            'kills': sum(s.enemies_killed + s.missile_kills for s in ships),
+            'bombs': sum(s.bombs_used for s in ships),
+            'shots': h.shots_fired,
+            'missiles_fired': h.missiles_fired,
+            'shield_hits': h.shield_hits,
+            'shield_breaks': h.shield_breaks,
+            'lives': h.player.lives,
+            'ai_eliminated': self.ai_ship.eliminated if self.ai_ship else True,
+        }
+
+    def _react_to_step(self, prev, human):
+        """Audio e messaggi dalle differenze di stato del passo appena giocato."""
+        ships = self.world.ships
+        sound = self.sound
+        if human.shots_fired > prev['shots']:
+            sound.play_shoot()
+        if human.missiles_fired > prev['missiles_fired']:
+            sound.play_missile()
+        for _ in range(sum(s.bombs_used for s in ships) - prev['bombs']):
+            sound.play_bomb()
+        # Un'esplosione sonora per nemico abbattuto da proiettile o missile
+        # (la bomba ha il suo suono)
+        for _ in range(sum(s.enemies_killed + s.missile_kills for s in ships) - prev['kills']):
+            sound.play_explosion()
+        for ship in ships:
+            for ptype in ship.step_pickups:
+                sound.play_powerup()
+                if ship is human and ptype != 'missile':
+                    self._show_powerup_msg(ptype)
+        if self.level_manager.level > prev['level']:
+            sound.play_level_up()
+        # Colpo all'umano (alla perdita dell'ultima vita suona il game over)
+        if not self.world.done:
+            if human.shield_breaks > prev['shield_breaks']:
+                sound.play_shield_break()
+            elif human.shield_hits > prev['shield_hits']:
+                sound.play_shield_hit()
+            elif human.player.lives < prev['lives']:
+                sound.play_player_hit()
+        # Nave AI eliminata in questo passo
+        if self.ai_ship is not None and self.ai_ship.eliminated and not prev['ai_eliminated']:
+            self.ai_dead_msg_timer = 3.0
+
     def _capture_pending_obs(self):
         """Salva l'osservazione corrente per il recorder (solo se attivo).
 
@@ -441,16 +367,6 @@ class Game:
         """
         if self.recorder is not None:
             self._pending_obs = self.recorder.observe(self)
-
-    def _play_hit_sound(self):
-        """Suono differenziato: scudo assorbimento / scudo rotto / vita persa."""
-        if self.player.shield_just_broke:
-            self.sound.play_shield_break()
-        elif self.player.shield_hp > 0:
-            # Lo scudo ha assorbito ma non si è rotto
-            self.sound.play_shield_hit()
-        else:
-            self.sound.play_player_hit()
 
     def _draw(self):
         self.background.draw(self.screen)
@@ -608,14 +524,15 @@ class Game:
             )
 
         # Campo protettivo bomba (alone viola) attorno alla nave che l'ha lanciata
-        now_draw = pygame.time.get_ticks()
-        if now_draw < self.bomb_field_until:
+        # (bomb_field_until e' in passi del World)
+        frame = self.world.frame_count
+        if frame < self.world.ships[HUMAN_SHIP].bomb_field_until:
             self.screen.blit(
                 self._bomb_field_surf,
                 self._bomb_field_surf.get_rect(center=self.player.rect.center)
             )
-        if (self.coop_ai and self.ai_player.lives > 0
-                and now_draw < self.ai_bomb_field_until):
+        if (self.coop_ai and not self.ai_ship.eliminated
+                and frame < self.ai_ship.bomb_field_until):
             self.screen.blit(
                 self._bomb_field_surf,
                 self._bomb_field_surf.get_rect(center=self.ai_player.rect.center)
@@ -736,51 +653,6 @@ class Game:
             from src.human_recorder import HumanRecorder
             self.recorder = HumanRecorder()  # reset per la prossima partita
 
-    def _try_drop_powerup(self, x: int, y: int):
-        """Probabilità di droppare un power-up alla posizione data."""
-        if random.random() < POWERUP_DROP_CHANCE:
-            self.powerups.add(PowerUp(x, y))
-
-    def _use_bomb(self, player):
-        """Attiva una bomba di `player` (umano o nave AI): distrugge tutto sullo schermo.
-
-        Stesse regole di GameEnv._use_bomb con gli upgrade di chi la lancia:
-        il freeze degli spawn (lv8+) vale per tutti, il campo protettivo
-        (lv10) protegge solo la nave che ha usato la bomba.
-        """
-        if not player.use_bomb():
-            return
-        self.sound.play_bomb()
-        up = player.upgrades
-        score_mult = 2 if up.bomb_double_score else 1
-
-        # Distruggi tutti i nemici
-        for enemy in list(self.enemies):
-            self.score += 100 * score_mult
-            self.explosions.add(Explosion(enemy.rect.centerx, enemy.rect.centery))
-            enemy.kill()
-
-        # Distruggi proiettili nemici
-        self.enemy_bullets.empty()
-
-        # Distruggi asteroidi (lv2+)
-        if up.bomb_destroys_asteroids:
-            for ast in list(self.asteroids):
-                self.explosions.add(Explosion(ast.rect.centerx, ast.rect.centery))
-                ast.kill()
-
-        # Freeze spawn (lv8+)
-        if up.bomb_freeze_spawn:
-            self.bomb_freeze_until = pygame.time.get_ticks() + BOMB_FREEZE_DURATION
-
-        # Campo protettivo (lv10)
-        if up.bomb_shield_field:
-            field_until = pygame.time.get_ticks() + BOMB_FIELD_DURATION
-            if player is self.ai_player:
-                self.ai_bomb_field_until = field_until
-            else:
-                self.bomb_field_until = field_until
-
     _POWERUP_COLORS = {
         "engine": (80, 220, 80),
         "weapon": (255, 150, 50),
@@ -838,183 +710,25 @@ class Game:
             print(f"Genoma AI non caricabile ({BEST_GENOME_PATH}): {e!r}")
             return False
         self.ai_net = net
+        self.ai_controller = NetworkController(net)
         return True
 
     def _get_ai_observation(self):
-        """Osservazione per la rete AI (build_observation, stesso formato di GameEnv)."""
-        return build_observation(
-            self.ai_player, self.enemies, self.asteroids,
-            self.enemy_bullets, self.powerups,
-            self.level_manager, pygame.time.get_ticks()
-        )
+        """Osservazione per la rete AI (World.observation, come in GameEnv)."""
+        return self.world.observation(AI_SHIP)
 
-    @staticmethod
-    def _decode_ai_actions(output):
-        """Converte 5 output della rete in azioni di gioco."""
-        v = output[0]
-        if v < -0.2:
-            vertical = -1
-        elif v > 0.2:
-            vertical = 1
-        else:
-            vertical = 0
-        h = output[1]
-        if h < -0.2:
-            horizontal = -1
-        elif h > 0.2:
-            horizontal = 1
-        else:
-            horizontal = 0
-        return {
-            'vertical': vertical,
-            'horizontal': horizontal,
-            'shoot': output[2] > 0.3,
-            'missile': output[3] > 0.5,
-            'bomb': output[4] > 0.5,
-        }
+    # Decodifica unica degli output della rete (src/ai/controller.py)
+    _decode_ai_actions = staticmethod(decode_actions)
 
-    def _aimed_target(self, x, y):
-        """Bersaglio dei nemici 'aimed' in coop: la nave viva più vicina a (x, y).
+    def _ai_actions(self):
+        """Azioni della nave AI per il prossimo passo (None se eliminata).
 
-        Valutato a ogni sparo (non allo spawn): un nemico non mira mai alla
-        nave AI già eliminata.
+        La rete vede lo stato di fine passo precedente, come in GameEnv.step:
+        poi World.step la muove e la fa sparare prima del resto del mondo.
         """
-        ships = [self.player]
-        if self.ai_player is not None and self.ai_player.lives > 0:
-            ships.append(self.ai_player)
-        return min(ships, key=lambda p: (p.rect.centerx - x) ** 2 + (p.rect.centery - y) ** 2)
-
-    def _update_ai_actions(self, dt):
-        """Nave AI, inizio passo: osservazione, decisione e azioni.
-
-        Come GameEnv._apply_actions: movimento, invincibilità, sparo, missile
-        e bomba, prima che nemici, asteroidi e proiettili si muovano.
-        """
-        if not self.ai_player or self.ai_player.lives <= 0:
-            return
-
-        # Genera osservazione e azione
-        obs = self._get_ai_observation()
-        output = self.ai_net(obs)
-        actions = self._decode_ai_actions(output)
-
-        # Movimento (stessa Player.move di GameEnv._apply_actions)
-        speed = self.ai_player.upgrades.player_speed
-        dx = actions['horizontal'] * speed
-        dy = actions['vertical'] * speed
-        self.ai_player.move(dx, dy, dt)
-
-        # Invincibilita'
-        if self.ai_player.invincible:
-            now = pygame.time.get_ticks()
-            inv_time = self.ai_player.upgrades.invincible_time
-            if now - self.ai_player.invincible_timer >= inv_time:
-                self.ai_player.invincible = False
-                self.ai_player.visible = True
-            else:
-                self.ai_player.blink_timer += 1
-                self.ai_player.visible = (self.ai_player.blink_timer // 3) % 2 == 0
-
-        # Sparo
-        if actions['shoot']:
-            self.ai_player.shoot(self.ai_bullets)
-
-        # Missile a output tenuto, al massimo uno ogni AI_MISSILE_INTERVAL ms,
-        # e bomba sul fronte di salita dell'output, come in GameEnv
-        if actions['missile']:
-            now = pygame.time.get_ticks()
-            if (now >= self._ai_next_missile_at
-                    and self.ai_player.shoot_missile(self.ai_missiles, self.enemies)):
-                self._ai_next_missile_at = now + AI_MISSILE_INTERVAL
-
-        # Bomba (controllata dall'AI): stesse regole della bomba umana
-        bomb = actions.get('bomb', False)
-        if bomb and not self._ai_prev_bomb and self.ai_player.bombs > 0:
-            self._use_bomb(self.ai_player)
-        self._ai_prev_bomb = bomb
-
-    def _update_ai(self, dt):
-        """Nave AI, fine passo: proiettili, missili, power-up e collisioni."""
-        if not self.ai_player or self.ai_player.lives <= 0:
-            return
-
-        # Update proiettili e missili AI (snapshot dei missili come in _update)
-        self.ai_bullets.update(dt)
-        live_ai_missiles = self.ai_missiles.sprites()
-        self.ai_missiles.update(dt)
-
-        # Collisioni proiettili AI vs nemici
-        hits = groupcollide_fast(self.ai_bullets, self.enemies, True, True)
-        for bullet, enemies_hit in hits.items():
-            self.score += len(enemies_hit) * 100
-            for enemy in enemies_hit:
-                self.explosions.add(Explosion(enemy.rect.centerx, enemy.rect.centery))
-                self._try_drop_powerup(enemy.rect.centerx, enemy.rect.centery)
-                self.sound.play_explosion()
-
-        # Punti dai missili AI (anche quelli usciti dal gruppo in questo frame)
-        for missile in live_ai_missiles:
-            if missile.total_kills > 0:
-                self.score += missile.total_kills * 150
-                missile.total_kills = 0
-            for pos in missile.kill_positions:
-                self.explosions.add(Explosion(*pos))
-                self._try_drop_powerup(*pos)
-                self.sound.play_explosion()
-            missile.kill_positions.clear()
-
-        # Collisioni proiettili AI vs asteroidi, dopo quelle coi nemici come
-        # in GameEnv: un proiettile su nemico e asteroide uccide il nemico
-        ast_hits = groupcollide_fast(self.ai_bullets, self.asteroids, True, False)
-        for bullet in ast_hits:
-            self.explosions.add(Explosion(bullet.rect.centerx, bullet.rect.centery))
-
-        # Raccolta power-up da AI
-        collected = pygame.sprite.spritecollide(self.ai_player, self.powerups, True)
-        for pu in collected:
-            self.sound.play_powerup()
-            if isinstance(pu, MissilePowerUp):
-                self.ai_player.missiles += 1
-            elif isinstance(pu, PowerUp):
-                self.ai_player.collect_powerup(pu.ptype)
-
-        # Campo protettivo: solo quello della bomba lanciata dall'AI
-        now = pygame.time.get_ticks()
-        bomb_field_active = now < self.ai_bomb_field_until
-
-        # Collisione AI vs nemico
-        if not self.ai_player.invincible and not bomb_field_active:
-            hit_enemy = pygame.sprite.spritecollideany(self.ai_player, self.enemies)
-            if hit_enemy:
-                hit_enemy.kill()
-                if not self.ai_player.hit():
-                    self._ai_eliminated()
-                    return
-
-        # Collisione AI vs asteroide
-        if not self.ai_player.invincible and not bomb_field_active:
-            hit_ast = pygame.sprite.spritecollideany(self.ai_player, self.asteroids)
-            if hit_ast:
-                if not self.ai_player.hit():
-                    self._ai_eliminated()
-                    return
-
-        # Collisione proiettile nemico vs AI
-        if not self.ai_player.invincible and not bomb_field_active:
-            eb_hit = pygame.sprite.spritecollideany(self.ai_player, self.enemy_bullets)
-            if eb_hit:
-                eb_hit.kill()
-                if not self.ai_player.hit():
-                    self._ai_eliminated()
-                    return
-
-    def _ai_eliminated(self):
-        """L'AI ha perso tutte le vite."""
-        self.ai_player.lives = 0
-        self.ai_player.visible = False
-        self.ai_bullets.empty()
-        self.ai_missiles.empty()
-        self.ai_dead_msg_timer = 3.0
+        if self.ai_ship is None or self.ai_ship.eliminated:
+            return None
+        return self.ai_controller(self._get_ai_observation())
 
     @staticmethod
     def _tint_surface(surface, tint_color):
@@ -1026,30 +740,8 @@ class Game:
         return tinted
 
     def _restart(self):
-        """Ricomincia il gioco."""
-        self.player.lives = PLAYER_LIVES
-        self.player.missiles = 0
-        self.player.invincible = False
-        self.player.visible = True
-        self.player.reset_position((100, SCREEN_HEIGHT // 2))
-        self.player.upgrades.reset()
-        self.player._update_sprite(force=True)
-        self.player.shield_hp = 0
-        self.player.shield_break_timer = 0.0
-        self.player.shield_just_broke = False
-        self.player.bombs = 0
-        self.bullets.empty()
-        self.missiles.empty()
-        self.enemies.empty()
-        self.asteroids.empty()
-        self.powerups.empty()
-        self.explosions.empty()
-        self.enemy_bullets.empty()
-        self.score = 0
-        self.level_manager.reset()
-        self.bomb_freeze_until = 0
-        self.bomb_field_until = 0
-        self.ai_bomb_field_until = 0
+        """Ricomincia il gioco: nuova partita del World e stato della UI."""
+        self.world.reset()
         self.powerup_msg_timer = 0.0
         self.game_over = False
         self.game_over_phase = 0
@@ -1057,30 +749,8 @@ class Game:
         self.cursor_blink = 0
         self._frame_missile_pressed = False
         self._frame_bomb_pressed = False
-        self._ai_next_missile_at = 0
-        self._ai_prev_bomb = False
-        now = pygame.time.get_ticks()
-        self.last_enemy_spawn = now
-        self.last_asteroid_spawn = now
-        self.last_powerup_spawn = now
+        self.ai_dead_msg_timer = 0.0
         self.sound.resume_music()
-
-        # Reset AI coop
-        if self.coop_ai and self.ai_player:
-            self.ai_player.lives = PLAYER_LIVES
-            self.ai_player.missiles = 0
-            self.ai_player.invincible = False
-            self.ai_player.visible = True
-            self.ai_player.reset_position((100, SCREEN_HEIGHT // 2 + 80))
-            self.ai_player.upgrades.reset()
-            self.ai_player._update_sprite(force=True)
-            self.ai_player.shield_hp = 0
-            self.ai_player.shield_break_timer = 0.0
-            self.ai_player.shield_just_broke = False
-            self.ai_player.bombs = 0
-            self.ai_bullets.empty()
-            self.ai_missiles.empty()
-            self.ai_dead_msg_timer = 0.0
 
         # Osservazione iniziale della nuova partita per il recorder
         self._capture_pending_obs()

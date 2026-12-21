@@ -25,6 +25,7 @@ import neat
 import pygame
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, FPS
 from src.game_env import GameEnv, OBS_VERSION
+from src.ai.controller import decode_actions
 from src.training_dashboard import TrainingDashboard
 from src.paths import ensure_parent, resource_path, user_path
 
@@ -341,29 +342,9 @@ def _early_stop(env, frame, generation):
     return env.idle_frames / max(1, frame) >= EARLY_STOP_IDLE_RATIO
 
 
-def _decode_actions_static(output):
-    """Converte output della rete in azioni (usata dai worker)."""
-    v = output[0]
-    if v < -0.2:
-        vertical = -1
-    elif v > 0.2:
-        vertical = 1
-    else:
-        vertical = 0
-    h = output[1]
-    if h < -0.2:
-        horizontal = -1
-    elif h > 0.2:
-        horizontal = 1
-    else:
-        horizontal = 0
-    return {
-        'vertical': vertical,
-        'horizontal': horizontal,
-        'shoot': output[2] > 0.3,
-        'missile': output[3] > 0.5,
-        'bomb': output[4] > 0.5,
-    }
+# Decodifica unica degli output della rete (src/ai/controller.py), condivisa
+# con la nave AI in coop; il nome resta per worker, golden e strumenti
+_decode_actions_static = decode_actions
 
 
 def compile_network(genome, config):

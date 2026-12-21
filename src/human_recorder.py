@@ -9,7 +9,8 @@ import os
 import pickle
 import time
 import pygame
-from src.game_env import build_observation, OBS_VERSION
+from src.ai.controller import keyboard_actions
+from src.sim.obs import OBS_VERSION
 from src.paths import user_path
 
 
@@ -52,42 +53,22 @@ class HumanRecorder:
 
     @staticmethod
     def _get_observation(game):
-        """Estrae lo stesso vettore di osservazione usato da GameEnv."""
-        return build_observation(
-            game.player, game.enemies, game.asteroids,
-            game.enemy_bullets, game.powerups,
-            game.level_manager, pygame.time.get_ticks()
-        )
+        """Stesso vettore di GameEnv: World.observation della nave umana (0),
+        col tempo virtuale del World (lo stesso di last_shot)."""
+        return game.world.observation(0)
 
     def _get_actions_from_keys(self, game):
         """Converte i tasti premuti nel formato azioni dell'AI.
 
         Missile e bomba sono eventi keydown, non held keys,
         quindi li leggiamo dai flag settati in Game._handle_events().
-        Con tasti opposti premuti vale la stessa precedenza di Player.update
-        (vincono giu' e destra), cosi' l'azione coincide con il movimento.
+        E' la stessa funzione (keyboard_actions) con cui Game muove la nave
+        umana nel World: con tasti opposti vincono giu' e destra, e l'azione
+        registrata coincide con il movimento.
         """
-        keys = pygame.key.get_pressed()
-
-        vertical = 0
-        if keys[pygame.K_UP]:
-            vertical = -1
-        if keys[pygame.K_DOWN]:
-            vertical = 1
-
-        horizontal = 0
-        if keys[pygame.K_LEFT]:
-            horizontal = -1
-        if keys[pygame.K_RIGHT]:
-            horizontal = 1
-
-        return {
-            'vertical': vertical,
-            'horizontal': horizontal,
-            'shoot': bool(keys[pygame.K_SPACE]),
-            'missile': game._frame_missile_pressed,
-            'bomb': game._frame_bomb_pressed,
-        }
+        return keyboard_actions(pygame.key.get_pressed(),
+                                game._frame_missile_pressed,
+                                game._frame_bomb_pressed)
 
     def save_session(self, score):
         """Salva la sessione registrata su disco."""
