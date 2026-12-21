@@ -86,7 +86,7 @@ SEMANTIC = {
     "player_bullet": ("ye",),
     "asteroid": ("n", "vi"),
     "pickup_power": ("ye", "cy"),
-    "pickup_missile": ("or", "rd"),
+    "pickup_missile": ("or", "bl"),
     "background": ("dark",),
 }
 

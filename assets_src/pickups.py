@@ -2,7 +2,8 @@
 
 Procedurale con le primitive di pixelkit: guscio scuro, anello ciano con un
 segmento acceso che gira (4 posizioni), nucleo a rombo giallo che pulsa.
-Variante `:missile`: giallo -> arancio, ciano -> rosso.
+Variante `:missile`: giallo -> arancio, ciano -> blu (anello in un tono
+"amico", diverso da quello del potenziamento).
 """
 
 import math
@@ -49,6 +50,8 @@ def sprites():
             frames=[_frame(i) for i in range(4)],
             hitbox=(12, 12),
             fps=8,
-            swaps={"missile": {"ye": "or", "cy": "rd"}},
+            # anello blu, non rosso: rosso/arancio/magenta sono i colori di
+            # cio' che fa male, un pickup in quei toni sembra una mina
+            swaps={"missile": {"ye": "or", "cy": "bl"}},
         ),
     ]

@@ -18,13 +18,16 @@ PLAYER_BULLET = """
 ............
 """
 
+# Nucleo bianco (n7, non emissivo, quindi resta nitido sopra l'alone): e' il
+# pixel piu' chiaro della scena e nessuno sfondo lo usa, cosi' il proiettile
+# non si confonde con il nucleo magenta del Drone ne' con le insegne.
 ENEMY_BULLET = [
     """
 ........
 ..pqqp..
 .pqQQqp.
-.qQQQQq.
-.qQQQQq.
+.qQ77Qq.
+.qQ77Qq.
 .pqQQqp.
 ..pqqp..
 ........
@@ -34,7 +37,7 @@ ENEMY_BULLET = [
 ...pp...
 ..pqqp..
 .pqQQqp.
-.pqQQqp.
+.pq77qp.
 ..pqqp..
 ...pp...
 ........
