@@ -10,18 +10,20 @@ Politiche:
 - random: azioni da un random.Random proprio, seminato dal seed
   dell'episodio (il random globale lo risemina GameEnv.reset, non va usato);
 - shoot: ferma, spara sempre;
-- genome: il genoma congelato in tests/golden/ (copia di ai/best_genome.pkl
-  presa al --record), con compile_network e _decode_actions_static del
-  trainer, come _run_episode.
+- genome: il genoma congelato in tests/golden/ (copia di ai/best_genome.pkl),
+  con compile_network e la decodifica unica (src/ai/controller.py), come
+  _run_episode del trainer.
 
 Uso (dalla root del repo):
-    venv/Scripts/python.exe tools/record_golden.py --record
+    venv/Scripts/python.exe tools/record_golden.py --record [--refresh-genome]
     venv/Scripts/python.exe tools/record_golden.py --check
 
---record copia ai/best_genome.pkl e ai/neat_config.txt in tests/golden/
-(ai/ e' solo letto): il training puo' riscrivere best_genome.pkl, il golden
-deve restare fisso. --check usa sempre le copie congelate e stampa, per ogni
-episodio divergente, il primo checkpoint diverso.
+--record riusa genoma e config congelati in tests/golden/; solo con
+--refresh-genome (o se mancano) li ricopia da ai/best_genome.pkl e
+ai/neat_config.txt (ai/ e' solo letto): il training puo' riscrivere
+best_genome.pkl, il golden deve restare fisso. --check usa sempre le copie
+congelate e stampa, per ogni episodio divergente, il primo checkpoint
+diverso. L'hash della config ignora la differenza CRLF/LF.
 """
 
 import argparse
@@ -93,9 +95,17 @@ def state_hash(env, obs):
 # Politiche
 # ---------------------------------------------------------------------------
 
-def _file_sha256(path):
+def _file_sha256(path, text=False):
+    """sha256 del file; con text=True a capo normalizzati a LF.
+
+    La config e' un file di testo: con core.autocrlf un checkout su Windows
+    la riscrive con CRLF senza cambiarne il contenuto.
+    """
     with open(path, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
+        data = f.read()
+    if text:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def load_genome_act(genome_path=GOLDEN_GENOME_PATH, config_path=GOLDEN_CONFIG_PATH):
@@ -142,10 +152,10 @@ def make_policy(name, seed, genome_act=None):
         return policy
 
     if name == "genome":
-        from src.neat_trainer import _decode_actions_static
+        from src.ai.controller import decode_actions
         if genome_act is None:
             genome_act = load_genome_act()
-        return lambda obs: _decode_actions_static(genome_act(obs))
+        return lambda obs: decode_actions(genome_act(obs))
 
     raise ValueError(f"politica sconosciuta: {name}")
 
@@ -252,12 +262,21 @@ def compare(expected, actual):
 # Record / check
 # ---------------------------------------------------------------------------
 
-def record(path=GOLDEN_PATH):
-    """Congela genoma e config in tests/golden/ e scrive il golden."""
+def record(path=GOLDEN_PATH, refresh_genome=False):
+    """Scrive il golden con il genoma congelato in tests/golden/.
+
+    Con refresh_genome (o se la copia congelata manca) ricopia prima
+    ai/best_genome.pkl e ai/neat_config.txt in tests/golden/ (ai/ e' solo
+    letto): senza il flag un --record dopo un training non cambia genoma.
+    """
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    # Solo lettura da ai/: copia verso tests/golden/
-    shutil.copyfile(SOURCE_GENOME_PATH, GOLDEN_GENOME_PATH)
-    shutil.copyfile(SOURCE_CONFIG_PATH, GOLDEN_CONFIG_PATH)
+    frozen = os.path.exists(GOLDEN_GENOME_PATH) and os.path.exists(GOLDEN_CONFIG_PATH)
+    if refresh_genome or not frozen:
+        shutil.copyfile(SOURCE_GENOME_PATH, GOLDEN_GENOME_PATH)
+        shutil.copyfile(SOURCE_CONFIG_PATH, GOLDEN_CONFIG_PATH)
+        print("Genoma e config copiati da ai/ in tests/golden/")
+    else:
+        print("Genoma e config congelati in tests/golden/ riusati")
     init_headless()
     import pygame
     t0 = time.perf_counter()
@@ -270,7 +289,7 @@ def record(path=GOLDEN_PATH):
         'cadence': CADENCE,
         'hash_len': HASH_LEN,
         'genome_sha256': _file_sha256(GOLDEN_GENOME_PATH),
-        'config_sha256': _file_sha256(GOLDEN_CONFIG_PATH),
+        'config_sha256': _file_sha256(GOLDEN_CONFIG_PATH, text=True),
         'recorded_with': {
             'python': platform.python_version(),
             'pygame': pygame.version.ver,
@@ -303,7 +322,7 @@ def check(path=GOLDEN_PATH, verbose=False):
                 "rigenerare con --record"]
     if _file_sha256(GOLDEN_GENOME_PATH) != data['genome_sha256']:
         errors.append("golden_genome.pkl diverso da quello del record")
-    if _file_sha256(GOLDEN_CONFIG_PATH) != data['config_sha256']:
+    if _file_sha256(GOLDEN_CONFIG_PATH, text=True) != data['config_sha256']:
         errors.append("golden_neat_config.txt diverso da quello del record")
     actual = run_all(data['max_frames'], data['cadence'], verbose=verbose)
     errors.extend(compare(data['episodes'], actual))
@@ -318,10 +337,15 @@ def main(argv=None):
     mode.add_argument("--check", action="store_true",
                       help="confronta con il golden registrato")
     parser.add_argument("--golden", default=GOLDEN_PATH, help="percorso del golden")
+    parser.add_argument("--refresh-genome", action="store_true",
+                        help="con --record: ricopia ai/best_genome.pkl e ai/neat_config.txt "
+                             "in tests/golden/ invece di riusare le copie congelate")
     args = parser.parse_args(argv)
+    if args.refresh_genome and not args.record:
+        parser.error("--refresh-genome vale solo con --record")
 
     if args.record:
-        record(args.golden)
+        record(args.golden, refresh_genome=args.refresh_genome)
         return 0
     t0 = time.perf_counter()
     errors = check(args.golden, verbose=True)

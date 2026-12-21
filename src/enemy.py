@@ -26,7 +26,7 @@ def _load_enemy_sprites():
 class Enemy(pygame.sprite.Sprite):
     def __init__(self, speed_min=None, speed_max=None,
                  shoot_type="none", shoot_delay=2000,
-                 enemy_bullets=None, player=None, target_fn=None):
+                 enemy_bullets=None, aim=None):
         super().__init__()
         # Carica gli sprite la prima volta
         if not _enemy_sprites:
@@ -51,10 +51,9 @@ class Enemy(pygame.sprite.Sprite):
         self.shoot_type = shoot_type
         self.shoot_delay = shoot_delay
         self.enemy_bullets = enemy_bullets
-        self.player = player
-        # Coop: callable (x, y) -> nave da colpire, valutata a ogni sparo
-        # 'aimed'; se None si mira a player (single player e GameEnv)
-        self.target_fn = target_fn
+        # Callable (x, y) -> sprite da colpire (World.aimed_target: la nave viva
+        # piu' vicina), valutata a ogni sparo 'aimed'; None: sparo dritto
+        self.aim = aim
         # Stagger iniziale per evitare muri di proiettili simultanei
         self.last_shot = pygame.time.get_ticks() + random.randint(500, 1500)
 
@@ -69,10 +68,7 @@ class Enemy(pygame.sprite.Sprite):
             self.enemy_bullets.add(EnemyBullet(cx, cy, 180))
 
         elif self.shoot_type == "aimed":
-            if self.target_fn is not None:
-                target = self.target_fn(cx, cy)
-            else:
-                target = self.player
+            target = self.aim(cx, cy) if self.aim is not None else None
             if target is not None:
                 dx = target.rect.centerx - cx
                 dy = target.rect.centery - cy

@@ -62,9 +62,9 @@ class Player(pygame.sprite.Sprite):
     def move(self, dx: float, dy: float, dt: float):
         """Sposta la nave di (dx, dy) * dt px e la tiene dentro lo schermo.
 
-        Unica implementazione del movimento del player, usata da update()
-        (umano), GameEnv._apply_actions (training) e Game._update_ai (nave AI
-        in coop). Lo spostamento non viene troncato: il rect avanza di round()
+        Unica implementazione del movimento delle navi, chiamata solo da
+        World._apply_actions (umano, rete in training, nave AI in coop);
+        anche l'invincibilita' scorre li'. Lo spostamento non viene troncato: il rect avanza di round()
         e la frazione resta in _sub_x/_sub_y, quindi la velocità media è
         esattamente player_speed anche quando non è intera (livelli engine).
         """
@@ -77,37 +77,6 @@ class Player(pygame.sprite.Sprite):
         self.rect.x += sx
         self.rect.y += sy
         self.rect.clamp_ip(_SCREEN_RECT)
-
-    def update(self, dt: float):
-        keys = pygame.key.get_pressed()
-
-        # Velocità dal potenziamento motore
-        current_speed = self.upgrades.player_speed
-
-        # Movimento su tutti e 4 gli assi
-        dx = 0
-        dy = 0
-        if keys[pygame.K_UP]:
-            dy = -current_speed
-        if keys[pygame.K_DOWN]:
-            dy = current_speed
-        if keys[pygame.K_LEFT]:
-            dx = -current_speed
-        if keys[pygame.K_RIGHT]:
-            dx = current_speed
-
-        self.move(dx, dy, dt)
-
-        # Gestione invincibilità (lampeggio)
-        if self.invincible:
-            now = pygame.time.get_ticks()
-            inv_time = self.upgrades.invincible_time
-            if now - self.invincible_timer >= inv_time:
-                self.invincible = False
-                self.visible = True
-            else:
-                self.blink_timer += 1
-                self.visible = (self.blink_timer // 3) % 2 == 0
 
     def shoot(self, bullet_group: pygame.sprite.Group) -> bool:
         now = pygame.time.get_ticks()

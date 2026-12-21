@@ -117,12 +117,13 @@ Same NEAT training, but genomes are evaluated serially in the main process with 
 ### 4. Coop AI
 Human and a trained AI agent play **simultaneously** on the same screen. Requires a saved `ai/best_genome.pkl` from prior training (otherwise the menu entry is greyed out and `ENTER` on it does nothing). If the file exists but cannot be used (corrupted pickle, or a genome for another observation version or incompatible with `ai/neat_config.txt`), the error is printed to the console and the game starts without the AI ship, showing "Genoma AI non valido: si gioca senza AI" for 5 seconds. Both ships share the game world and the score; each ship has its own lives, upgrades, missiles and bombs, and power-ups go to whichever ship picks them up. The AI ship is tinted blue with an "AI" label. When the AI loses its 3 lives it is removed ("AI eliminata!"); the game ends only when the human loses.
 
-The AI ship plays by the same rules it was trained on in `GameEnv`:
-- each step the network sees the state at the end of the previous step, then the ship moves, shoots and uses missile/bomb before enemies, asteroids and bullets move;
+The AI ship is the second ship of the same simulation core (`World`) used for training, so it plays by exactly the rules it was trained on:
+- each step the network sees the state at the end of the previous step; then both ships (human first) move, shoot and use missile/bomb before enemies, asteroids and bullets move;
+- then the bullets, missiles and pickups of both ships are resolved (human first), then the level-up check, then the collisions of both ships;
 - its bullets are absorbed by asteroids (with a spark), after the bullet-enemy check as for the human;
-- its bombs use its own bomb level: the spawn freeze (lv8+) applies to both ships, the lv10 protective field protects only the ship that dropped the bomb (the human's field no longer protects the AI, and vice versa).
+- its bombs use its own bomb level: the spawn freeze (lv8+) applies to both ships, the lv10 protective field protects only the ship that dropped the bomb.
 
-Aimed enemies target the nearest living ship at the moment they fire, so the human is also targeted less often when the AI is closer. Coop games are **not** recorded for imitation learning: the shared score includes the AI's kills and the allied ship does not exist in training.
+Aimed enemies target the nearest ship still in play at the moment they fire, so the human is also targeted less often when the AI is closer. Coop games are **not** recorded for imitation learning: the shared score includes the AI's kills and the allied ship does not exist in training.
 
 ---
 
@@ -140,7 +141,7 @@ Aimed enemies target the nearest living ship at the moment they fire, so the hum
 
 After game over: type a name (max 10 characters, `BACKSPACE` to delete), `ENTER` to save it (non-empty name) to the Top 10 leaderboard, then `ENTER` again to restart.
 
-Each simulation step applies the human's actions in the same order as `GameEnv`: movement first, then shot, missile and bomb (`M`/`B` presses are collected once per rendered frame and applied at the next step), then the rest of the world moves.
+Each simulation step is a `World.step` (the same one `GameEnv` uses): movement first, then shot, missile and bomb (`M`/`B` presses are collected once per rendered frame and applied at the next step), then the rest of the world moves. Human missiles and bombs follow the key presses (one per press, no minimum interval).
 
 - **Speed**: Base 6 px/frame (at 60 FPS), +10% per engine level up to 2x (12 px/frame); fractional speeds are kept with sub-pixel movement, so every engine level is effective
 - **Health**: 3 lives + shield HP (0-5) from shield upgrades; the shield absorbs hits before lives
@@ -271,9 +272,14 @@ Difficulty affects:
 └──────────────────────────────────────────────────────────┘
 ```
 
-`GameEnv` (`src/game_env.py`) re-implements the game loop of `Game._update()` (`src/game.py`) as a steppable environment (`reset(seed)` / `step(actions) -> (obs, reward, done)`) without audio, and with rendering (background + minimal HUD) only when created with `render=True`. The entity classes are shared between the two loops.
+All game rules live in one simulation core, `World` (`src/sim/world.py`), with one `Ship` per ship (`src/sim/ship.py`: player, own bullets and missiles, bomb field, missile/bomb input state and statistics counters). `World.reset(seed)` starts a game, `World.step(actions)` advances one step with one action dict per ship. Three users share it:
+- `GameEnv` (`src/game_env.py`): a thin training wrapper around a one-ship `World` (`reset(seed)` / `step(actions) -> (obs, reward, done)`), adding only the per-step reward and, with `render=True`, the background and a minimal HUD;
+- `Game` (`src/game.py`) single player: a one-ship `World` driven by the keyboard;
+- `Game` coop: a two-ship `World`, the second ship driven by the network through `NetworkController` (`src/ai/controller.py`, the only decoder of the network outputs).
 
-Both loops advance the simulation in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each `GameEnv.step()` is one step, while `Game.run()` accumulates real time and runs one `_update(1.0)` per elapsed step (at most 5 per rendered frame; after a stall the excess time is dropped, so the game slows down instead of letting entities jump through each other). Entities keep a sub-pixel remainder and move their rect by `round()`, so fractional speeds (enemies, asteroids, angled enemy bullets, engine upgrades) are not truncated: effective speeds match the declared values and are identical in play and in training. Game timers (spawns, cooldowns, invincibility) still use `pygame.time.get_ticks()`: real time in `Game`, virtual time in `GameEnv`.
+`Game` keeps audio, HUD, messages, background and leaderboard outside the core and reacts to the counters that changed during the step. `tools/record_golden.py --check` replays 24 recorded episodes (8 seeds × 3 policies) and checks the state hash every second of game time bit for bit, so a rule change cannot slip in unnoticed.
+
+The simulation advances in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each `GameEnv.step()` is one step, while `Game.run()` accumulates real time and runs one step per elapsed `1000 / FPS` ms (at most 5 per rendered frame; after a stall the excess time is dropped, so the game slows down instead of letting entities jump through each other). Entities keep a sub-pixel remainder and move their rect by `round()`, so fractional speeds (enemies, asteroids, angled enemy bullets, engine upgrades) are not truncated: effective speeds match the declared values and are identical in play and in training. Game timers (spawns, cooldowns, invincibility) use virtual time everywhere: during `World.step()` `pygame.time.get_ticks()` returns `frame_count × 1000 / FPS`.
 
 ### Neural Network I/O
 
@@ -289,7 +295,7 @@ Both loops advance the simulation in fixed steps of `1000 / FPS` ms with `dt = 1
 
 Version 1 (52 inputs: 3 nearest enemies, asteroids and bullets by distance with dx, dy, speed and size, one power-up of any kind) left "is something coming at me in my lane?" to the network: after ~800 generations the population still sat at the left edge, read a median of 6-14 inputs and collected ~1 power-up per game. A hand-written threshold policy that reads only the version 2 vector scores 8427 points and survives 171 s on average (24 fresh seeds, 12 power-ups per game), against 3482 points and 60 s for the best version 1 genome. Genomes, checkpoints and human sessions carry the observation version (`genome.obs_version`, the checkpoint config's `obs_version`, the session's `obs_version`): those of another version are ignored by the trainer and refused by Coop mode. The version 1 state was moved to `ai/archive_obs1/`.
 
-**5 Outputs** (decoded identically by `neat_trainer._decode_actions_static` and `Game._decode_ai_actions`):
+**5 Outputs** (decoded by `decode_actions` in `src/ai/controller.py`, for training and for the Coop AI ship):
 
 | Output | Threshold | Action |
 |--------|-----------|--------|
@@ -327,11 +333,11 @@ fitness = enemies_killed × 50          # bullet kills
 
 `FITNESS_VERSION` (currently 7: version 6 is this formula with observation version 2, version 7 raised the episode cap from 180 s to 300 s) identifies this formula together with the `GameEnv` rules and the validation suites; it must be incremented whenever any of them changes (see Checkpointing & Persistence).
 
-How the counters are measured in `GameEnv`:
+How the counters are measured (per ship, in `World`; `GameEnv` exposes those of its ship):
 - **Kills**: `enemies_killed` counts bullet kills, `missile_kills` the kills of every missile (counted on the snapshot taken before `missiles.update()`, so the kills of the frame in which a missile is spent or leaves the screen are included), `bomb_kills` the enemies cleared by a bomb.
 - **Idle**: a frame is idle when the ship's rect did not change after the movement and the screen clamp, so holding a direction against an edge counts as idle.
 - **Power-up approach**: a net counter: `+1` for a frame in which the ship's own movement brings it closer to the nearest power-up, `-1` for a frame in which it moves it away, measured against the power-up's position before it drifts (power-ups drifting towards a still ship do not count). Oscillating near a power-up therefore earns nothing; the fitness uses the balance clipped at 0.
-- **Near-miss**: an enemy, asteroid or enemy bullet counts once, the first time its center comes within 60 px of the ship's center (the mark is stored on the sprite).
+- **Near-miss**: an enemy, asteroid or enemy bullet counts once, the first time its center comes within 60 px of the ship's center (the mark is a per-ship bit stored on the sprite).
 - **Dodges**: an enemy or asteroid that leaves the screen after a near-miss without having hit the ship; enemies destroyed by any weapon or by ramming never count, nor do asteroids that hit the ship.
 
 Fitness is not clipped at 0. `shots_fired` counts volleys, `shots_hit` counts bullets that hit at least one enemy. A genome whose evaluation raises an exception gets a fitness of -10000 (with no imitation bonus) and the traceback is printed to the console. The imitation bonus (below) is added on top.
@@ -358,7 +364,7 @@ Human gameplay is recorded during **Play** mode only via the `HumanRecorder` cla
 (observation_28dim, action_dict)  # action = {vertical, horizontal, shoot, missile, bomb}
 ```
 
-Each pair is the same one the network sees in `GameEnv`: the observation is the state at the end of the previous step (`Game._pending_obs`, captured at the end of `_update`, at game start and at restart), the action is what the human does in this step. With opposite keys held, the recorded direction is the one the ship actually moves in (down and right win, as in `Player.update`).
+Each pair is the same one the network sees in `GameEnv`: the observation is the state at the end of the previous step (`Game._pending_obs`, captured at the end of `_update`, at game start and at restart), the action is what the human does in this step. With opposite keys held, the recorded direction is the one the ship actually moves in (down and right win): the recorder and the game use the same `keyboard_actions` mapping. A test replays a recorded session in `GameEnv` and gets the same observations and final score.
 
 **Sessions stored**: `ai/human_sessions/session_{timestamp}.pkl`, a dict `{frames, score, num_frames, timestamp, version}`, written at game over (max 20 retained). Sessions without `version` (version 1, recorded before October 2026) pair the action with the observation taken after that step's shot, missile and bomb, and with opposite keys held record the direction opposite to the movement; they are still used.
 
@@ -494,7 +500,13 @@ Yellow-Star/
 │
 ├── src/
 │   ├── __init__.py
-│   ├── game.py              # Core game loop, collision detection, HUD rendering, coop AI
+│   ├── sim/
+│   │   ├── world.py         # World — the single simulation core (rules, N ships)
+│   │   ├── ship.py          # Ship — per-ship state and statistics counters
+│   │   └── obs.py           # build_observation — the 28-value network input
+│   ├── ai/
+│   │   └── controller.py    # decode_actions, NetworkController, keyboard_actions
+│   ├── game.py              # Playable game on World: input, audio, HUD, leaderboard, coop AI
 │   ├── player.py            # Player sprite, movement, shooting, shield/bomb logic
 │   ├── enemy.py             # Enemy sprites, 4 shooting behaviors
 │   ├── bullet.py            # Player bullet sprite with animated flame trail
@@ -510,7 +522,7 @@ Yellow-Star/
 │   ├── scores.py            # JSON leaderboard persistence
 │   ├── sounds.py            # Procedural audio synthesis (SFX + BGM)
 │   ├── ship_sprites.py      # Player ship sprite loading (10 variants, one per weapon level)
-│   ├── game_env.py          # GameEnv wrapper for NEAT — headless stepping, observation builder
+│   ├── game_env.py          # GameEnv — training wrapper on World, per-step reward
 │   ├── neat_trainer.py      # NeatTrainer — evolution loop, multiprocessing, summary screen
 │   ├── training_dashboard.py  # History and live state for the HTML dashboard
 │   └── human_recorder.py    # Records human gameplay sessions for imitation learning
@@ -637,7 +649,7 @@ Layer speeds come from the `PARALLAX_*_SPEED` constants (0.3 / 0.6 / 1.0 / 1.8 /
 - **Rotation**: the 6 surface biomes (`SURFACE_BIOMES`) play in a shuffled order, reshuffled when the queue runs out (the current biome is not repeated immediately). Every biome instance is regenerated with a new seed from the background's own `random.Random`, so each visit looks different.
 - **Crossfade**: after `BIOME_DURATION` (60000 ms) in a biome, the next one fades in over `BIOME_FADE_DURATION` (3000 ms): it is drawn on an alpha surface whose opacity rises from 0 to 255 while both biomes keep scrolling. The biome timer advances by `dt × 1000 / 60` ms per update. The next surface biome is built in a background thread `BIOME_PREBUILD_LEAD` (5000 ms) before the switch, with the same class and seed a synchronous build would use, so the switch frame does not stall.
 - **Space**: once the level reaches `BIOME_SPACE_LEVEL` (90), the background fades to `SpaceBiome` and stays there.
-- `Game` passes the current level to `update()`. `GameEnv` creates the background only with `render=True` (visual training) and calls `update(dt)` without a level, so the space biome never appears there; headless training has no background.
+- `Game` and `GameEnv` pass the current level to `update()`. `GameEnv` creates the background only with `render=True` (visual training); headless training has no background.
 
 Each layer is a `ScrollingLayer` tile `2 × SCREEN_WIDTH` wide with seamless wrapping via double-blit; surface-biome layers are cropped at build time to the rows that contain non-transparent pixels (same image, less per-pixel alpha blending); ground strips start at `0.82 × SCREEN_HEIGHT` (the sea surface at `0.62 × SCREEN_HEIGHT`). The color constants `SKY_BLUE`, `LIGHT_BLUE`, `MOUNTAIN_FAR/MID/NEAR` and `GROUND_COLOR` in `settings.py` are not used by the biome renderer.
 
