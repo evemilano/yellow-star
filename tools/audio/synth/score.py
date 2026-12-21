@@ -17,6 +17,21 @@ Loop: `render_loop` renderizza due giri consecutivi e tiene il secondo, che
 contiene gia' le code (riverbero, delay, rilasci) del primo; il rumore e le
 fasi casuali dipendono da (traccia, battuta, evento) e non dal giro, quindi i
 due giri sono identici e la giunzione del loop e' continua.
+
+Strumenti: pad, bass, arp, lead, drums (S1) e, da S3:
+- `bell`: campana FM (portante e modulante 1:2 con indice che decade), per
+  arpeggi e contromelodie ariose;
+- `riser`: rumore in banda con centro che sale da `lo` a `hi` e volume che
+  cresce, per i build prima di un drop; puo' durare piu' battute (l'evento
+  esce dalla battuta: il lint lo permette solo a questo strumento).
+
+Parametri di traccia generici (da S3, assenti nel title):
+- `kit` (batteria): {voce: kwargs} che sostituiscono i colpi del kit
+  standard; le voci `P` (clap) e `B` (boom, sub lungo per i drop) sono
+  sempre disponibili oltre a quelle di `drums.drum_kit`;
+- `drive`: saturazione tanh sovracampionata dello strumento (lead del boss);
+- `sweep`: [(battuta_da, battuta_a, fc_da, fc_a)] passa-basso che si apre
+  (o si chiude) tra due battute, a ogni giro (build e intro filtrate).
 """
 
 from dataclasses import dataclass, field
@@ -27,9 +42,9 @@ from . import drums as drum_lib
 from .core import (SR, adsr, midi_to_hz, midi_to_name, note_to_midi, pitch_class,
                    rng, samples, to_stereo)
 from .filters import dc_block, highpass, lowpass, lowpass_tv
-from .fx import (chorus, convolve, loop_rate, master, pingpong, reverb_ir,
+from .fx import (chorus, convolve, drive_os, loop_rate, master, pingpong, reverb_ir,
                  sidechain_gain)
-from .osc import fm_bass, lead_line, pluck, supersaw
+from .osc import fm_bass, lead_line, phase, pluck, supersaw
 
 SCALES = {
     "minor": (0, 2, 3, 5, 7, 8, 10),
@@ -51,6 +66,10 @@ CHORD_TYPES = {
 }
 
 DRUM_VEL = {"x": 0.85, "X": 1.0, "g": 0.4}
+DRUM_VOICES = set("KShoCTMLPB")
+# strumenti i cui eventi possono attraversare la stanghetta
+LONG_EVENT_INSTRUMENTS = {"riser"}
+MAX_LONG_EVENT_BARS = 8
 
 TAIL_S = 4.0  # coda renderizzata oltre l'ultimo giro
 
@@ -217,6 +236,8 @@ def lint(score: Score) -> tuple[list[str], list[str]]:
                     errors.append(f"{where}: un pattern di batteria e' un dict voce -> stringa")
                     continue
                 for voice, s in pat.items():
+                    if voice not in DRUM_VOICES:
+                        errors.append(f"{where}: voce di batteria sconosciuta {voice!r}")
                     if len(s) != spb:
                         errors.append(f"{where}: voce {voice} lunga {len(s)} invece di {spb}")
                     bad = set(s) - set(DRUM_VEL) - {"."}
@@ -227,7 +248,9 @@ def lint(score: Score) -> tuple[list[str], list[str]]:
             last_end = -1
             for ev in sorted(pat, key=lambda e: e[0]):
                 step, length, token = ev[0], ev[1], ev[2]
-                if not (0 <= step < spb) or length < 1 or step + length > spb:
+                limit = spb * (MAX_LONG_EVENT_BARS if tr.instrument in LONG_EVENT_INSTRUMENTS
+                               else 1)
+                if not (0 <= step < spb) or length < 1 or step + length > limit:
                     errors.append(f"{where}: evento {ev} fuori dalla battuta "
                                   f"(step 0..{spb - 1}, fine <= {spb})")
                 if tr.mono and step < last_end:
@@ -376,6 +399,64 @@ def _render_lead(events, n, tr, loop_n=None):
                      vib_cents=p.get("vib_cents", 14.0), loop_n=loop_n)
 
 
+def _render_bell(events, n, tr):
+    """Campana FM: rapporto 1:2 (armonica, vetrosa), indice che decade, coda lunga."""
+    p = tr.params
+    out = np.zeros(n)
+    ratio = p.get("ratio", 2.0)
+    for ev in events:
+        m = samples(max(ev.dur, 0.05) + p.get("ring", 0.9))
+        t = np.arange(m) / SR
+        hz = midi_to_hz(ev.midi[0])
+        gen = rng(ev.key)
+        ph0 = gen.uniform()
+        idx = p.get("index", 2.2) * np.exp(-t / p.get("index_tau", 0.12)) + 0.15
+        mod = np.sin(2 * np.pi * (phase(hz * ratio, m)[0] + ph0))
+        car = np.sin(2 * np.pi * phase(hz, m)[0] + idx * mod)
+        env = np.exp(-t / p.get("tau", 0.45)) * np.clip(t / 0.002, 0, 1)
+        env[-samples(0.02):] *= np.linspace(1, 0, samples(0.02))
+        a = samples(ev.start)
+        b = min(n, a + m)
+        out[a:b] += (car * env)[:b - a] * ev.vel
+    return out
+
+
+def _render_riser(events, n, tr):
+    """Riser di rumore stereo: banda che sale e volume che cresce fino al taglio."""
+    p = tr.params
+    out = np.zeros((n, 2))
+    lo, hi = p.get("lo", 300.0), p.get("hi", 9000.0)
+    for ev in events:
+        m = samples(ev.dur)
+        t = np.arange(m) / SR
+        u = t / max(ev.dur, 1e-3)
+        fc = lo * (hi / lo) ** u
+        gen = rng(ev.key)
+        nz = gen.uniform(-1, 1, (m, 2))
+        x = lowpass_tv(nz, fc * 1.6, q=1.6)
+        x = x - lowpass_tv(x, fc * 0.5, q=0.7)
+        env = u ** p.get("curve", 2.0)
+        env[-samples(0.03):] *= np.linspace(1, 0, samples(0.03)) ** 2
+        a = samples(ev.start)
+        b = min(n, a + m)
+        out[a:b] += (x * env[:, None])[:b - a] * ev.vel
+    return out
+
+
+def _sweep_curve(score: Score, n: int, sweeps, cycles: int) -> np.ndarray:
+    """Cutoff per campione dai tratti `sweep`; fuori dai tratti il filtro e' aperto."""
+    fc = np.full(n, SR * 0.45)
+    for c in range(cycles + 1):
+        for bf, bt, f0, f1 in sweeps:
+            a = samples((c * score.bars + bf) * score.bar_s)
+            b = min(n, samples((c * score.bars + bt) * score.bar_s))
+            if a >= n or b <= a:
+                continue
+            u = np.linspace(0.0, 1.0, samples((bt - bf) * score.bar_s), endpoint=False)[:b - a]
+            fc[a:b] = f0 * (f1 / f0) ** u
+    return fc
+
+
 def _render_drums(hits, n, tr, kit):
     out = np.zeros(n)
     for t0, voice, vel in hits:
@@ -387,6 +468,11 @@ def _render_drums(hits, n, tr, kit):
 
 
 # ── Rendering ──────────────────────────────────────────────
+
+def _uses_extra_voices(score: Score, tr: Track) -> bool:
+    return any(set(score.patterns[p]) & set(drum_lib.EXTRA_VOICES)
+               for p in tr.bars if p is not None)
+
 
 def render_stems(score: Score, cycles: int = 2) -> dict[str, np.ndarray]:
     """Renderizza `cycles` giri piu' la coda: stem stereo con effetti inclusi."""
@@ -403,14 +489,22 @@ def render_stems(score: Score, cycles: int = 2) -> dict[str, np.ndarray]:
     chorus_hz = loop_rate(0.5, score.loop_s)
     for tr in score.tracks:
         if tr.instrument == "drums":
-            x = _render_drums(drum_hits(score, tr, cycles), n, tr, kit)
+            tkit = kit
+            if "kit" in tr.params or _uses_extra_voices(score, tr):
+                tkit = dict(kit, **drum_lib.extra_voices(score.seed or score.name,
+                                                         tr.params.get("kit", {})))
+            x = _render_drums(drum_hits(score, tr, cycles), n, tr, tkit)
         else:
             evs = track_events(score, tr, cycles)
             if tr.instrument == "lead":
                 x = _render_lead(evs, n, tr, score.loop_samples if cycles >= 2 else None)
             else:
-                x = {"pad": _render_pad, "bass": _render_bass,
-                     "arp": _render_arp}[tr.instrument](evs, n, tr)
+                x = {"pad": _render_pad, "bass": _render_bass, "arp": _render_arp,
+                     "bell": _render_bell, "riser": _render_riser}[tr.instrument](evs, n, tr)
+        if "drive" in tr.params:
+            x = drive_os(x, tr.params["drive"])
+        if "sweep" in tr.params:
+            x = lowpass_tv(x, _sweep_curve(score, n, tr.params["sweep"], cycles), q=1.0)
         if "highpass" in tr.params:
             x = highpass(x, tr.params["highpass"])
         if "lowpass" in tr.params:
@@ -428,6 +522,13 @@ def render_stems(score: Score, cycles: int = 2) -> dict[str, np.ndarray]:
     for stem, s in sends.items():
         stems[stem] = stems[stem] + convolve(s, reverb_ir(score.reverb_s, seed=score.name))
     return stems
+
+
+def render_oneshot(score: Score, exclude=()) -> np.ndarray:
+    """Un giro solo con la coda intera (stinger): mix stereo non masterizzato."""
+    stems = render_stems(score, cycles=1)
+    mix = sum(v for k, v in stems.items() if k not in exclude)
+    return dc_block(mix)
 
 
 def extract_cycle(x: np.ndarray, score: Score, cycle: int = 1) -> np.ndarray:

@@ -31,6 +31,16 @@ Struttura:
 - Ducking: gli eventi forti abbassano la musica e la fanno risalire.
 - Musica in loop su Sound (non mixer.music): i brani dello stesso gruppo
   (title e menu) partono insieme e il cambio e' una dissolvenza a tempo.
+- Stinger (`STINGERS`: game_over, boss_warning, stage_clear, victory,
+  new_record) sul canale dedicato, uno alla volta, col ducking della musica.
+- Effetti in loop (`SoundDef.loop`, l'allarme dell'ultima vita): suonano
+  finche' `stop(evento)` o, con `loop_count` >= 0, per `loop_count + 1` giri
+  (l'allarme: 5 giri da 1.6 s, poi tace da solo per non stancare).
+- Suoni d'interfaccia (`SoundDef.ui`): suonano anche col gioco in pausa
+  (pause_in va suonato dopo `pause()`, pause_out prima di `resume()` o dopo).
+- Colonna sonora: `MUSIC_BY_SCENE`, `MUSIC_BY_BIOME` e `music_for_biome`
+  dicono quale brano suonare; la tabella evento del World -> suono e' in
+  tools/audio/README.md.
 - Backend nullo se il mixer non si apre (niente scheda audio, RDP): stessa
   logica di limiti e ducking, nessun suono.
 
@@ -73,10 +83,14 @@ class SoundDef:
     """Regole di riproduzione di un evento sonoro."""
 
     __slots__ = ("volume", "max_instances", "min_interval_ms", "steal", "priority",
-                 "duck_db", "duck_hold_ms", "pan", "family")
+                 "duck_db", "duck_hold_ms", "pan", "family", "loop", "loop_count", "ui")
 
     def __init__(self, volume=1.0, max_instances=4, min_interval_ms=0, steal=True,
-                 priority=False, duck_db=0.0, duck_hold_ms=0, pan=True, family=None):
+                 priority=False, duck_db=0.0, duck_hold_ms=0, pan=True, family=None,
+                 loop=False, loop_count=-1, ui=False):
+        self.loop = loop                # suona in loop finche' `stop(evento)`
+        self.loop_count = loop_count    # ripetizioni dopo la prima (-1 = senza fine)
+        self.ui = ui                    # interfaccia: suona anche col gioco in pausa
         self.family = family            # famiglia per l'attenuazione delle raffiche
         self.volume = volume
         self.max_instances = max_instances
@@ -127,11 +141,118 @@ SOUND_DEFS = {
                      duck_db=-9.0, duck_hold_ms=900, pan=False),
     "level_up": SoundDef(volume=0.75, max_instances=1, priority=True,
                          duck_db=-5.0, duck_hold_ms=700, pan=False),
+    # ── S3 ──
+    # Volumi calibrati sulla loudness K-weighted effettiva (LUFS momentanei
+    # col volume applicato), in ordine dal piu' basso:
+    #   -37 sparo nemico, -36.5 sparo alleato (sotto il t1 del giocatore,
+    #   -33), -33 colpo non letale, -32 tick del punteggio, -31.5 allarme
+    #   ultima vita, -29/-28 tasti e cursore, -27 colpo sul boss, -25
+    #   telegraph, impatto missile, missile alleato; -24/-23 asteroide, menu,
+    #   pausa, ricarica scudo; -22 nave alleata persa; -20/-19 power-up per
+    #   tipo, cambio di fase e morte del boss, morte del giocatore; -17.5
+    #   vita extra. Gli effetti frequenti sono anche i piu' corti
+    #   (test_frequent_sounds_are_quiet_and_short).
+    # interfaccia (suona anche in pausa, mai in pan)
+    "ui_move": SoundDef(volume=0.363, max_instances=2, min_interval_ms=40, pan=False,
+                        family="ui", ui=True),
+    "ui_accept": SoundDef(volume=0.617, max_instances=1, min_interval_ms=60, pan=False,
+                          family="ui", ui=True),
+    "ui_back": SoundDef(volume=0.589, max_instances=1, min_interval_ms=60, pan=False,
+                        family="ui", ui=True),
+    "ui_error": SoundDef(volume=0.447, max_instances=1, min_interval_ms=120, pan=False,
+                         family="ui", ui=True),
+    "pause_in": SoundDef(volume=0.537, max_instances=1, min_interval_ms=100, pan=False,
+                         family="ui", ui=True),
+    "pause_out": SoundDef(volume=0.562, max_instances=1, min_interval_ms=100, pan=False,
+                          family="ui", ui=True),
+    "name_key": SoundDef(volume=0.27, max_instances=3, min_interval_ms=30, pan=False,
+                         family="ui", ui=True),
+    "score_tick": SoundDef(volume=0.155, max_instances=2, min_interval_ms=35, pan=False,
+                           family="ui", ui=True),
+    # nave alleata (AI in coop): sotto la nave del giocatore
+    "ally_shoot": SoundDef(volume=0.108, max_instances=2, min_interval_ms=60, family="shoot"),
+    "ally_missile": SoundDef(volume=0.447, max_instances=2, min_interval_ms=80),
+    "ally_down": SoundDef(volume=0.603, max_instances=1, duck_db=-3.0, duck_hold_ms=400),
+    # colpi e nemici
+    "missile_hit": SoundDef(volume=0.716, max_instances=3, min_interval_ms=40,
+                            family="explosion"),
+    "enemy_shoot": SoundDef(volume=0.123, max_instances=4, min_interval_ms=35,
+                            family="enemy_shoot"),
+    "enemy_hit": SoundDef(volume=0.15, max_instances=3, min_interval_ms=30, family="hit"),
+    "asteroid_break": SoundDef(volume=0.841, max_instances=3, min_interval_ms=40,
+                               family="explosion"),
+    "telegraph": SoundDef(volume=0.243, max_instances=2, min_interval_ms=120),
+    # boss
+    "boss_hit": SoundDef(volume=0.562, max_instances=2, min_interval_ms=70, family="hit"),
+    # il cambio di fase e' un impatto: nella famiglia delle esplosioni entra
+    # attenuato in una raffica (render_stress_s3, caso peggiore da -0.8 a
+    # -2.6 dBFS); la morte del boss e del giocatore no, sono il culmine
+    "boss_phase": SoundDef(volume=1.0, max_instances=1, priority=True, family="explosion",
+                           duck_db=-8.0, duck_hold_ms=1200, pan=False),
+    "boss_death": SoundDef(volume=1.0, max_instances=1, priority=True,
+                           duck_db=-12.0, duck_hold_ms=2200, pan=False),
+    # nave del giocatore
+    "player_death": SoundDef(volume=0.93, max_instances=1, priority=True,
+                             duck_db=-10.0, duck_hold_ms=1500, pan=False),
+    # allarme: 5 giri da 1.6 s (8 s) poi tace; si riarma con un nuovo play
+    "low_life_alarm": SoundDef(volume=0.239, max_instances=1, steal=False, pan=False,
+                               loop=True, loop_count=4),
+    "shield_recharge": SoundDef(volume=0.5, max_instances=1, min_interval_ms=200, pan=False),
+    "extra_life": SoundDef(volume=0.63, max_instances=1, priority=True, duck_db=-5.0,
+                           duck_hold_ms=800, pan=False),
+    # power-up per tipo
+    "pickup_engine": SoundDef(volume=1.0, max_instances=2, min_interval_ms=80, pan=False),
+    "pickup_weapon": SoundDef(volume=1.0, max_instances=2, min_interval_ms=80, pan=False),
+    "pickup_shield": SoundDef(volume=0.64, max_instances=2, min_interval_ms=80, pan=False),
+    "pickup_bomb": SoundDef(volume=1.0, max_instances=2, min_interval_ms=80, pan=False),
+    "pickup_missile": SoundDef(volume=0.62, max_instances=2, min_interval_ms=80, pan=False),
+    # stinger (canale dedicato, uno alla volta): abbassano la musica per la
+    # loro durata; victory e stage_clear di solito seguono uno stop_music
     "game_over": SoundDef(volume=0.9, max_instances=1, steal=True,
-                          duck_db=-14.0, duck_hold_ms=3500, pan=False),
+                          duck_db=-14.0, duck_hold_ms=3200, pan=False),
+    "boss_warning": SoundDef(volume=1.0, max_instances=1, duck_db=-10.0, duck_hold_ms=2600,
+                             pan=False),
+    "stage_clear": SoundDef(volume=0.9, max_instances=1, duck_db=-14.0, duck_hold_ms=3600,
+                            pan=False),
+    "victory": SoundDef(volume=1.0, max_instances=1, duck_db=-24.0, duck_hold_ms=11500,
+                        pan=False),
+    "new_record": SoundDef(volume=0.85, max_instances=1, duck_db=-8.0, duck_hold_ms=1800,
+                           pan=False),
 }
 DEFAULT_DEF = SoundDef()
-STINGERS = {"game_over"}
+STINGERS = {"game_over", "boss_warning", "stage_clear", "victory", "new_record"}
+LOOP_END = 2 ** 62          # fine "mai" delle voci in loop
+
+# ── Colonna sonora: quale brano per scena e per bioma ──────
+# Lo collega l'integrazione (scene e StageDirector); la tabella completa
+# evento -> suono e' in tools/audio/README.md.
+MUSIC_BY_SCENE = {
+    "title": "title",            # attract mode compreso
+    "main_menu": "menu",         # title e menu sono a tempo: dissolvenza
+    "options": "menu",
+    "leaderboards": "menu",
+    "how_to_play": "menu",
+    "credits": "menu",
+    "ai_lab": "menu",
+    "name_entry": "menu",
+    "results": "menu",
+    "boss": "boss",
+    "boss_final": "boss_final",  # Eclipse, il finale
+}
+MUSIC_BY_BIOME = {
+    "mountain": "stage_a", "jungle": "stage_a",
+    "sea": "stage_b", "arctic": "stage_b",
+    "city": "stage_c", "desert": "stage_c",
+    "space": "stage_d",
+}
+
+
+def music_for_biome(biome: str) -> str:
+    """Brano di un bioma: accetta 'City', 'city' o il nome della classe 'CityBiome'."""
+    key = biome.lower()
+    if key.endswith("biome"):
+        key = key[:-5]
+    return MUSIC_BY_BIOME.get(key, "stage_a")
 
 DUCK_ATTACK_MS = 60
 DUCK_RELEASE_MS = 700
@@ -146,7 +267,7 @@ DUCK_RELEASE_MS = 700
 # colpi al secondo = 167 ms): lo sparo singolo non si abbassa, due navi che
 # sparano insieme si'.
 STACK_GAIN = 0.6
-STACK_WINDOW_MS = {"explosion": 300, "shoot": 150}
+STACK_WINDOW_MS = {"explosion": 300, "shoot": 150, "enemy_shoot": 120, "hit": 100, "ui": 60}
 DEFAULT_STACK_WINDOW_MS = 150
 # dalla terza esplosione ravvicinata la musica fa spazio: con title sotto,
 # sei esplosioni in 200 ms arrivavano a 0 dBFS
@@ -445,9 +566,9 @@ class AudioManager:
         `x` e' la posizione orizzontale in pixel logici (pan); None = centro.
         """
         now = self.clock()
-        if self._paused:
-            return None
         rule = SOUND_DEFS.get(event, DEFAULT_DEF)
+        if self._paused and not rule.ui:
+            return None
         last = self._last_start.get(event)
         if last is not None and now - last < rule.min_interval_ms:
             self.stats["throttled"] += 1
@@ -503,10 +624,14 @@ class AudioManager:
         recent = sum(1 for v in self._voices
                      if now - v.start < win and family_of(v.event) == fam)
         vol = rule.volume * volume * stack_gain(recent)
-        voice = _Voice(event, channel, now, now + max(1, self._lengths.get(rel, 0)),
-                       gl * vol, gr * vol)
+        loops = (rule.loop_count if rule.loop else 0)
+        if loops < 0:
+            end = LOOP_END
+        else:
+            end = now + max(1, self._lengths.get(rel, 0)) * (loops + 1)
+        voice = _Voice(event, channel, now, end, gl * vol, gr * vol)
         ch = self.backend.channel(channel)
-        ch.play(self._sounds[rel])
+        ch.play(self._sounds[rel], loops=loops)
         self._apply_voice_volume(voice)
         self._voices.append(voice)
         self._last_start[event] = now
@@ -517,6 +642,18 @@ class AudioManager:
         if burst and recent + 1 >= burst[0]:
             self.duck(burst[1], burst[2])
         return channel
+
+    def stop(self, event: str) -> int:
+        """Ferma le voci di un evento (gli effetti in loop, come l'allarme
+        dell'ultima vita); ritorna quante ne ha fermate."""
+        mine = [v for v in self._voices if v.event == event]
+        for v in mine:
+            self._voices.remove(v)
+            self.backend.channel(v.channel).stop()
+        return len(mine)
+
+    def playing(self, event: str) -> bool:
+        return self.active(event) > 0
 
     # ── ducking ──
 
@@ -657,9 +794,12 @@ class AudioManager:
         now = self.clock()
         delta = now - self._paused_at
         # le voci in pausa non avanzano: si sposta la loro fine prevista
+        # (non quelle partite durante la pausa, cioe' i suoni d'interfaccia,
+        # e non i loop, che finiscono solo con stop)
         for v in self._voices:
-            v.start += delta
-            v.end += delta
+            if v.start <= self._paused_at and v.end != LOOP_END:
+                v.start += delta
+                v.end += delta
         self._duck_until += delta
         self._last_update = now
         self._paused = False

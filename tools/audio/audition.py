@@ -9,7 +9,11 @@ spettrogramma di ogni file e tre prove d'ascolto:
 - title/menu a tempo: i due brani partono insieme e un cursore dissolve
   dall'uno all'altro, come fara' l'AudioManager.
 
-In cima, la sezione "C2 round 2" (correzioni dopo il primo ascolto):
+In cima, la sezione "S3": i sei brani di gioco col loro bioma, gli stinger
+e gli effetti nuovi raggruppati (interfaccia, alleato, colpi e nemici,
+boss, nave, power-up), con esito dell'analisi, spettrogramma e la traccia
+del momento piu' denso (`demos.render_stress_s3`). Segue la sezione
+"C2 round 2" (correzioni dopo il primo ascolto):
 esplosioni e bomba vecchie (estratte con git show dal commit del primo giro
 in build/c2_old) contro nuove, le taglie s/m/l, i 6 tier di sparo in
 sequenza e le tracce dimostrative di `demos.py` (fuoco continuo per tier e
@@ -33,6 +37,7 @@ BUILD_DIR = os.path.join(ROOT, "build")
 OUT_PATH = os.path.join(BUILD_DIR, "audio_preview.html")
 PNG_DIR = os.path.join(BUILD_DIR, "audio_analysis")
 
+S3_DEMO_SEED = 2015             # uno dei momenti piu' densi di demos.render_stress_s3
 OLD_COMMIT = "5e2d8cf"          # audio ascoltato al primo giro di C2
 OLD_DIR = os.path.join(BUILD_DIR, "c2_old")
 OLD_FILES = ("explosion_1", "explosion_2", "explosion_3", "bomb", "shoot_1")
@@ -57,7 +62,8 @@ DESCRIPTIONS = {
     "shield_hit": "Inharmonic FM bell, bright and short.",
     "shield_break": "Scattered glass shards over a falling tone.",
     "level_up": "Supersaw A major arpeggio opening into a held chord.",
-    "game_over": "Stinger: impact, then the title theme head inverted (E-D-C to A) over F to Am.",
+    "game_over": "Stinger (stereo ogg): impact, then the title theme head inverted (E-D-C to A) "
+                 "over F to Am.",
     "title": "Title theme, 100 BPM, A minor, 16 bars loop. Main hook in bars 1-4, "
              "reused by the other tracks.",
     "menu": "Same arrangement without drums (stem mix): crossfades with the title in sync.",
@@ -286,7 +292,152 @@ def round2_section(files: dict, res: dict, old: dict, demos_info: list) -> list[
     return out
 
 
-def build_page(results, manifest, with_png: bool = True, round2: list[str] | None = None) -> str:
+S3_TRACKS = [
+    ("stage_a", "Mountain, Jungle",
+     "Bright outrun in C major, 110 BPM. The title hook in the relative major over F-Am-C-G; "
+     "filtered intro, hook (A), new syncopated line (B), riser build, drop with the hook "
+     "doubled an octave up."),
+    ("stage_b", "Sea, Arctic",
+     "Airy, D dorian, 108 BPM. Wide slow pads, FM bell arpeggios, half-time drums; the hook "
+     "augmented over two bars each, then at full speed in the drop."),
+    ("stage_c", "City, Desert",
+     "Dark, E harmonic minor, 118 BPM. Octave bass in eighths throughout, chord stabs, a "
+     "driven lead; the hook bends on the leading tone D#."),
+    ("stage_d", "Space, finale",
+     "The densest, back home in A minor, 126 BPM. Literal hook with a low octave double, bell "
+     "counter-melody, two arpeggios, galloping bass."),
+    ("boss", "Boss encounters",
+     "140 BPM, D harmonic minor, aggressive driven lead over a sixteenth-note bass ostinato; "
+     "the hook head D-F-A becomes the riff. Breakdown and riser before the climax."),
+    ("boss_final", "Eclipse, final boss",
+     "The boss theme a whole tone up (E harmonic minor) with an extra layer: bell arpeggio, "
+     "lead doubled in more sections, more crashes."),
+]
+S3_STINGERS = [
+    ("boss_warning", "3 s. Impact, the hook head in low brass and an unresolved A7 over a "
+                     "two-tone siren."),
+    ("stage_clear", "4 s. The hook in A major over D, landing on a held A with a crash."),
+    ("game_over", "3.6 s (was 4.6 s, now stereo ogg). The hook head inverted, E-D-C falling "
+                  "to A over F to Am."),
+    ("victory", "12 s. The whole hook in A major, rising to a held final chord with boom and "
+                "crash."),
+    ("new_record", "2 s. A sparkle: A-C#-E in bells and an opening lead."),
+]
+S3_SFX_GROUPS = [
+    ("Interface (plays during pause)",
+     [("ui_move", "Cursor move: short E6 blip."), ("ui_accept", "Confirm: rising fifth A5-E6."),
+      ("ui_back", "Back: falling E6-A5, darker."), ("ui_error", "Error: two low tritone buzzes."),
+      ("pause_in", "Pause: tape-stop style fall."), ("pause_out", "Resume: the inverse rise."),
+      ("name_key", "Name entry key: click plus tiny tone, 3 variants."),
+      ("score_tick", "Score count tick, 2 variants, very quiet.")]),
+    ("Ally ship (AI)",
+     [("ally_shoot", "Higher and shorter than the player's tier 1, played 3.5 LU lower."),
+      ("ally_missile", "Lighter, higher missile launch."),
+      ("ally_down", "Power-down tone and a muffled blast.")]),
+    ("Hits and enemies",
+     [("enemy_shoot", "Soft falling triangle 'pew', 3 variants, the quietest gameplay sound."),
+      ("enemy_hit", "Non-lethal hit: short metallic tink."),
+      ("missile_hit", "Missile impact: thump, FM ring and crack (layered over the explosion)."),
+      ("asteroid_break", "Rock crunch: thud, crumbling grains, rumble."),
+      ("telegraph", "Enemy charge or aim warning: pulsing rising ping, unique timbre.")]),
+    ("Boss",
+     [("boss_hit", "Heavy metal clank with a thump."),
+      ("boss_phase", "Impact, rising roar and an alarm chord."),
+      ("boss_death", "2.5 s: a chain of explosions, the big blast, long sub and debris.")]),
+    ("Player ship",
+     [("player_death", "Last life lost: blast, collapsing saw cluster, glass shards, sub."),
+      ("low_life_alarm", "Last life warning: two soft beeps every 1.6 s, five times, then it stops."),
+      ("shield_recharge", "Rising FM shimmer."),
+      ("extra_life", "The hook head in major in FM bells, then a held high A.")]),
+    ("Pickups by type",
+     [("pickup_engine", "Engine: rising saw and whoosh."),
+      ("pickup_weapon", "Weapon: driven power chord and a metal ping."),
+      ("pickup_shield", "Shield: glassy bell chord."),
+      ("pickup_bomb", "Bomb: deep thoom, two low notes and a fuse hiss."),
+      ("pickup_missile", "Missile: two mechanical clicks and a rising beep.")]),
+]
+
+
+def s3_section(files: dict, res: dict, stress: dict | None = None) -> list[str]:
+    """Sezione "S3": brani col loro bioma, stinger ed effetti raggruppati."""
+    from src.audio import SOUND_DEFS
+
+    def player(rel, loop=False, aid=None):
+        extra = (" loop" if loop else "") + (f" id='{aid}'" if aid else "")
+        return (f"<audio controls preload='none'{extra} "
+                f"src='{html.escape(_rel_from_build(rel))}'></audio>")
+
+    def status(rel):
+        f = res.get(rel, ({}, ["missing"]))[1]
+        return ("<span class='status ok'>OK</span>" if not f else
+                "<span class='status bad'>FAIL</span> " + html.escape("; ".join(f)))
+
+    def spec(rel):
+        png = rel.replace("/", "_").rsplit(".", 1)[0] + ".png"
+        return (f"<details><summary>waveform and spectrogram</summary><img class='spec' "
+                f"loading='lazy' src='audio_analysis/{png}' alt='spectrogram of {rel}'></details>")
+
+    out = ["<h2>S3: soundtrack and new effects</h2>",
+           "<p class='lead'>Four stage themes, two boss themes, five stingers and the missing "
+           "effects. Every track reuses the title hook (A-C-E rising, then falling back), "
+           "transposed, augmented or reharmonised. Stage tracks are 32 bars: filtered intro, A "
+           "with the hook, B with a new idea, a riser build and a drop.</p>"]
+    for name, biome, desc in S3_TRACKS:
+        rel = f"music/{name}.ogg"
+        if rel not in files:
+            continue
+        e = files[rel]
+        aid = f"s3_{name}"
+        out.append(f"<div class='card'><div class='head'><span class='name'>{name}"
+                   f"<span class='tag'>{html.escape(biome)}</span></span>{status(rel)}</div>"
+                   f"<p class='desc'>{html.escape(desc)} {e['bars']} bars, "
+                   f"{e['duration_s']:.1f} s loop.</p>{player(rel, True, aid)}"
+                   f"<button onclick=\"seam('{aid}')\">Jump to last 4 s (hear the loop seam)"
+                   f"</button><div class='metrics'>{_fmt_metrics(res[rel][0])}</div>{spec(rel)}"
+                   "</div>")
+    out.append("<h2>S3: stingers</h2>")
+    for name, desc in S3_STINGERS:
+        rel = f"stingers/{name}.ogg"
+        if rel not in files:
+            continue
+        out.append(f"<div class='card'><div class='head'><span class='name'>{name}</span>"
+                   f"{status(rel)}</div><p class='desc'>{html.escape(desc)}</p>{player(rel)}"
+                   f"<div class='metrics'>{_fmt_metrics(res[rel][0])}</div>{spec(rel)}</div>")
+    out.append("<h2>S3: effects</h2>")
+    for title, items in S3_SFX_GROUPS:
+        out.append(f"<div class='card'><div class='head'><span class='name'>{html.escape(title)}"
+                   "</span></div><table class='cmp'>")
+        for ev, desc in items:
+            rels = sorted(r for r, e in files.items() if e.get("event") == ev)
+            vol = SOUND_DEFS[ev].volume if ev in SOUND_DEFS else 1.0
+            players = "".join(player(r, loop=ev == "low_life_alarm") for r in rels)
+            mets = "".join(f"<div class='metrics'>{_mini(res[r][0])}</div>" for r in rels[:1])
+            burst = ""
+            if len(rels) > 1:
+                srcs = json.dumps([_rel_from_build(r) for r in rels])
+                burst = (f"<button onclick='burst({html.escape(srcs)}, 8, 180)'>Variants at "
+                         "random</button>")
+            oks = " ".join(status(r) for r in rels)
+            out.append(f"<tr><td class='name'>{ev}</td><td><span class='desc'>"
+                       f"{html.escape(desc)} Game volume {vol:.2f}.</span>{players}{burst}"
+                       f"{mets}{oks}</td></tr>")
+        out.append("</table></div>")
+    if stress:
+        clip = ("<span class='status ok'>no clipping</span>" if not stress["clipped"] else
+                f"<span class='status bad'>{stress['clipped']} clipped samples</span>")
+        out.append(f"<div class='card'><div class='head'><span class='name'>Demo: densest "
+                   f"moment with the new sounds</span>{clip}</div><p class='desc'>3 s over "
+                   "stage_d through the real AudioManager: tier 6 and ally fire, enemy shots, "
+                   "hits, a telegraph, 6 explosions (asteroid included) with two missile hits, "
+                   "the bomb, a boss phase change and the low-life alarm loop.</p>"
+                   f"<audio controls preload='none' src='{os.path.basename(stress['path'])}'>"
+                   f"</audio><div class='metrics'><span>peak <b>{stress['peak_db']:.2f} dBFS"
+                   "</b></span></div></div>")
+    return out
+
+
+def build_page(results, manifest, with_png: bool = True, round2: list[str] | None = None,
+               s3: list[str] | None = None) -> str:
     files = manifest["files"]
     ok = sum(1 for _, _, f in results if not f)
     size = sum(os.path.getsize(os.path.join(analyze.AUDIO_DIR, r)) for r in files
@@ -306,6 +457,8 @@ def build_page(results, manifest, with_png: bool = True, round2: list[str] | Non
            f"<span class='pill'>files <b>{len(files)}</b></span>",
            f"<span class='pill'>assets/audio <b>{size / 1e6:.2f} MB</b></span>",
            "</div>"]
+    if s3:
+        out += s3
     if round2:
         out += round2
 
@@ -403,8 +556,11 @@ def main(argv=None) -> int:
     ]
     res = {rel: (m, f) for rel, m, f in results}
     round2 = round2_section(manifest["files"], res, old, demos_info)
+    stress = demos.render_stress_s3(S3_DEMO_SEED,
+                                    path=os.path.join(BUILD_DIR, "audio_demo_stress_s3.wav"))
+    s3 = s3_section(manifest["files"], res, stress)
     with open(OUT_PATH, "w", encoding="utf-8") as f:
-        f.write(build_page(results, manifest, with_png=not args.no_png, round2=round2))
+        f.write(build_page(results, manifest, with_png=not args.no_png, round2=round2, s3=s3))
     for info, _, _ in demos_info:
         print(f"{os.path.relpath(info['path'], ROOT)}: picco {info['peak_db']} dBFS, "
               f"{info['clipped']} campioni tagliati")

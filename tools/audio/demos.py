@@ -274,6 +274,59 @@ def render_stress(seed: int, span_s: float = 0.04, path: str | None = None) -> d
     return info
 
 
+S3_POOL = ("explosion_s", "explosion_m", "explosion_l", "asteroid_break", "explosion_s",
+           "explosion_m")
+
+
+def render_stress_s3(seed: int, track: str = "stage_d", big: str = "boss_phase",
+                     path: str | None = None) -> dict:
+    """Momento piu' denso con i suoni di S3, sopra un brano di gioco.
+
+    In 3 s: fuoco continuo della nave al t6 e dell'alleata, raffica di spari
+    nemici, colpi non letali e sul boss, telegraph, 6 esplosioni (asteroide
+    compreso) in 40 ms con due impatti di missile, bomba, cambio di fase del
+    boss, allarme dell'ultima vita in loop, sotto stage_d (il brano piu'
+    denso) o boss. Ritorna il picco del mix.
+    """
+    rnd = np.random.default_rng(seed)
+    actions = [(0, lambda am: am.play_music(track, fade_ms=0)),
+               (200, lambda am: am.play("low_life_alarm"))]
+    for k in range(16):
+        actions.append((int((0.3 + k / 6) * 1000), lambda am: am.play("shoot_t6", x=100)))
+        actions.append((int((0.35 + k / 5) * 1000), lambda am: am.play("ally_shoot", x=130)))
+    for _ in range(14):
+        ms = int(rnd.uniform(0.4, 2.6) * 1000)
+        x = float(rnd.uniform(300, 640))
+        actions.append((ms, lambda am, x=x: am.play("enemy_shoot", x=x)))
+    for _ in range(8):
+        ms = int(rnd.uniform(0.4, 2.6) * 1000)
+        ev = str(rnd.choice(["enemy_hit", "boss_hit"]))
+        actions.append((ms, lambda am, ev=ev: am.play(ev, x=500)))
+    actions.append((int(rnd.uniform(0.5, 1.5) * 1000), lambda am: am.play("telegraph", x=560)))
+    t = 1.2
+    offs = np.sort(rnd.uniform(0.0, 0.04, len(S3_POOL)))
+    for off, ev in zip(offs, rnd.permutation(S3_POOL)):
+        x = float(rnd.uniform(40, 600))
+        actions.append((int((t + off) * 1000), lambda am, ev=str(ev), x=x: am.play(ev, x=x)))
+    for _ in range(2):
+        ms = int((t + rnd.uniform(-0.02, 0.05)) * 1000)
+        actions.append((ms, lambda am: am.play("missile_hit", x=400)))
+    actions.append((int((t + rnd.uniform(-0.1, 0.15)) * 1000), lambda am: am.play("bomb")))
+    actions.append((int((t + rnd.uniform(-0.2, 0.3)) * 1000), lambda am: am.play(big)))
+    buf, am = simulate(actions, 3.0)
+    peak = float(np.abs(buf).max())
+    info = {"peak_db": round(20 * np.log10(max(peak, 1e-12)), 2),
+            "clipped": int((np.abs(buf) >= 1.0).sum())}
+    if path:
+        info.update(_finish(buf, path))
+    return info
+
+
+def worst_seeds(fn, seeds, **kw) -> list[tuple[float, int]]:
+    """Picchi del mix su piu' seed, dal peggiore."""
+    return sorted(((fn(s, **kw)["peak_db"], s) for s in seeds), reverse=True)
+
+
 def main() -> int:
     for info in (render_shots(), render_explosions()):
         extra = info.get("burst_peaks_db") or info.get("tier_peaks_db")

@@ -98,6 +98,54 @@ def tom(hz: float = 110.0, length: float = 0.45, seed: str = "tom") -> np.ndarra
     return drive((body + nz) * env, 1.4) * 0.9
 
 
+def clap(length: float = 0.3, seed: str = "clap") -> np.ndarray:
+    """Clap: tre schiocchi di rumore ravvicinati e una coda in banda."""
+    n = samples(length)
+    t = time_axis(n)
+    gen = rng("clap", seed)
+    nz = bandpass(gen.uniform(-1, 1, n), 900.0, 7000.0)
+    env = np.zeros(n)
+    for k, off in enumerate((0.0, 0.011, 0.022)):
+        tt = t - off
+        env += np.where(tt >= 0, np.exp(-np.clip(tt, 0, None) / 0.006), 0.0) * (0.8 + 0.1 * k)
+    env += np.where(t >= 0.022, np.exp(-np.clip(t - 0.022, 0, None) / 0.07), 0.0) * 0.6
+    env *= np.clip(t / 0.0005, 0, 1) * np.clip((length - t) / 0.02, 0, 1)
+    return nz * env * 1.3
+
+
+def boom(length: float = 1.4, f_hi: float = 110.0, f_lo: float = 36.0,
+         seed: str = "boom") -> np.ndarray:
+    """Boom da drop: kick lungo con sub che scende fino a 36 Hz."""
+    n = samples(length)
+    t = time_axis(n)
+    f = f_lo + (f_hi - f_lo) * np.exp(-t / 0.09)
+    body = np.sin(2 * np.pi * phase(f, n)[0])
+    env = np.exp(-t / 0.45) * np.clip(t / 0.002, 0, 1) * np.clip((length - t) / 0.1, 0, 1)
+    gen = rng("boom_click", seed)
+    clk = highpass(gen.uniform(-1, 1, n), 2000.0) * np.exp(-t / 0.004)
+    return (body * env + clk * 0.3) * 0.95
+
+
+EXTRA_VOICES = {"P": clap, "B": boom}
+_STANDARD = {"K": kick, "S": snare, "C": crash}
+
+
+def extra_voices(seed: str, overrides: dict | None = None) -> dict[str, np.ndarray]:
+    """Voci aggiunte da S3 (P clap, B boom) e colpi del kit con parametri propri.
+
+    `overrides` = {voce: kwargs}; le voci K, S, C, P, B accettano i parametri
+    delle loro funzioni, h/o quelli di `hat` (senza `open_`).
+    """
+    overrides = overrides or {}
+    out = {v: fn(seed=seed, **overrides.get(v, {})) for v, fn in EXTRA_VOICES.items()}
+    for v, kw in overrides.items():
+        if v in _STANDARD:
+            out[v] = _STANDARD[v](seed=seed, **kw)
+        elif v in ("h", "o"):
+            out[v] = hat(v == "o", seed=kw.get("seed", seed))
+    return out
+
+
 def drum_kit(seed: str = "kit") -> dict[str, np.ndarray]:
     """Kit standard del brano: chiavi usate dai pattern di batteria."""
     return {
