@@ -9,6 +9,12 @@ spettrogramma di ogni file e tre prove d'ascolto:
 - title/menu a tempo: i due brani partono insieme e un cursore dissolve
   dall'uno all'altro, come fara' l'AudioManager.
 
+In cima, la sezione "C2 round 2" (correzioni dopo il primo ascolto):
+esplosioni e bomba vecchie (estratte con git show dal commit del primo giro
+in build/c2_old) contro nuove, le taglie s/m/l, i 6 tier di sparo in
+sequenza e le tracce dimostrative di `demos.py` (fuoco continuo per tier e
+raffiche di esplosioni sovrapposte, col picco della somma).
+
 Uso: venv/Scripts/python.exe tools/audio/audition.py   (poi aprire il file)
 """
 
@@ -27,13 +33,27 @@ BUILD_DIR = os.path.join(ROOT, "build")
 OUT_PATH = os.path.join(BUILD_DIR, "audio_preview.html")
 PNG_DIR = os.path.join(BUILD_DIR, "audio_analysis")
 
+OLD_COMMIT = "5e2d8cf"          # audio ascoltato al primo giro di C2
+OLD_DIR = os.path.join(BUILD_DIR, "c2_old")
+OLD_FILES = ("explosion_1", "explosion_2", "explosion_3", "bomb", "shoot_1")
+
 DESCRIPTIONS = {
-    "shoot": "Laser: narrow pulse with a collapsing pitch and a click; 3 variants picked at random.",
-    "explosion": "Sub thump, closing noise roar, crackling debris, short room; 3 variants.",
+    "shoot": "Legacy name: alias of the tier 1 shot (3 variants).",
+    "shoot_t1": "Tier 1 (weapon level 0-1): thin laser, narrow pulse with a falling pitch.",
+    "shoot_t2": "Tier 2 (level 2-3): double laser a fifth apart, small sub click.",
+    "shoot_t3": "Tier 3 (level 4-5): adds a detuned saw body under the laser.",
+    "shoot_t4": "Tier 4 (level 6-7): plasma, FM ring and a firmer sub.",
+    "shoot_t5": "Tier 5 (level 8-9): heavy blaster, five-voice saw body and a crack.",
+    "shoot_t6": "Tier 6 (level 10) STAR: rising major-triad sparkle over the heaviest body.",
+    "explosion": "Legacy name: medium explosion, 3 variants.",
+    "explosion_s": "Small explosion (enemy): dry crack, mid body, short debris.",
+    "explosion_m": "Medium explosion (elite, asteroid): crack, 150-800 Hz body, punch, debris grains.",
+    "explosion_l": "Large explosion (Bulwark, boss): double blast, longer debris. Light music duck.",
     "powerup": "A major arpeggio on a pulse wave with a sparkle and ping-pong echo.",
     "player_hit": "Collapsing saw cluster, noise burst and bit-crushed grain. Ducks the music.",
     "missile": "Ignition click, rising jet noise and a saw motor.",
-    "bomb": "Crack, very long sub drop, closing noise wall in a big hall. Ducks the music hard.",
+    "bomb": "Rare cinematic event: charge zap and rising whoosh, then crack, long sub drop "
+            "and a slow shockwave sweep. Ducks the music hard.",
     "shield_hit": "Inharmonic FM bell, bright and short.",
     "shield_break": "Scattered glass shards over a falling tone.",
     "level_up": "Supersaw A major arpeggio opening into a held chord.",
@@ -78,9 +98,30 @@ button:hover { border-color:var(--accent); }
 .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
 input[type=range] { flex:1; min-width:180px; accent-color:var(--accent); }
 details summary { cursor:pointer; color:var(--dim); font-size:13px; margin-top:6px; }
+table.cmp { width:100%; border-collapse:collapse; margin-top:8px; }
+table.cmp th { text-align:left; color:var(--dim); font-weight:500; font-size:13px; padding:4px 6px; }
+table.cmp td { vertical-align:top; padding:6px; border-top:1px solid #2a2150; }
+table.cmp td.name { font-weight:600; white-space:nowrap; }
+@media (max-width:640px) { table.cmp, table.cmp tr, table.cmp td { display:block; } }
 """
 
 JS = """
+function tierSeq(tiers, shots, gap, pause) {
+  // tiers: [[file_a, file_b, volume], ...]: `shots` colpi per tier, varianti alternate
+  let t = 0;
+  tiers.forEach(([a, b, vol], i) => {
+    for (let k = 0; k < shots; k++) {
+      setTimeout(() => {
+        const s = new Audio(k % 2 ? b : a); s.volume = Math.min(1, vol); s.play();
+        const lab = document.getElementById('tierlabel');
+        if (lab) lab.textContent = 'tier ' + (i + 1);
+      }, t);
+      t += gap;
+    }
+    t += pause;
+  });
+  setTimeout(() => { const lab = document.getElementById('tierlabel'); if (lab) lab.textContent = ''; }, t);
+}
 function burst(files, n, gap) {
   let last = -1;
   for (let i = 0; i < n; i++) {
@@ -130,12 +171,122 @@ def _fmt_metrics(m: dict) -> str:
                   ("bars exact", "yes" if m.get("bars_exact") else "no")]
     if "attack_ms" in m:
         parts += [("attack", f"{m['attack_ms']:.1f} ms"), ("tail", f"{m['tail_db']:.0f} dBFS")]
+    if "crest_db" in m:
+        parts += [("crest", f"{m['crest_db']:.1f} dB"), ("near limit", f"{m['near_limit_pct']:.2f}%"),
+                  ("flat", f"{m['flat_pct']:.1f}%")]
     bands = " / ".join(f"{k} {v * 100:.0f}%" for k, v in m["bands"].items())
     parts.append(("bands", bands))
     return "".join(f"<span>{html.escape(k)} <b>{html.escape(v)}</b></span>" for k, v in parts)
 
 
-def build_page(results, manifest, with_png: bool = True) -> str:
+def extract_old(commit: str = OLD_COMMIT, names=OLD_FILES) -> dict[str, str]:
+    """Copia in build/c2_old gli effetti del primo giro di C2 (git show)."""
+    import subprocess
+    os.makedirs(OLD_DIR, exist_ok=True)
+    out = {}
+    for name in names:
+        rel = f"assets/audio/sfx/{name}.wav"
+        try:
+            data = subprocess.run(["git", "show", f"{commit}:{rel}"], cwd=ROOT,
+                                  capture_output=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        path = os.path.join(OLD_DIR, f"{name}.wav")
+        with open(path, "wb") as f:
+            f.write(data)
+        out[name] = path
+    return out
+
+
+def _mini(m: dict) -> str:
+    keys = (("crest", "crest_db", "{:.1f} dB"), ("flat", "flat_pct", "{:.1f}%"),
+            ("length", "duration_s", "{:.2f} s"), ("centroid", "centroid_hz", "{:.0f} Hz"))
+    return "".join(f"<span>{k} <b>{fmt.format(m[key])}</b></span>" for k, key, fmt in keys if key in m)
+
+
+def round2_section(files: dict, res: dict, old: dict, demos_info: list) -> list[str]:
+    """Sezione "C2 round 2": vecchio contro nuovo, bomba, tier di sparo, demo."""
+    from src.audio import SOUND_DEFS
+    out = ["<h2>C2 round 2</h2>",
+           "<p class='lead'>Fixes after the first listen: explosions rebuilt without the "
+           "saturation that made them crackle (crest factor now above "
+           f"{analyze.CREST_MIN_DB} dB, the old ones were 5.3-6.2), kept apart from the bomb, "
+           "and one shot per ship tier in a clear crescendo.</p>"]
+
+    def player(src):
+        return f"<audio controls preload='none' src='{html.escape(src)}'></audio>"
+
+    # esplosioni e bomba: vecchio contro nuovo
+    out.append("<div class='card'><div class='head'><span class='name'>Explosions and bomb: "
+               "old vs new</span></div><table class='cmp'><tr><th></th><th>old (round 1)</th>"
+               "<th>new</th></tr>")
+    for name in ("explosion_1", "explosion_2", "explosion_3", "bomb"):
+        rel = f"sfx/{name}.wav"
+        cells = []
+        if name in old:
+            x, sr = analyze.read_audio(old[name])
+            mo, fo = analyze.analyze_signal(x, sr, "sfx", event=files.get(rel, {}).get("event"))
+            verdict = ("<span class='status bad'>FAIL</span> " + html.escape("; ".join(fo))
+                       if fo else "<span class='status ok'>OK</span>")
+            cells.append(f"{player('c2_old/' + name + '.wav')}<div class='metrics'>{_mini(mo)}</div>"
+                         f"<div class='fails'>{verdict}</div>")
+        else:
+            cells.append("<span class='desc'>not available</span>")
+        m, f = res.get(rel, ({}, []))
+        cells.append(f"{player(_rel_from_build(rel))}<div class='metrics'>{_mini(m)}</div>"
+                     + ("<span class='status ok'>OK</span>" if not f else
+                        "<span class='status bad'>FAIL</span>"))
+        out.append(f"<tr><td class='name'>{name}</td><td>{cells[0]}</td><td>{cells[1]}</td></tr>")
+    out.append("</table>")
+    out.append("<p class='desc'>New sizes: small (enemy), medium (elite, asteroid), "
+               "large (Bulwark, boss). explosion_1..3 are the medium variants.</p><div class='row'>")
+    for name in ("explosion_s", "explosion_m", "explosion_l"):
+        rel = f"sfx/{name}.wav"
+        out.append(f"<div style='flex:1;min-width:220px'><b>{name}</b>{player(_rel_from_build(rel))}"
+                   f"<div class='metrics'>{_mini(res.get(rel, ({}, []))[0])}</div></div>")
+    out.append("</div></div>")
+
+    # tier di sparo
+    tiers = []
+    for k in range(1, 7):
+        ev = f"shoot_t{k}"
+        rels = sorted(r for r, e in files.items() if e.get("event") == ev)
+        if len(rels) >= 2:
+            tiers.append((ev, rels))
+    seq = json.dumps([[_rel_from_build(r[0]), _rel_from_build(r[1]),
+                       SOUND_DEFS[ev].volume / SOUND_DEFS["shoot_t6"].volume] for ev, r in tiers])
+    out.append("<div class='card'><div class='head'><span class='name'>Shot tiers t1 to t6</span>"
+               "<span class='tag'>weapon levels 0-1, 2-3, 4-5, 6-7, 8-9, 10</span></div>"
+               "<p class='desc'>Four shots per tier at game rate (4 per second), the two variants "
+               "alternating, at the relative game volumes. Loudness rises only about 2 LU from t1 "
+               "to t6: the character grows, not the fatigue.</p>"
+               f"<div class='row'><button onclick='tierSeq({html.escape(seq)}, 4, 250, 600)'>"
+               "Play t1 to t6 in sequence</button><span id='tierlabel' class='tag'></span></div>")
+    if old.get("shoot_1"):
+        out.append(f"<p class='desc'>Round 1 shot for reference:</p>{player('c2_old/shoot_1.wav')}")
+    for ev, rels in tiers:
+        out.append(f"<div style='margin-top:10px'><b>{ev}</b> "
+                   f"<span class='tag'>{html.escape(DESCRIPTIONS.get(ev, ''))}</span>"
+                   f"<div class='row'>" + "".join(f"<div style='flex:1;min-width:200px'>"
+                                                  f"{player(_rel_from_build(r))}</div>" for r in rels)
+                   + "</div></div>")
+    out.append("</div>")
+
+    # tracce dimostrative
+    for info, title, desc in demos_info:
+        part = info.get("burst_peaks_db") or info.get("tier_peaks_db") or []
+        clip = ("<span class='status ok'>no clipping</span>" if not info["clipped"] else
+                f"<span class='status bad'>{info['clipped']} clipped samples</span>")
+        out.append(f"<div class='card'><div class='head'><span class='name'>{html.escape(title)}</span>"
+                   f"{clip}</div><p class='desc'>{html.escape(desc)}</p>"
+                   f"{player(os.path.basename(info['path']))}"
+                   f"<div class='metrics'><span>peak <b>{info['peak_db']:.2f} dBFS</b></span>"
+                   f"<span>parts <b>{' / '.join(f'{float(p):.1f}' for p in part)} dBFS</b></span>"
+                   f"<span>length <b>{info['seconds']:.1f} s</b></span></div></div>")
+    return out
+
+
+def build_page(results, manifest, with_png: bool = True, round2: list[str] | None = None) -> str:
     files = manifest["files"]
     ok = sum(1 for _, _, f in results if not f)
     size = sum(os.path.getsize(os.path.join(analyze.AUDIO_DIR, r)) for r in files
@@ -155,6 +306,8 @@ def build_page(results, manifest, with_png: bool = True) -> str:
            f"<span class='pill'>files <b>{len(files)}</b></span>",
            f"<span class='pill'>assets/audio <b>{size / 1e6:.2f} MB</b></span>",
            "</div>"]
+    if round2:
+        out += round2
 
     # prova title/menu a tempo
     music = {e["event"]: rel for rel, e in files.items() if e["kind"] == "music"}
@@ -212,7 +365,7 @@ def build_page(results, manifest, with_png: bool = True) -> str:
             continue
         if len(rels) > 1:
             srcs = json.dumps([_rel_from_build(r) for r in rels])
-            gap = 110 if event == "shoot" else 260
+            gap = 250 if event.startswith("shoot") else 260
             out.append(f"<div class='row'><button onclick='burst({html.escape(srcs)}, 12, {gap})'>"
                        f"Burst: {html.escape(event)} variants at random, like in game</button></div>")
         for rel in rels:
@@ -235,8 +388,26 @@ def main(argv=None) -> int:
                 png = rel.replace("/", "_").rsplit(".", 1)[0] + ".png"
                 analyze.render_png(x, sr, os.path.join(PNG_DIR, png), rel)
     os.makedirs(BUILD_DIR, exist_ok=True)
+    from tools.audio import demos
+    old = extract_old()
+    shots = demos.render_shots()
+    expl = demos.render_explosions()
+    demos_info = [
+        (shots, "Demo: continuous fire, every tier",
+         "2 s of fire per tier (4 shots per second) over the title theme at game volume, "
+         "played through the real AudioManager (variants, voice limits, buses)."),
+        (expl, "Demo: explosions and bursts",
+         "Single small, medium, large explosion and the bomb; then three bursts of 6 "
+         "overlapping explosions within 200 ms (the last two over the title theme), to check "
+         "that the sum does not clip."),
+    ]
+    res = {rel: (m, f) for rel, m, f in results}
+    round2 = round2_section(manifest["files"], res, old, demos_info)
     with open(OUT_PATH, "w", encoding="utf-8") as f:
-        f.write(build_page(results, manifest, with_png=not args.no_png))
+        f.write(build_page(results, manifest, with_png=not args.no_png, round2=round2))
+    for info, _, _ in demos_info:
+        print(f"{os.path.relpath(info['path'], ROOT)}: picco {info['peak_db']} dBFS, "
+              f"{info['clipped']} campioni tagliati")
     bad = sum(1 for _, _, f in results if f)
     print(f"{os.path.relpath(OUT_PATH, ROOT)}: {len(results)} file, {bad} con controlli falliti")
     return 0

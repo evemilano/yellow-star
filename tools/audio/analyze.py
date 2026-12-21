@@ -8,7 +8,29 @@ Controlli (falliscono il comando e i test):
 - musica: durata pari a un numero esatto di battute al BPM del manifest,
   giunzione del loop senza scalino (errore di predizione all'attacco e
   salto d'energia tra fine e inizio);
-- effetti: attacco entro 5 ms, primo campione silenzioso, coda sotto -60 dBFS.
+- effetti: attacco entro 5 ms, primo campione silenzioso, coda sotto -60 dBFS;
+- effetti: distorsione (vedi sotto).
+
+Distorsione degli effetti (`distortion_metrics`). Gli effetti escono tutti
+alla stessa loudness a breve termine (RMS massimo su 50 ms): un effetto
+saturato (tanh spinta, soft-clip o limiter che lavorano tanto) ha i picchi
+schiacciati verso quell'RMS. Si misurano:
+- `crest_db`: picco meno loudness a breve termine. Un colpo pulito con
+  transiente sta sopra i 9 dB; le vecchie esplosioni (tanh x2.2 senza
+  sovracampionamento, 5-6 dB di compressione nei primi 100 ms) stavano a
+  5.3-6.2 dB, la vecchia bomba a 5.6. Sotto `CREST_MIN_DB` il controllo
+  fallisce, tranne per gli eventi di `GRIT_EVENTS` (grana voluta);
+- `near_limit_pct`: percentuale dei campioni attivi (inviluppo entro -20 dB
+  dal massimo) sopra il ginocchio del soft-clip del master (-2.9 dBFS): se il
+  limiter "cavalca" il segnale invece di toccare qualche picco, fallisce
+  sopra `NEAR_LIMIT_MAX_PCT`;
+- `flat_pct` (informativa): campioni attivi entro 1 dB dal picco locale su
+  5 ms. Rumore gaussiano pulito ~1%, sinusoide ~30%, rumore saturato con
+  tanh(3x) ~63%.
+
+Distanza tra effetti (`spectral_distance`): differenza RMS in dB dei profili
+a terzi d'ottava (40 Hz - 16 kHz, energia normalizzata). I test la usano per
+tenere le esplosioni distinte dalla bomba.
 
 Metriche solo informative: energia per bande, centroide spettrale e loudness
 momentanea K-weighted (`momentary_lufs`, usata dai test per la gerarchia tra
@@ -54,6 +76,15 @@ LEVEL_TARGETS = {
 
 BANDS = [("sub", 20, 60), ("low", 60, 250), ("lowmid", 250, 2000),
          ("highmid", 2000, 6000), ("high", 6000, 20000)]
+
+# Distorsione degli effetti
+CREST_MIN_DB = 6.5
+# eventi con grana lo-fi voluta (bitcrush): il crest basso e' il timbro
+GRIT_EVENTS = {"player_hit"}
+SOFT_CLIP_KNEE_DB = -1.5 + 20 * np.log10(0.85)   # ginocchio del master (build_audio)
+NEAR_LIMIT_MAX_PCT = 1.0
+# Profili a terzi d'ottava per la distanza spettrale
+THIRD_OCTAVES = 1000.0 * 2.0 ** (np.arange(-14, 13) / 3.0)   # 40 Hz - 16 kHz
 
 
 def _db(x: float) -> float:
@@ -127,8 +158,47 @@ def spectrum_metrics(mono: np.ndarray, sr: int) -> dict:
     return {"bands": bands, "centroid_hz": round(centroid, 1)}
 
 
+def distortion_metrics(mono: np.ndarray, sr: int) -> dict:
+    """Indicatori di saturazione di un effetto one-shot (vedi docstring del modulo)."""
+    from scipy.ndimage import maximum_filter1d
+    a = np.abs(mono)
+    peak = float(a.max())
+    st = float(windowed_rms(mono, sr, 0.05, 0.001).max())
+    env = maximum_filter1d(a, size=int(0.02 * sr) | 1, mode="nearest")
+    active = env >= peak * 10 ** (-20 / 20)
+    n_act = max(1, int(active.sum()))
+    knee = 10 ** (SOFT_CLIP_KNEE_DB / 20)
+    local = maximum_filter1d(a, size=int(0.005 * sr) | 1, mode="nearest")
+    flat = (a >= local * 10 ** (-1 / 20)) & active
+    return {
+        "crest_db": round(_db(peak) - _db(st), 2),
+        "near_limit_pct": round(float(((a >= knee) & active).sum()) / n_act * 100, 3),
+        "flat_pct": round(float(flat.sum()) / n_act * 100, 2),
+    }
+
+
+def band_profile(mono: np.ndarray, sr: int) -> np.ndarray:
+    """Energia per terzi d'ottava (40 Hz - 16 kHz) normalizzata, in dB."""
+    nfft = 8192
+    x = np.concatenate([mono, np.zeros(nfft)])
+    frames = np.lib.stride_tricks.sliding_window_view(x, nfft)[::nfft // 2]
+    psd = (np.abs(np.fft.rfft(frames * np.hanning(nfft), axis=1)) ** 2).sum(axis=0)
+    f = np.fft.rfftfreq(nfft, 1 / sr)
+    e = np.array([psd[(f >= c / 2 ** (1 / 6)) & (f < c * 2 ** (1 / 6))].sum()
+                  for c in THIRD_OCTAVES])
+    e = e / max(e.sum(), 1e-20)
+    return 10 * np.log10(np.maximum(e, 1e-9))
+
+
+def spectral_distance(a: np.ndarray, b: np.ndarray, sr: int) -> float:
+    """Distanza RMS in dB tra i profili a terzi d'ottava (ogni banda limitata a 30 dB)."""
+    d = band_profile(_mono(a), sr) - band_profile(_mono(b), sr)
+    return float(np.sqrt(np.mean(np.clip(d, -30, 30) ** 2)))
+
+
 def analyze_signal(x: np.ndarray, sr: int, category: str, bpm: float | None = None,
-                   bars: int | None = None, beats_per_bar: int = 4) -> tuple[dict, list[str]]:
+                   bars: int | None = None, beats_per_bar: int = 4,
+                   event: str | None = None) -> tuple[dict, list[str]]:
     """Metriche e lista dei controlli falliti per un segnale float in [-1, 1]."""
     fails = []
     m = {}
@@ -186,6 +256,11 @@ def analyze_signal(x: np.ndarray, sr: int, category: str, bpm: float | None = No
             fails.append(f"coda {m['tail_db']} dBFS > {TAIL_MAX_DB}")
         if m["start_db"] > START_MAX_DB:
             fails.append(f"primo campione a {m['start_db']} dBFS (clic d'attacco)")
+        m.update(distortion_metrics(mono, sr))
+        if m["crest_db"] < CREST_MIN_DB and event not in GRIT_EVENTS:
+            fails.append(f"crest {m['crest_db']} dB < {CREST_MIN_DB}: picchi schiacciati (saturazione)")
+        if m["near_limit_pct"] > NEAR_LIMIT_MAX_PCT:
+            fails.append(f"{m['near_limit_pct']}% dei campioni sopra il ginocchio del limiter")
     return m, fails
 
 
@@ -203,7 +278,7 @@ def read_audio(path: str) -> tuple[np.ndarray, int]:
 def analyze_file(path: str, entry: dict) -> tuple[dict, list[str]]:
     x, sr = read_audio(path)
     m, fails = analyze_signal(x, sr, entry["category"], entry.get("bpm"), entry.get("bars"),
-                              entry.get("beats_per_bar", 4))
+                              entry.get("beats_per_bar", 4), entry.get("event"))
     if sr != 44100:
         fails.append(f"sample rate {sr}")
     want_ch = entry.get("channels")
@@ -317,7 +392,8 @@ def main(argv=None) -> int:
         if "seam_ratio" in m:
             extra = f" seam {m['seam_ratio']:.2f} step {m['seam_step_db']:+.1f} dB"
         elif "attack_ms" in m:
-            extra = f" att {m['attack_ms']:.1f} ms coda {m['tail_db']} dB"
+            extra = (f" att {m['attack_ms']:.1f} ms coda {m['tail_db']} dB"
+                     f" crest {m['crest_db']:.1f} dB")
         if m:
             print(f"{status} {rel:28s} picco {m['peak_db']:6.2f} rms {m['rms_db']:6.2f} "
                   f"st {m['short_term_db']:6.2f} centr {m['centroid_hz']:7.0f} Hz{extra}")

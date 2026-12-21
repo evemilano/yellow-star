@@ -20,8 +20,12 @@ Struttura:
   ducking (solo musica) * pan.
 - Limiti per suono: istanze contemporanee e intervallo minimo tra due
   avvii; oltre il limite si ruba l'istanza piu' vecchia o si scarta.
-- Varianti: `shoot` e `explosion` scelgono a caso tra i file del manifest
-  senza ripetere la stessa due volte di fila.
+- Varianti: gli eventi con piu' file (`shoot_t1`..`shoot_t6`, `shoot`,
+  `explosion`) scelgono a caso tra i file del manifest senza ripetere la
+  stessa due volte di fila.
+- Raffiche: le voci della stessa famiglia (spari, esplosioni) che partono
+  a pochi ms l'una dall'altra entrano via via piu' basse (`stack_gain`),
+  cosi' sei esplosioni sovrapposte non saturano il mixer.
 - Pan per posizione x sullo schermo (potenza costante, larghezza limitata).
 - Ducking: gli eventi forti abbassano la musica e la fanno risalire.
 - Musica in loop su Sound (non mixer.music): i brani dello stesso gruppo
@@ -68,10 +72,11 @@ class SoundDef:
     """Regole di riproduzione di un evento sonoro."""
 
     __slots__ = ("volume", "max_instances", "min_interval_ms", "steal", "priority",
-                 "duck_db", "duck_hold_ms", "pan")
+                 "duck_db", "duck_hold_ms", "pan", "family")
 
     def __init__(self, volume=1.0, max_instances=4, min_interval_ms=0, steal=True,
-                 priority=False, duck_db=0.0, duck_hold_ms=0, pan=True):
+                 priority=False, duck_db=0.0, duck_hold_ms=0, pan=True, family=None):
+        self.family = family            # famiglia per l'attenuazione delle raffiche
         self.volume = volume
         self.max_instances = max_instances
         self.min_interval_ms = min_interval_ms
@@ -83,14 +88,32 @@ class SoundDef:
 
 
 # Regole per evento. I volumi bilanciano effetti normalizzati tutti alla stessa
-# loudness: lo sparo e' il suono piu' frequente e deve restare sotto il resto.
-# Lo sparo e' tutto nella banda media, dove l'orecchio e' piu' sensibile,
-# l'esplosione ha meta' dell'energia sotto i 60 Hz: a pari RMS lo sparo si
-# sente di piu'. 0.28 lo tiene ~6 LU (K-weighting) sotto l'esplosione
-# (test_shoot_below_explosion).
+# loudness a breve termine: lo sparo e' il suono piu' frequente (4-6 al
+# secondo) e deve restare sotto il resto. Lo sparo sta nella banda media,
+# dove l'orecchio e' piu' sensibile, l'esplosione ha il corpo sotto gli
+# 800 Hz: a pari RMS lo sparo si sente di piu'.
+# - shoot_t1..t6 (un evento per tier della nave, livelli arma 0-1, 2-3, 4-5,
+#   6-7, 8-9, 10): la loudness K-weighted sale di ~0.4 LU per tier (da
+#   -32.4 a -30.3 LUFS effettivi), cresce il carattere; anche il t6 resta
+#   almeno 6 LU sotto ogni esplosione (test_shot_tiers_below_explosions);
+# - shoot: alias del tier 1 (compatibilita');
+# - explosion_s/m/l: nemico, elite e asteroide, Bulwark e boss; explosion:
+#   varianti della media (compatibilita').
+_SHOT = dict(max_instances=3, min_interval_ms=45, family="shoot")
+_EXPL = dict(max_instances=4, min_interval_ms=30, family="explosion")
 SOUND_DEFS = {
-    "shoot": SoundDef(volume=0.28, max_instances=3, min_interval_ms=45),
-    "explosion": SoundDef(volume=0.62, max_instances=4, min_interval_ms=30),
+    "shoot": SoundDef(volume=0.17, **_SHOT),
+    "shoot_t1": SoundDef(volume=0.17, **_SHOT),
+    "shoot_t2": SoundDef(volume=0.19, **_SHOT),
+    "shoot_t3": SoundDef(volume=0.23, **_SHOT),
+    "shoot_t4": SoundDef(volume=0.21, **_SHOT),
+    "shoot_t5": SoundDef(volume=0.24, **_SHOT),
+    "shoot_t6": SoundDef(volume=0.28, **_SHOT),
+    "explosion": SoundDef(volume=1.0, **_EXPL),
+    "explosion_s": SoundDef(volume=0.9, **_EXPL),
+    "explosion_m": SoundDef(volume=1.0, **_EXPL),
+    "explosion_l": SoundDef(volume=0.95, max_instances=2, min_interval_ms=60, family="explosion",
+                            duck_db=-3.0, duck_hold_ms=250),
     "missile": SoundDef(volume=0.55, max_instances=3, min_interval_ms=60),
     "powerup": SoundDef(volume=0.7, max_instances=2, min_interval_ms=80, pan=False),
     "shield_hit": SoundDef(volume=0.6, max_instances=2, min_interval_ms=60),
@@ -110,6 +133,35 @@ STINGERS = {"game_over"}
 
 DUCK_ATTACK_MS = 60
 DUCK_RELEASE_MS = 700
+
+# Raffiche: ogni voce della stessa famiglia partita entro la finestra della
+# famiglia abbassa la nuova di STACK_GAIN. Sei esplosioni in 200 ms a volume
+# pieno sommavano a +2.4 dBFS (saturazione di SDL); con 0.6 e il ducking
+# di BURST_DUCK il caso peggiore su 16 raffiche col title sotto e' -0.5 dBFS
+# (tools/audio/demos.py).
+# La finestra degli spari resta sotto l'intervallo del fuoco continuo (6
+# colpi al secondo = 167 ms): lo sparo singolo non si abbassa, due navi che
+# sparano insieme si'.
+STACK_GAIN = 0.6
+STACK_WINDOW_MS = {"explosion": 300, "shoot": 150}
+DEFAULT_STACK_WINDOW_MS = 150
+# dalla terza esplosione ravvicinata la musica fa spazio: con title sotto,
+# sei esplosioni in 200 ms arrivavano a 0 dBFS
+BURST_DUCK = {"explosion": (3, -4.0, 400)}   # famiglia -> (voci, dB, tenuta ms)
+
+
+def stack_gain(recent: int) -> float:
+    """Guadagno di una voce che parte con `recent` voci recenti della sua famiglia."""
+    return STACK_GAIN ** max(0, recent)
+
+
+def stack_window(family: str) -> int:
+    return STACK_WINDOW_MS.get(family, DEFAULT_STACK_WINDOW_MS)
+
+
+def family_of(event: str) -> str:
+    rule = SOUND_DEFS.get(event)
+    return (rule.family if rule is not None and rule.family else event)
 
 
 def _db_to_lin(db: float) -> float:
@@ -434,7 +486,11 @@ class AudioManager:
         else:
             pan = 0.0
         gl, gr = pan_gains(pan)
-        vol = rule.volume * volume
+        fam = family_of(event)
+        win = stack_window(fam)
+        recent = sum(1 for v in self._voices
+                     if now - v.start < win and family_of(v.event) == fam)
+        vol = rule.volume * volume * stack_gain(recent)
         voice = _Voice(event, channel, now, now + max(1, self._lengths.get(rel, 0)),
                        gl * vol, gr * vol)
         ch = self.backend.channel(channel)
@@ -445,6 +501,9 @@ class AudioManager:
         self.stats["played"] += 1
         if rule.duck_db < 0:
             self.duck(rule.duck_db, rule.duck_hold_ms)
+        burst = BURST_DUCK.get(fam)
+        if burst and recent + 1 >= burst[0]:
+            self.duck(burst[1], burst[2])
         return channel
 
     # ── ducking ──

@@ -41,6 +41,8 @@ STEMS_DIR = os.path.join(ROOT, "build", "audio_stems")
 MANIFEST_VERSION = 1
 CEILING_DB = -1.5        # margine sotto il -1 dBFS dell'analisi (Vorbis sfora un po')
 OGG_QUALITY = 0.55       # compression_level di soundfile (0 = qualita' massima)
+SOFT_CLIP_KNEE = 0.85    # ginocchio del soft-clip degli effetti (frazione del ceiling)
+HEADROOM_TRADE_DB = 2.5  # livello a cui un effetto puo' rinunciare per non saturare
 
 
 def _short_term_db(x: np.ndarray) -> float:
@@ -51,7 +53,9 @@ def finish_sfx(x: np.ndarray, category: str) -> np.ndarray:
     """Livello al target della categoria, soft-clip, limiter, coda e fade.
 
     Il livello si misura come loudness a breve termine (RMS massimo su 50 ms),
-    cioe' come suona l'effetto nel momento in cui conta. Dopo il limiter la
+    cioe' come suona l'effetto nel momento in cui conta. Se a quel livello i
+    picchi passerebbero il ginocchio del soft-clip, il target scende fino a
+    `HEADROOM_TRADE_DB` dB: il transiente resta intero. Dopo il limiter la
     coda si taglia 20 ms dopo l'ultimo campione sopra -66 dBFS e si chiude con
     un fade: il file finisce in silenzio e senza code inutili.
     """
@@ -59,10 +63,17 @@ def finish_sfx(x: np.ndarray, category: str) -> np.ndarray:
     x = dc_block(np.asarray(x, dtype=np.float64), 25.0)
     x = fade(x, fade_in=0.0003)
     ceil = db_to_lin(CEILING_DB)
-    gain = db_to_lin(target - _short_term_db(x))
+    # transienti oltre il ginocchio del soft-clip: invece di schiacciarli si
+    # rinuncia a un po' di livello (fino a HEADROOM_TRADE_DB, dentro la
+    # tolleranza dell'analisi); il volume relativo lo danno i SOUND_DEFS
+    st = _short_term_db(x)
+    peak_db = 20 * np.log10(max(float(np.abs(x).max()), 1e-12))
+    room = CEILING_DB + 20 * np.log10(SOFT_CLIP_KNEE) - peak_db + st
+    target = max(target - HEADROOM_TRADE_DB, min(target, room))
+    gain = db_to_lin(target - st)
     y = x
     for _ in range(6):
-        y = limiter(soft_clip(x * gain / ceil, 0.85) * ceil, CEILING_DB)
+        y = limiter(soft_clip(x * gain / ceil, SOFT_CLIP_KNEE) * ceil, CEILING_DB)
         err = target - _short_term_db(y)
         if abs(err) < 0.1:
             break
@@ -74,12 +85,12 @@ def finish_sfx(x: np.ndarray, category: str) -> np.ndarray:
     return y
 
 
-def _wav_entry(name: str, category: str, pcm: np.ndarray) -> dict:
+def _wav_entry(name: str, category: str, pcm: np.ndarray, event: str) -> dict:
     x = pcm.astype(np.float64) / 32768.0
     return {
         "kind": "sfx",
         "category": category,
-        "event": name.rsplit("_", 1)[0] if name.rsplit("_", 1)[-1].isdigit() else name,
+        "event": event,
         "seed": f"sfx/{name}",
         "channels": 1,
         "samples": int(len(pcm)),
@@ -92,11 +103,11 @@ def _wav_entry(name: str, category: str, pcm: np.ndarray) -> dict:
 
 def build_sfx(only=None) -> dict[str, tuple[np.ndarray, dict]]:
     out = {}
-    for name, (fn, category) in sfx_content.SFX.items():
-        if only and name not in only and name.rsplit("_", 1)[0] not in only:
+    for name, (fn, category, event) in sfx_content.SFX.items():
+        if only and name not in only and event not in only and name.rsplit("_", 1)[0] not in only:
             continue
         pcm = pcm16(finish_sfx(fn(), category))
-        out[f"sfx/{name}.wav"] = (pcm, _wav_entry(name, category, pcm))
+        out[f"sfx/{name}.wav"] = (pcm, _wav_entry(name, category, pcm, event))
     return out
 
 
