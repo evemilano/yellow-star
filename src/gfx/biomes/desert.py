@@ -37,7 +37,9 @@ class DesertBiome(Biome):
         cx, cy, r = 640, 238, 92
         self.halo(s, cx, cy, r, C["or0"], rings=((44, 0.2), (26, 0.32)))
         self.halo(s, cx, cy, r, C["rd1"], rings=((12, 0.3), (5, 0.5)))
-        bands = [("ye2", 0.0), ("or2", 0.07), ("rd2", 0.3), ("mg2", 0.62)]
+        # arancio solo in cima: sul disco i proiettili gialli del giocatore
+        # devono staccare (giallo su rosso/magenta, non giallo su arancio)
+        bands = [("or2", 0.0), ("rd2", 0.2), ("mg2", 0.5), ("mg1", 0.82)]
         self._cycle(0, self.sun_frames(r, bands, n=8, cut_from=0.36, cut_gap=7),
                     cx - r - 1, cy - r - 1, 6)
         return Layer(s, 0, 0.03, opaque=True)

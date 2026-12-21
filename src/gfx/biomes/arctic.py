@@ -128,7 +128,12 @@ class ArcticBiome(Biome):
         # facce: in luce la meta' sinistra (fino a un colmo), in ombra l'ultima
         k = max(2, len(pts) // 2)
         kx = pts[k][0]
-        self.poly(s, C["bl1"], pts[1:k + 1] + [(kx - rng.randint(4, 10), base), (pts[0][0] + 1, base)])
+        # faccia in luce: ghiaccio grigio-azzurro (non un blocco blu saturo),
+        # con la luce dell'aurora che la sfiora in alto
+        lit = pts[1:k + 1] + [(kx - rng.randint(4, 10), base), (pts[0][0] + 1, base)]
+        # (prima tutta cy0, poi n3 abbassata di 3 px: resta un filo sui colmi)
+        self.poly(s, C["cy0"], lit)
+        self.poly(s, C["n3"], [(px, py + 3) for px, py in lit[:-2]] + lit[-2:])
         j = len(pts) - 2
         self.poly(s, C["n1"], [pts[j - 1], pts[j], pts[j + 1], (pts[j - 1][0] + 4, base)])
         # crepe

@@ -1,8 +1,9 @@
 """Bioma Jungle: foresta notturna bioluminescente.
 
 Layer (dal fondo): cielo verde-teal con luna pallida e nebbia, chiome
-lontane, alberi medi con liane e funghi luminosi sui tronchi (alcuni
-pulsano) e spore che salgono fluttuando (animate), felci e foglie giganti
+lontane a grappoli con banchi di nebbia, alberi medi (chiome a grappoli
+col bordo in luce) con liane, funghi luminosi sui tronchi (alcuni pulsano),
+lucciole e spore che salgono fluttuando (animate), felci e foglie giganti
 con le venature accese e funghi sul terreno, liane e radici in primo piano.
 """
 
@@ -36,39 +37,58 @@ class JungleBiome(Biome):
                                 rng.randint(8, 14), C["cy0"], 0.3)
         return Layer(s, 0, 0.03, opaque=True)
 
-    def _crowns(self, s, hts, rng, body, rim, rmin, rmax, step=(10, 26), leaf=None,
-                dots=None):
-        """Chiome tonde: corpo, filo di luce sull'arco alto, ciuffi di foglie
-        a pattern (`leaf`) e puntini bioluminescenti (`dots`)."""
-        x = rng.randrange(step[1])
-        n = len(hts)
-        while x < W:
-            r = rng.randint(rmin, rmax)
-            cy = hts[x % n] + r // 2
-            self.circle(s, body, (x, cy), r)
-            if leaf is not None:
-                self.disc_dither(s, x - r // 4, cy - r // 3, r * 0.55, leaf, 0.25)
-            for dx in (0, -W, W):
-                pygame.draw.circle(s, rim, (x + dx, cy), r, 1, draw_top_left=True,
-                                   draw_top_right=True)
-            if dots:
-                for _ in range(rng.randint(0, 3)):
+    def _canopy(self, s, blobs, body, rim, leaf=None, dots=None, light=(1, 2)):
+        """Chioma a grappoli di cerchi: prima tutti i cerchi nel colore del
+        bordo, poi i corpi spostati di `light` (luce dall'alto a sinistra),
+        cosi' resta acceso solo un filo a mezzaluna sul contorno esterno del
+        grappolo; poi ciuffi di foglie a pattern e puntini bioluminescenti."""
+        rng = self.rng
+        lx, ly = light
+        for x, y, r in blobs:
+            self.circle(s, rim, (x, y), r)
+        for x, y, r in blobs:
+            self.circle(s, body, (x + lx, y + ly), r)
+        if leaf is not None:
+            for x, y, r in blobs:
+                if r >= 13:
+                    self.disc_dither(s, x - r // 4, y - r // 3, r * 0.5, leaf, 0.25)
+        if dots:
+            for x, y, r in blobs:
+                for _ in range(rng.randint(0, 2)):
                     a = rng.uniform(0, 6.28)
                     d = rng.uniform(0, r - 2)
                     self.fill(s, C[rng.choice(dots)],
-                              (int(x + d * math.cos(a)), int(cy + d * math.sin(a)), 1, 1))
-            x += rng.randint(*step)
+                              (int(x + d * math.cos(a)), int(y + d * math.sin(a)), 1, 1))
+
+    def _cluster(self, cx, cy, spread, n, rmin, rmax):
+        """Cerchi di un grappolo attorno a (cx, cy): i piu' grandi al centro."""
+        rng = self.rng
+        out = []
+        for k in range(n):
+            f = 1.0 - k / max(1, n)
+            out.append((cx + int(rng.uniform(-spread, spread) * (1.1 - f)),
+                        cy + int(rng.uniform(-spread * 0.35, spread * 0.3)),
+                        int(rmin + (rmax - rmin) * f * rng.uniform(0.75, 1.0))))
+        # nessun cerchio oltre il bordo alto del layer (sagoma tagliata piatta)
+        return [(x, max(y, r + 1), r) for x, y, r in out]
 
     def _far(self):
         rng = self.rng
         top = 150
         s = self.new_layer(H - top)
         hts = self.ridge([(6, 1.0), (15, 0.5), (33, 0.25)], base=60, amp=26, sharp=False)
-        self._crowns(s, hts, rng, C["n1"], C["gr0"], 9, 20, leaf=C["cy0"], dots=("cy1", "gr1"))
-        self.fill_profile(s, [h + 8 for h in hts], C["n1"])
-        # nebbia verde tra le chiome, che sfuma verso il basso
-        for j, d in enumerate((0.5, 0.38, 0.25, 0.12)):
-            self.dither(s, (0, 64 + j * 12, W, 12), C["gr0"], d)
+        blobs = []
+        x = rng.randrange(30)
+        while x < W:
+            blobs += self._cluster(x, hts[x % W] + 4, rng.randint(10, 22), rng.randint(3, 5), 6, 15)
+            x += rng.randint(18, 40)
+        self._canopy(s, blobs, C["n1"], C["cy0"], leaf=C["gr0"], dots=("cy1", "gr1"))
+        self.fill_profile(s, [h + 10 for h in hts], C["n1"])
+        # banchi di nebbia teal tra i tronchi lontani (macchie, non una fascia)
+        for _ in range(12):
+            self.ellipse_dither(s, rng.randrange(W), rng.randint(78, 120),
+                                rng.randint(40, 100), rng.randint(6, 12), C["cy0"],
+                                rng.choice((0.12, 0.19, 0.25)))
         return Layer(s, top, 0.08)
 
     def _glow(self, core, ring):
@@ -82,11 +102,11 @@ class JungleBiome(Biome):
 
     def _mid(self):
         rng = self.rng
-        top = 92
+        top = 72      # le chiome piu' alte non vanno tagliate dal bordo del layer
         h = H - top
         s = self.new_layer(h)
         # sottobosco
-        under = self.ridge([(9, 1.0), (23, 0.4)], base=222, amp=14, sharp=False)
+        under = self.ridge([(9, 1.0), (23, 0.4)], base=242, amp=14, sharp=False)
         x = rng.randint(0, 40)
         trunks = []
         while x < W:
@@ -94,12 +114,21 @@ class JungleBiome(Biome):
             trunks.append((x, tw))
             x += rng.randint(50, 120)
         for x, tw in trunks:
-            self.fill(s, C["n1"], (x, 20, tw, h - 20))
-            self.fill(s, C["gr0"], (x, 30, 1, h - 30))
+            self.fill(s, C["n1"], (x, 40, tw, h - 40))
+            self.fill(s, C["gr0"], (x, 50, 1, h - 50))
             # radici a contrafforte
             self.poly(s, C["n1"], [(x - 8, h), (x, h - 30), (x + tw, h - 30), (x + tw + 8, h)])
-        crowns = [rng.randint(8, 30) for _ in range(W)]
-        self._crowns(s, crowns, rng, C["n1"], C["gr1"], 12, 26, step=(14, 30), leaf=C["gr0"],
+        # chiome: un grappolo grande su ogni tronco e grappoli piccoli tra i
+        # tronchi, a quote diverse (non una fila di ombrelli)
+        blobs = []
+        for i, (x, tw) in enumerate(trunks):
+            blobs += self._cluster(x + tw // 2, rng.randint(36, 54), rng.randint(26, 40),
+                                   rng.randint(6, 9), 8, 22)
+            nx = trunks[(i + 1) % len(trunks)][0] + (W if i + 1 == len(trunks) else 0)
+            if nx - x > 80:
+                blobs += self._cluster((x + nx) // 2, rng.randint(22, 34), rng.randint(14, 22),
+                                       rng.randint(3, 5), 6, 13)
+        self._canopy(s, blobs, C["n1"], C["gr1"], leaf=C["gr0"],
                      dots=("cy1", "gr1", "cy2", "mg1"))
         self.fill_profile(s, under, C["n1"])
         self.lines(s, C["gr0"], [(x, under[x]) for x in range(0, W + 1, 4) if x < W] + [(W, under[0])])
@@ -108,13 +137,13 @@ class JungleBiome(Biome):
             vx = rng.randrange(W)
             ln = rng.randint(30, 110)
             ph = rng.uniform(0, 6.28)
-            pts = [(vx + int(3 * math.sin(ph + yy / 11)), 24 + yy) for yy in range(0, ln, 3)]
+            pts = [(vx + int(3 * math.sin(ph + yy / 11)), 44 + yy) for yy in range(0, ln, 3)]
             self.lines(s, C["gr0"], pts)
             self.fill(s, C["gr1"], (pts[-1][0], pts[-1][1], 1, 2))
         # funghi a mensola sui tronchi: alcuni pulsano
         for x, tw in trunks:
             for _ in range(rng.randint(0, 3)):
-                fy = rng.randint(60, h - 50)
+                fy = rng.randint(80, h - 50)
                 side = rng.choice((-1, 1))
                 fx = x - 3 if side < 0 else x + tw
                 col = rng.choice(("cy", "cy", "gr", "mg"))
@@ -131,6 +160,11 @@ class JungleBiome(Biome):
             self._drift(2, p, rng.randrange(W), rng.randrange(h), rng.uniform(-0.15, 0.15),
                         -rng.uniform(0.08, 0.3), rng.uniform(2, 6), rng.randint(90, 240),
                         rng.randrange(240), h)
+        # lucciole: punti che si accendono a intermittenza sotto le chiome
+        for _ in range(34):
+            self._light(2, (rng.randrange(W), rng.randint(70, h - 40), 1, 1),
+                        C[rng.choice(("gr2", "ye2", "gr2", "cy2"))], rng.randint(70, 180),
+                        rng.randint(14, 40), rng.randrange(180))
         return Layer(s, top, 0.2)
 
     def _leaf(self, s, x, y, length, angle, width, body, vein):

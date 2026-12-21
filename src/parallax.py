@@ -73,6 +73,9 @@ class BiomeBackground:
         """Bioma preparato, costruito subito se serve (nel thread chiamante)."""
         b = self._cache.get(name)
         if b is None:
+            t = self._threads.pop(name, None)
+            if t is not None:
+                t.join()        # build gia' avviata: si aspetta, non si rifa'
             with self._lock:
                 b = self._ready.pop(name, None)
             if b is None:
@@ -124,6 +127,19 @@ class BiomeBackground:
         for name in list(self._cache):
             if name not in keep:
                 del self._cache[name]
+        # build finite ma non piu' richieste (prebuild del successivo
+        # superato da un set_biome): senza questa pulizia `_ready` tratteneva
+        # fino a 7 biomi costruiti. Una build ancora in corso resta: il suo
+        # thread e' in `_threads` e `prebuild` non la rilancia.
+        if self._pending is not None:
+            keep.add(self._pending)
+        if self.rotate:
+            keep.add(self.next_name())
+        with self._lock:
+            for name in list(self._ready):
+                if name not in keep:
+                    del self._ready[name]
+                    self._threads.pop(name, None)
 
     # ------------------------------------------------------------------
     # Controllo

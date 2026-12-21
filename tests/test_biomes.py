@@ -90,26 +90,42 @@ def test_animato_deterministico_e_copre_lo_schermo(name):
     assert a._tick == 2
 
 
-@pytest.mark.parametrize("name", biomes.NAMES)
-def test_budget_build_e_draw(name):
-    """Build sotto 50 ms (il migliore di 5) e draw sotto 2 ms (media)."""
+def _timings(name, n_build=5, n_draw=120):
+    """(build ms, il migliore di n_build; draw ms medio) del bioma."""
     builds = []
-    for k in range(5):
+    for k in range(n_build):
         t0 = time.perf_counter()
         b = biomes.make(name, k).build()
         builds.append((time.perf_counter() - t0) * 1000)
     b.prepare()
     target = pygame.Surface((640, 360)).convert()
     times = []
-    for t in range(140):
+    for t in range(n_draw + 20):
         t0 = time.perf_counter()
         b.draw(target, t * 1.5, (0, 0), t)
         if t >= 20:
             times.append((time.perf_counter() - t0) * 1000)
-    draw = sum(times) / len(times)
-    print(f"{name}: build {min(builds):.1f} ms, draw {draw:.2f} ms")
-    assert min(builds) < 50.0, builds
-    assert draw < 2.0, draw
+    return min(builds), sum(times) / len(times)
+
+
+@pytest.mark.parametrize("name", biomes.NAMES)
+def test_budget_build_e_draw(name):
+    """Build sotto 50 ms (il migliore di 5) e draw sotto 2 ms (media).
+
+    Con la macchina carica (test in parallelo, altri processi) i tempi
+    assoluti salgono per tutti: il budget si allarga in proporzione al
+    bioma City misurato subito prima (la vertical slice, ~24 ms di build e
+    ~0.5 ms di draw a macchina scarica), cosi' il test misura il bioma e
+    non il carico. A macchina scarica i limiti restano 50 e 2 ms.
+    """
+    ref_build, ref_draw = _timings("city", n_draw=60)
+    build, draw = _timings(name)
+    build_budget = max(50.0, 2.1 * ref_build)
+    draw_budget = max(2.0, 4.0 * ref_draw)
+    print(f"{name}: build {build:.1f} ms (budget {build_budget:.0f}), "
+          f"draw {draw:.2f} ms (budget {draw_budget:.2f})")
+    assert build < build_budget, (build, ref_build)
+    assert draw < draw_budget, (draw, ref_draw)
 
 
 def test_lint_biomi_trova_colori_e_luminanza():
@@ -163,6 +179,22 @@ def test_fisso_set_biome_e_prebuild_nel_thread():
     assert bg.name == "sea" and bg.next is None
     with pytest.raises(ValueError):
         bg.set_biome("volcano")
+
+
+def test_build_superate_non_restano_in_memoria():
+    """Il prebuild del successivo superato da un set_biome non resta in
+    `_ready`; set_biome(fade=False) su una build in corso la aspetta."""
+    bg = BiomeBackground(seed=1, duration=10, fade=2, lead=6)
+    for _ in range(5):
+        bg.update()                      # parte il prebuild di NAMES[1]
+    assert biomes.NAMES[1] in bg._threads
+    bg.set_biome(biomes.NAMES[1], fade=False)   # aspetta il thread, non ricostruisce
+    assert bg.name == biomes.NAMES[1] and not bg._threads
+    bg.prebuild("space")
+    bg.wait()
+    bg.fixed("arctic", fade=False)
+    assert set(bg._cache) == {"arctic"}
+    assert set(bg._ready) == set() and not bg._threads
 
 
 def test_scroll_scale_morbido():
