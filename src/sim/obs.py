@@ -23,16 +23,22 @@ def _nearest_n(sprites, px, py, n):
 
 # Versione del layout di build_observation: cambia quando cambiano numero,
 # ordine o significato dei valori. Genomi, checkpoint e sessioni umane di
-# un'altra versione non sono utilizzabili (vedi NeatTrainer e HumanRecorder)
-OBS_VERSION = 2
+# un'altra versione non sono utilizzabili (vedi NeatTrainer e HumanRecorder).
+# v3 (M2, provvisoria): stesso layout a 28 valori della v2, ma sul mondo a
+# 640x360 con hitbox fisse (src/dims.py), corsie alte 20 px e velocita'
+# dimezzate: le posizioni sono normalizzate sulle dimensioni logiche, ma
+# distanze relative, corsie e tempi d'impatto hanno un altro significato,
+# quindi i genomi v2 non sono riusabili. Il vettore v3 definitivo (36 valori)
+# arriva con M4
+OBS_VERSION = 3
 OBS_SIZE = 28
 
-# Sensori a corsie: fasce orizzontali alte LANE_HEIGHT px centrate sulla nave
-# (corsia 0) e sopra/sotto (-3..+3). Nemici e asteroidi si muovono solo in
-# orizzontale, quindi una minaccia in una corsia resta in quella corsia
-LANE_HEIGHT = 40
+# Sensori a corsie: fasce orizzontali alte LANE_HEIGHT px logici centrate
+# sulla nave (corsia 0) e sopra/sotto (-3..+3). Nemici e asteroidi si muovono
+# solo in orizzontale, quindi una minaccia in una corsia resta in quella corsia
+LANE_HEIGHT = 20
 LANE_COUNT = 7
-LANE_RANGE = SCREEN_WIDTH / 2  # distanza a cui la vicinanza scende a 0
+LANE_RANGE = SCREEN_WIDTH / 2  # 320 px: distanza a cui la vicinanza scende a 0
 LEVEL_OBS_CAP = 20
 
 
@@ -81,7 +87,8 @@ def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
         level_manager: LevelManager con .level
         now_ms: tempo corrente in millisecondi (tempo virtuale del World)
 
-    Layout (OBS_VERSION 2):
+    Posizioni normalizzate sulle dimensioni logiche (SCREEN_WIDTH x
+    SCREEN_HEIGHT, 640x360). Layout (OBS_VERSION 3, uguale alla 2):
       [0..11]  nave: x, y, vite, scudo/max, invincibile, missili/3, bombe/3,
                livello/20, cooldown dello sparo, livelli arma, motore, scudo /10
       [12..18] pericolo nelle 7 corsie dall'alto (-3) al basso (+3), corsia

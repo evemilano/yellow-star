@@ -1,50 +1,39 @@
-import os
+"""Astronave nemica: solo rect, kind (archetipo) e variant."""
+
 import math
-import random
 import pygame
 from settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT,
-    ENEMY_SPEED_MIN, ENEMY_SPEED_MAX, ENEMY_MODELS,
+    ENEMY_SPEED_MIN, ENEMY_SPEED_MAX,
     ENEMY_BURST_ANGLES,
 )
+from src.dims import ENEMY, enemy_archetype
 from src.enemy_bullet import EnemyBullet
-from src.paths import resource_path
-
-# Cache degli sprite caricati (condivisa tra tutte le istanze)
-_enemy_sprites: list[pygame.Surface] = []
-
-
-def _load_enemy_sprites():
-    """Carica tutti i 16 modelli di navi nemiche da file PNG."""
-    base = resource_path("assets", "images", "enemies")
-    for i in range(1, ENEMY_MODELS + 1):
-        path = os.path.join(base, f"enemy_{i:02d}.png")
-        img = pygame.image.load(path).convert_alpha()
-        _enemy_sprites.append(img)
 
 
 class Enemy(pygame.sprite.Sprite):
-    def __init__(self, speed_min=None, speed_max=None,
-                 shoot_type="none", shoot_delay=2000,
-                 enemy_bullets=None, aim=None):
-        super().__init__()
-        # Carica gli sprite la prima volta
-        if not _enemy_sprites:
-            _load_enemy_sprites()
+    """Nemico che entra da destra e scorre a sinistra, sparando secondo il tipo.
 
-        self.image = random.choice(_enemy_sprites)
-        w, h = self.image.get_size()
-        self.rect = self.image.get_rect(
-            center=(
-                SCREEN_WIDTH + w,
-                random.randint(h, SCREEN_HEIGHT - h),
-            )
-        )
+    Quota, velocita' e ritardo del primo colpo si estraggono con l'RNG del
+    mondo (`rng`); il tempo arriva dal mondo (`now`, ms virtuali del tick).
+    L'archetipo (kind) dipende per ora dallo shoot_type (src/dims.py);
+    `variant` e' estetico, da un contatore del mondo.
+    """
+
+    def __init__(self, rng, now, speed_min=None, speed_max=None,
+                 shoot_type="none", shoot_delay=2000,
+                 enemy_bullets=None, aim=None, variant=0):
+        super().__init__()
+        self.kind = enemy_archetype(shoot_type)
+        self.variant = variant
+        w, h = ENEMY[self.kind]
+        self.rect = pygame.Rect(0, 0, w, h)
+        self.rect.center = (SCREEN_WIDTH + w, rng.randint(h, SCREEN_HEIGHT - h))
         smin = speed_min if speed_min is not None else ENEMY_SPEED_MIN
         smax = speed_max if speed_max is not None else ENEMY_SPEED_MAX
-        self.speed = random.uniform(smin, smax)
+        self.speed = rng.uniform(smin, smax)
         # Resto sub-pixel del movimento: il rect avanza di round(), quindi la
-        # velocità effettiva è self.speed (quella osservata), non int(speed)
+        # velocità effettiva è self.speed, non int(speed)
         self._sub_x = 0.0
 
         # Stato sparo
@@ -55,7 +44,7 @@ class Enemy(pygame.sprite.Sprite):
         # piu' vicina), valutata a ogni sparo 'aimed'; None: sparo dritto
         self.aim = aim
         # Stagger iniziale per evitare muri di proiettili simultanei
-        self.last_shot = pygame.time.get_ticks() + random.randint(500, 1500)
+        self.last_shot = now + rng.randint(500, 1500)
 
     def _fire(self):
         """Genera proiettili in base al tipo di shooter."""
@@ -81,7 +70,7 @@ class Enemy(pygame.sprite.Sprite):
             for a_offset in ENEMY_BURST_ANGLES:
                 self.enemy_bullets.add(EnemyBullet(cx, cy, 180 + a_offset))
 
-    def update(self, dt: float):
+    def update(self, dt: float, now: int):
         mx = self._sub_x - self.speed * dt
         step = round(mx)
         self._sub_x = mx - step
@@ -92,7 +81,6 @@ class Enemy(pygame.sprite.Sprite):
 
         # Spara solo se il nemico è visibile sullo schermo
         if self.shoot_type != "none" and self.rect.right <= SCREEN_WIDTH:
-            now = pygame.time.get_ticks()
             if now - self.last_shot >= self.shoot_delay:
                 self.last_shot = now
                 self._fire()

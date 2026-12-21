@@ -1,39 +1,34 @@
-"""Golden della simulazione: rete di sicurezza per il refactor del nucleo.
+"""Golden della simulazione: rete di sicurezza del nucleo (formato 2, rules v2).
 
-Gioca il GameEnv attuale (senza modificarlo) su SEEDS x POLICIES e, ogni
-CADENCE frame, registra un hash dello stato: frame_count, score, vite perse,
-rect della nave e rect ordinati di tutti i gruppi di sprite, osservazione
-arrotondata a 6 decimali. A fine episodio salva anche i valori finali in
-chiaro.
+Gioca GameEnv su SEEDS x POLICIES e, ogni CADENCE passi, registra un hash
+dello stato: tick, score, vite perse, rect della nave e rect ordinati di
+tutti i gruppi di sprite, osservazione arrotondata a 6 decimali. A fine
+episodio salva anche i valori finali in chiaro.
 
-Politiche:
+Politiche (nessuna dipende da un genoma: con le regole v2 il genoma v2 non
+e' piu' compatibile e il golden v1 con il genoma congelato e' stato
+sostituito da questo):
 - random: azioni da un random.Random proprio, seminato dal seed
-  dell'episodio (il random globale lo risemina GameEnv.reset, non va usato);
+  dell'episodio (il World ha un RNG privato, il random globale non conta);
 - shoot: ferma, spara sempre;
-- genome: il genoma congelato in tests/golden/ (copia di ai/best_genome.pkl),
-  con compile_network e la decodifica unica (src/ai/controller.py), come
-  _run_episode del trainer.
+- threshold: la politica a soglie scritta a mano sul vettore di
+  osservazione (src/ai/controller.py threshold_policy).
 
 Uso (dalla root del repo):
-    venv/Scripts/python.exe tools/record_golden.py --record [--refresh-genome]
+    venv/Scripts/python.exe tools/record_golden.py --record
     venv/Scripts/python.exe tools/record_golden.py --check
 
---record riusa genoma e config congelati in tests/golden/; solo con
---refresh-genome (o se mancano) li ricopia da ai/best_genome.pkl e
-ai/neat_config.txt (ai/ e' solo letto): il training puo' riscrivere
-best_genome.pkl, il golden deve restare fisso. --check usa sempre le copie
-congelate e stampa, per ogni episodio divergente, il primo checkpoint
-diverso. L'hash della config ignora la differenza CRLF/LF.
+--check stampa, per ogni episodio divergente, il primo checkpoint diverso.
+Il golden registra anche RULES_VERSION e OBS_VERSION: se cambiano va
+rigenerato (solo per modifiche intenzionali alle regole).
 """
 
 import argparse
 import hashlib
 import json
 import os
-import pickle
 import platform
 import random
-import shutil
 import sys
 import time
 
@@ -44,15 +39,11 @@ if _ROOT not in sys.path:
 from tools._headless import init_headless  # noqa: E402
 
 GOLDEN_DIR = os.path.join(_ROOT, "tests", "golden")
-GOLDEN_PATH = os.path.join(GOLDEN_DIR, "golden_v1.json")
-GOLDEN_GENOME_PATH = os.path.join(GOLDEN_DIR, "golden_genome.pkl")
-GOLDEN_CONFIG_PATH = os.path.join(GOLDEN_DIR, "golden_neat_config.txt")
-SOURCE_GENOME_PATH = os.path.join(_ROOT, "ai", "best_genome.pkl")
-SOURCE_CONFIG_PATH = os.path.join(_ROOT, "ai", "neat_config.txt")
+GOLDEN_PATH = os.path.join(GOLDEN_DIR, "golden_v2.json")
 
-GOLDEN_FORMAT = 1
+GOLDEN_FORMAT = 2
 SEEDS = (1, 2, 3, 7, 42, 123, 2024, 99991)
-POLICIES = ("random", "shoot", "genome")
+POLICIES = ("random", "shoot", "threshold")
 MAX_FRAMES = 18000     # 300 s a 60 FPS, il tetto degli episodi di training
 CADENCE = 60           # un hash ogni secondo di gioco
 HASH_LEN = 16          # caratteri esadecimali dello sha256
@@ -95,42 +86,7 @@ def state_hash(env, obs):
 # Politiche
 # ---------------------------------------------------------------------------
 
-def _file_sha256(path, text=False):
-    """sha256 del file; con text=True a capo normalizzati a LF.
-
-    La config e' un file di testo: con core.autocrlf un checkout su Windows
-    la riscrive con CRLF senza cambiarne il contenuto.
-    """
-    with open(path, "rb") as f:
-        data = f.read()
-    if text:
-        data = data.replace(b"\r\n", b"\n")
-    return hashlib.sha256(data).hexdigest()
-
-
-def load_genome_act(genome_path=GOLDEN_GENOME_PATH, config_path=GOLDEN_CONFIG_PATH):
-    """Carica (in sola lettura) genoma e config e ritorna la rete compilata."""
-    import neat
-    from src.game_env import OBS_VERSION
-    from src.neat_trainer import compile_network
-
-    config = neat.Config(
-        neat.DefaultGenome,
-        neat.DefaultReproduction,
-        neat.DefaultSpeciesSet,
-        neat.DefaultStagnation,
-        config_path,
-    )
-    with open(genome_path, "rb") as f:
-        genome = pickle.load(f)
-    obs_version = getattr(genome, "obs_version", 1)
-    if obs_version != OBS_VERSION:
-        raise RuntimeError(
-            f"genoma per l'osservazione v{obs_version}, GameEnv e' v{OBS_VERSION}")
-    return compile_network(genome, config)
-
-
-def make_policy(name, seed, genome_act=None):
+def make_policy(name, seed):
     """Ritorna policy(obs) -> dict di azioni per l'episodio con `seed`."""
     if name == "shoot":
         action = {'vertical': 0, 'horizontal': 0, 'shoot': True,
@@ -138,7 +94,7 @@ def make_policy(name, seed, genome_act=None):
         return lambda obs: dict(action)
 
     if name == "random":
-        # RNG privato: non tocca il random globale usato da GameEnv
+        # RNG proprio della politica, indipendente da quello del World
         rng = random.Random(seed * 7919 + 17)
 
         def policy(obs):
@@ -151,11 +107,9 @@ def make_policy(name, seed, genome_act=None):
             }
         return policy
 
-    if name == "genome":
-        from src.ai.controller import decode_actions
-        if genome_act is None:
-            genome_act = load_genome_act()
-        return lambda obs: decode_actions(genome_act(obs))
+    if name == "threshold":
+        from src.ai.controller import threshold_policy
+        return threshold_policy
 
     raise ValueError(f"politica sconosciuta: {name}")
 
@@ -165,13 +119,17 @@ def make_policy(name, seed, genome_act=None):
 # ---------------------------------------------------------------------------
 
 def run_episode(policy_name, seed, max_frames=MAX_FRAMES, cadence=CADENCE,
-                genome_act=None):
-    """Gioca un episodio e ritorna checkpoint [(frame, hash)] e valori finali."""
+                render=False, screen=None, fx=True):
+    """Gioca un episodio e ritorna checkpoint [(frame, hash)] e valori finali.
+
+    Con `render` (e uno `screen`) l'ambiente ascolta gli eventi e disegna
+    ogni passo con renderer, effetti e bloom: l'hash non deve cambiare.
+    """
     init_headless()
     from src.game_env import GameEnv
 
-    policy = make_policy(policy_name, seed, genome_act)
-    env = GameEnv(render=False, screen=None)
+    policy = make_policy(policy_name, seed)
+    env = GameEnv(render=render, screen=screen, fx=fx)
     obs = env.reset(seed=seed)
     checkpoints = [[0, state_hash(env, obs)]]
     done = False
@@ -205,15 +163,14 @@ def run_episode(policy_name, seed, max_frames=MAX_FRAMES, cadence=CADENCE,
 def run_all(max_frames=MAX_FRAMES, cadence=CADENCE, verbose=False):
     """Gioca tutti gli episodi SEEDS x POLICIES."""
     init_headless()
-    genome_act = load_genome_act()
     episodes = []
     for policy_name in POLICIES:
         for seed in SEEDS:
             t0 = time.perf_counter()
-            ep = run_episode(policy_name, seed, max_frames, cadence, genome_act)
+            ep = run_episode(policy_name, seed, max_frames, cadence)
             if verbose:
                 fin = ep['final']
-                print(f"  {policy_name:6s} seed {seed:6d}: {fin['frame_count']:5d} frame, "
+                print(f"  {policy_name:9s} seed {seed:6d}: {fin['frame_count']:5d} frame, "
                       f"score {fin['score']:6d}, vite perse {fin['lives_lost']}, livello {fin['level']} "
                       f"({time.perf_counter() - t0:.1f} s)")
             episodes.append(ep)
@@ -262,34 +219,27 @@ def compare(expected, actual):
 # Record / check
 # ---------------------------------------------------------------------------
 
-def record(path=GOLDEN_PATH, refresh_genome=False):
-    """Scrive il golden con il genoma congelato in tests/golden/.
+def _versions():
+    from src.sim.obs import OBS_VERSION
+    from src.sim.world import RULES_VERSION
+    return {'rules_version': RULES_VERSION, 'obs_version': OBS_VERSION}
 
-    Con refresh_genome (o se la copia congelata manca) ricopia prima
-    ai/best_genome.pkl e ai/neat_config.txt in tests/golden/ (ai/ e' solo
-    letto): senza il flag un --record dopo un training non cambia genoma.
-    """
+
+def record(path=GOLDEN_PATH):
+    """Scrive (sovrascrive) il golden."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    frozen = os.path.exists(GOLDEN_GENOME_PATH) and os.path.exists(GOLDEN_CONFIG_PATH)
-    if refresh_genome or not frozen:
-        shutil.copyfile(SOURCE_GENOME_PATH, GOLDEN_GENOME_PATH)
-        shutil.copyfile(SOURCE_CONFIG_PATH, GOLDEN_CONFIG_PATH)
-        print("Genoma e config copiati da ai/ in tests/golden/")
-    else:
-        print("Genoma e config congelati in tests/golden/ riusati")
     init_headless()
     import pygame
     t0 = time.perf_counter()
     episodes = run_all(verbose=True)
     data = {
         'format': GOLDEN_FORMAT,
+        **_versions(),
         'seeds': list(SEEDS),
         'policies': list(POLICIES),
         'max_frames': MAX_FRAMES,
         'cadence': CADENCE,
         'hash_len': HASH_LEN,
-        'genome_sha256': _file_sha256(GOLDEN_GENOME_PATH),
-        'config_sha256': _file_sha256(GOLDEN_CONFIG_PATH, text=True),
         'recorded_with': {
             'python': platform.python_version(),
             'pygame': pygame.version.ver,
@@ -320,10 +270,12 @@ def check(path=GOLDEN_PATH, verbose=False):
             or data['max_frames'] != MAX_FRAMES or data['cadence'] != CADENCE):
         return ["parametri del golden diversi da quelli dello strumento: "
                 "rigenerare con --record"]
-    if _file_sha256(GOLDEN_GENOME_PATH) != data['genome_sha256']:
-        errors.append("golden_genome.pkl diverso da quello del record")
-    if _file_sha256(GOLDEN_CONFIG_PATH, text=True) != data['config_sha256']:
-        errors.append("golden_neat_config.txt diverso da quello del record")
+    init_headless()
+    versions = _versions()
+    for key, value in versions.items():
+        if data.get(key) != value:
+            errors.append(f"golden registrato con {key} {data.get(key)}, attuale {value}: "
+                          "rigenerare con --record se il cambio e' intenzionale")
     actual = run_all(data['max_frames'], data['cadence'], verbose=verbose)
     errors.extend(compare(data['episodes'], actual))
     return errors
@@ -333,19 +285,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--record", action="store_true",
-                      help="registra (sovrascrive) tests/golden/golden_v1.json")
+                      help="registra (sovrascrive) tests/golden/golden_v2.json")
     mode.add_argument("--check", action="store_true",
                       help="confronta con il golden registrato")
     parser.add_argument("--golden", default=GOLDEN_PATH, help="percorso del golden")
-    parser.add_argument("--refresh-genome", action="store_true",
-                        help="con --record: ricopia ai/best_genome.pkl e ai/neat_config.txt "
-                             "in tests/golden/ invece di riusare le copie congelate")
     args = parser.parse_args(argv)
-    if args.refresh_genome and not args.record:
-        parser.error("--refresh-genome vale solo con --record")
 
     if args.record:
-        record(args.golden, refresh_genome=args.refresh_genome)
+        record(args.golden)
         return 0
     t0 = time.perf_counter()
     errors = check(args.golden, verbose=True)

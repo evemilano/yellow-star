@@ -4,10 +4,11 @@ import pygame
 from settings import SCREEN_HEIGHT, PLAYER_LIVES, AI_MISSILE_INTERVAL
 from src.player import Player
 
-# Posizioni di partenza: nave 0 (umano o rete in training) e nave 1 (AI in coop)
+# Posizioni di partenza (px logici): nave 0 (umano o rete in training) e
+# nave 1 (AI in coop)
 SHIP_START_CENTERS = (
-    (100, SCREEN_HEIGHT // 2),
-    (100, SCREEN_HEIGHT // 2 + 80),
+    (50, SCREEN_HEIGHT // 2),
+    (50, SCREEN_HEIGHT // 2 + 40),
 )
 
 
@@ -52,10 +53,8 @@ class Ship:
         p.blink_timer = 0
         p.reset_position(self.start_center)
         p.upgrades.reset()
-        p._update_sprite(force=True)
         p.shield_hp = 0
         p.shield_just_broke = False
-        p.shield_break_timer = 0.0
         p.bombs = 0
         # Sparo disponibile da subito: con last_shot = 0 e tempo virtuale 0 i
         # primi shoot_delay ms avrebbero cooldown pieno
@@ -86,7 +85,7 @@ class Ship:
         self.dodges = 0               # usciti dopo un near-miss senza colpire
         self.shots_fired = 0
         self.shots_hit = 0
-        self.near_misses = 0          # sprite arrivati entro 60 px (uno per sprite)
+        self.near_misses = 0          # sprite arrivati entro NEAR_MISS_DIST px (uno per sprite)
         # Saldo netto dei passi in cui la nave si avvicina (+1) o si allontana
         # (-1) dal power-up piu' vicino: oscillare non accumula nulla
         self.powerup_approach_frames = 0
@@ -98,6 +97,9 @@ class Ship:
         self.shot_this_frame = False
         # Pickup dell'ultimo passo: 'missile' o il ptype del potenziamento
         self.step_pickups = []
+        # Solo estetico (renderer): direzione verticale dell'ultimo passo,
+        # per il banking dello sprite; non entra nelle regole
+        self.last_vertical = 0
 
     @property
     def total_kills(self):

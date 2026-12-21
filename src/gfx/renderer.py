@@ -1,6 +1,6 @@
 """Renderer di uno stato del mondo descritto da liste.
 
-Contratto (lo usera' M2):
+Contratto (usato da src/gfx/view.py per Game e GameEnv):
 
     items = [(kind, rect, variant, frame), ...]
 
@@ -8,7 +8,9 @@ Contratto (lo usera' M2):
 - `rect`: rect logico dell'entita' (la hitbox di src/dims.py), qualsiasi
   oggetto con `centerx`/`centery` o una tupla (x, y, w, h);
 - `variant`: None o il nome della variante (`'ai'`, `'flash'`, `'elite'`);
-  se manca nell'atlas si usa lo sprite base;
+  se manca nell'atlas si usa lo sprite base; un `kind` assente dall'atlas
+  e' disegnato con un segnaposto della palette (src/gfx/placeholder.py) e
+  una variante intera ne sceglie la forma;
 - `frame`: indice esplicito (banking della nave, frame dell'esplosione) o
   None per l'animazione a tempo con gli fps dello sprite.
 
@@ -47,6 +49,39 @@ class Renderer:
         self.clear_color = pal.COLORS["n0"]
         self.debug_hitboxes = False
         self.stats = {"sprites": 0}
+        # Segnaposto per i kind senza sprite nell'atlas (src/gfx/placeholder.py)
+        self._placeholders = {}
+
+    def sprite(self, kind, variant=None, rect=None):
+        """Sprite dell'atlas, o il segnaposto del kind se l'atlas non lo ha.
+
+        Il segnaposto e' dimensionato sulla hitbox (`rect`) e costruito una
+        volta per (kind, variante di forma, dimensione).
+        """
+        sprites = self.atlas.sprites
+        if kind in sprites:
+            if variant:
+                spr = sprites.get(f"{kind}:{variant}")
+                if spr is not None:
+                    return spr
+            return sprites[kind]
+        if rect is None:
+            size = (8, 8)
+        elif hasattr(rect, "size"):
+            size = tuple(rect.size)
+        else:
+            size = (rect[2], rect[3])
+        shape_variant = variant if isinstance(variant, int) else None
+        key = (kind, shape_variant, size)
+        spr = self._placeholders.get(key)
+        if spr is None:
+            from src.gfx import placeholder
+            spr = placeholder.build(kind, shape_variant, size)
+            if pygame.display.get_init() and pygame.display.get_surface() is not None:
+                spr.frames = [f.convert_alpha() for f in spr.frames]
+                spr.emissive = [e.convert_alpha() for e in spr.emissive]
+            self._placeholders[key] = spr
+        return spr
 
     def _blit_sprite(self, target, spr, idx, x, y, emit):
         target.blit(spr.frames[idx], (x, y))
@@ -57,7 +92,7 @@ class Renderer:
 
     def draw_item(self, target, kind, rect, variant=None, frame=None, tick=0,
                   offset=(0, 0), emit=True):
-        spr = self.atlas.get(kind, variant)
+        spr = self.sprite(kind, variant, rect)
         cx, cy = _center(rect)
         hw, hh = spr.half
         x = cx - hw + offset[0]
@@ -82,11 +117,13 @@ class Renderer:
                              (cx - bw // 2 + offset[0], cy - bh // 2 + offset[1], bw, bh), 1)
 
     def draw(self, target, items, background=None, scroll=0, fx=None, tick=0,
-             overlay=None):
+             overlay=None, extra=None):
         """Disegna una scena completa su `target` (surface logica 640x360).
 
-        `overlay(target)`, se dato, e' chiamato dopo il bloom e prima del
-        flash (HUD: testo nitido, senza alone).
+        `extra(target, emissive, offset)`, se dato, e' chiamato dopo gli item
+        e prima delle particelle (scudi, campi: `emissive` e' None col bloom
+        spento). `overlay(target)`, se dato, e' chiamato dopo il bloom e
+        prima del flash (HUD: testo nitido, senza alone).
         """
         self.stats["sprites"] = 0
         offset = fx.offset() if fx is not None else (0, 0)
@@ -99,6 +136,8 @@ class Renderer:
             self.emissive.fill((0, 0, 0))
         for kind, rect, variant, frame in items:
             self.draw_item(target, kind, rect, variant, frame, tick, offset, bloom_on)
+        if extra is not None:
+            extra(target, self.emissive if bloom_on else None, offset)
         if fx is not None:
             fx.draw(target, self.emissive if bloom_on else None, offset)
         if bloom_on:

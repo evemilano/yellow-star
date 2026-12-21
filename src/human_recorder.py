@@ -1,99 +1,111 @@
-"""Registra le sessioni umane come coppie (osservazione, azione).
+"""Registra le sessioni umane come seed + input per tick (formato v4).
 
-Le sessioni salvate vengono usate dal trainer NEAT per calcolare
-un bonus di fitness "imitation": i genomi che si comportano come
-il giocatore umano nelle stesse situazioni ricevono un bonus.
+Le sessioni salvate vengono usate dal trainer NEAT per calcolare un bonus di
+fitness "imitation": i genomi che si comportano come il giocatore umano
+nelle stesse situazioni ricevono un bonus.
+
+Dalla versione 4 la sessione non contiene osservazioni: registra il seed
+della partita, le regole (RULES_VERSION del World) e l'azione di ogni passo
+di simulazione, un byte per tick. Le osservazioni si ricalcolano rigiocando
+la partita (`replay_session`): una sessione resta valida per qualsiasi
+layout dell'osservazione finche' le regole non cambiano. Pausa e hit-stop
+non chiamano World.step e quindi non registrano niente.
 """
 
 import os
 import pickle
 import time
-import pygame
-from src.ai.controller import keyboard_actions
-from src.sim.obs import OBS_VERSION
+
 from src.paths import user_path
+from src.sim.obs import OBS_VERSION
+from src.sim.world import World, RULES_VERSION
 
 
 AI_DIR = user_path("ai")
 SESSIONS_DIR = os.path.join(AI_DIR, "human_sessions")
 
-# Versione del formato delle sessioni ('version' in session_data). Le sessioni
-# senza campo sono della versione 1: osservazione presa dopo sparo, missile e
-# bomba del frame e, con tasti opposti premuti, azione registrata opposta al
-# movimento reale. Dalla 2 la coppia (obs, azione) e' quella di GameEnv; dalla
-# 3 la sessione registra anche 'obs_version' (layout di build_observation:
-# senza campo e' la versione 1 a 52 valori, non usabile dal trainer attuale).
-SESSION_VERSION = 3
+# Versione del formato delle sessioni ('version' in session_data). Le
+# versioni 1-3 registravano coppie (osservazione, azione) e sono archiviate
+# con lo stato della loro osservazione (ai/archive_obs1, ai/archive_obs2);
+# la 4 registra seed e input per tick (vedi docstring del modulo).
+SESSION_VERSION = 4
+
+_MOVE = (-1, 0, 1)
+
+
+def encode_actions(actions):
+    """Un byte per azione: verticale e orizzontale (2 bit ciascuno), sparo,
+    missile, bomba."""
+    v = actions.get('vertical', 0) + 1
+    h = actions.get('horizontal', 0) + 1
+    return (v | (h << 2)
+            | (bool(actions.get('shoot')) << 4)
+            | (bool(actions.get('missile')) << 5)
+            | (bool(actions.get('bomb')) << 6))
+
+
+def decode_actions(code):
+    """Inverso di encode_actions."""
+    return {
+        'vertical': _MOVE[code & 3],
+        'horizontal': _MOVE[(code >> 2) & 3],
+        'shoot': bool(code & 16),
+        'missile': bool(code & 32),
+        'bomb': bool(code & 64),
+    }
 
 
 class HumanRecorder:
-    """Registra coppie (osservazione, azione) durante il gioco umano."""
+    """Registra seed e azioni per tick di una partita umana."""
 
-    def __init__(self):
-        self.frames = []
+    def __init__(self, seed=None):
+        self.seed = seed
+        self.inputs = bytearray()
 
-    def record_frame(self, game):
-        """Registra un singolo frame della sessione umana.
+    def start(self, seed):
+        """Nuova partita: seed del World e input azzerati."""
+        self.seed = seed
+        self.inputs = bytearray()
 
-        Accoppia l'osservazione di fine passo precedente (game._pending_obs,
-        presa prima di qualsiasi azione di questo passo) alle azioni del passo:
-        tasti premuti + flag keydown per missile/bomba. E' la stessa coppia
-        che vede la rete in GameEnv (obs dello step precedente, poi azione).
-        """
-        obs = getattr(game, '_pending_obs', None)
-        if obs is None:
-            obs = self.observe(game)
-        actions = self._get_actions_from_keys(game)
-        self.frames.append((obs, actions))
+    def record(self, actions):
+        """Azioni della nave umana passate al World in questo passo."""
+        self.inputs.append(encode_actions(actions))
 
-    @staticmethod
-    def observe(game):
-        """Osservazione dello stato corrente (vettore di build_observation)."""
-        return HumanRecorder._get_observation(game)
+    @property
+    def frames(self):
+        """Numero di passi registrati."""
+        return len(self.inputs)
 
-    @staticmethod
-    def _get_observation(game):
-        """Stesso vettore di GameEnv: World.observation della nave umana (0),
-        col tempo virtuale del World (lo stesso di last_shot)."""
-        return game.world.observation(0)
-
-    def _get_actions_from_keys(self, game):
-        """Converte i tasti premuti nel formato azioni dell'AI.
-
-        Missile e bomba sono eventi keydown, non held keys,
-        quindi li leggiamo dai flag settati in Game._handle_events().
-        E' la stessa funzione (keyboard_actions) con cui Game muove la nave
-        umana nel World: con tasti opposti vincono giu' e destra, e l'azione
-        registrata coincide con il movimento.
-        """
-        return keyboard_actions(pygame.key.get_pressed(),
-                                game._frame_missile_pressed,
-                                game._frame_bomb_pressed)
-
-    def save_session(self, score):
-        """Salva la sessione registrata su disco."""
-        if not self.frames:
-            return
-
-        os.makedirs(SESSIONS_DIR, exist_ok=True)
-
-        session_data = {
-            'frames': self.frames,
-            'score': score,
-            'num_frames': len(self.frames),
-            'timestamp': time.time(),
+    def session_data(self, score):
+        return {
             'version': SESSION_VERSION,
+            'rules_version': RULES_VERSION,
+            'seed': self.seed,
+            'inputs': bytes(self.inputs),
+            'score': score,
+            'num_frames': len(self.inputs),
+            'timestamp': time.time(),
+            # Osservazione in uso alla registrazione (informativo: in replay
+            # si ricalcola quella attuale)
             'obs_version': OBS_VERSION,
         }
 
-        filename = f"session_{int(time.time())}.pkl"
-        filepath = os.path.join(SESSIONS_DIR, filename)
+    def save_session(self, score):
+        """Salva la sessione registrata su disco (atomico)."""
+        if not self.inputs or self.seed is None:
+            return None
 
-        with open(filepath, 'wb') as f:
-            pickle.dump(session_data, f)
+        os.makedirs(SESSIONS_DIR, exist_ok=True)
+        filename = f"session_{int(time.time() * 1000)}.pkl"
+        filepath = os.path.join(SESSIONS_DIR, filename)
+        tmp = filepath + ".tmp"
+        with open(tmp, 'wb') as f:
+            pickle.dump(self.session_data(score), f)
+        os.replace(tmp, filepath)
 
         # Tieni max 20 sessioni (cancella le piu' vecchie)
         self._cleanup_old_sessions()
+        return filepath
 
     def _cleanup_old_sessions(self, max_sessions=20):
         """Rimuove le sessioni piu' vecchie se ce ne sono troppe."""
@@ -107,3 +119,46 @@ class HumanRecorder:
 
         while len(files) > max_sessions:
             os.remove(os.path.join(SESSIONS_DIR, files.pop(0)))
+
+
+def session_is_replayable(session):
+    """True se la sessione e' v4 e registrata con le regole attuali."""
+    return (isinstance(session, dict)
+            and session.get('version') == SESSION_VERSION
+            and session.get('rules_version') == RULES_VERSION
+            and isinstance(session.get('inputs'), (bytes, bytearray))
+            and session.get('seed') is not None)
+
+
+def replay_session(session, indices=None):
+    """Rigioca una sessione v4 e genera (indice, osservazione, azioni).
+
+    L'osservazione e' quella di fine passo precedente (la coppia che vede
+    la rete in GameEnv); la nave umana legge missile e bomba come keydown
+    (pulse_inputs), come in Game. Con `indices` (insieme di passi) genera
+    solo quei passi: la partita si rigioca comunque tutta, ma
+    l'osservazione si calcola solo dove serve. Solleva ValueError se la
+    sessione non e' rigiocabile con le regole attuali.
+    """
+    if not session_is_replayable(session):
+        raise ValueError("sessione non rigiocabile con le regole attuali "
+                         f"(versione {session.get('version')}, regole "
+                         f"{session.get('rules_version')}, attuali {RULES_VERSION})")
+    world = World(n_ships=1, pulse_inputs=(True,), seed=session['seed'])
+    for i, code in enumerate(session['inputs']):
+        actions = decode_actions(code)
+        if indices is None or i in indices:
+            yield i, world.observation(0), actions
+        if world.step((actions,)):
+            break
+
+
+def replay_score(session):
+    """Score finale rigiocando la sessione (verifica di integrita')."""
+    if not session_is_replayable(session):
+        raise ValueError("sessione non rigiocabile")
+    world = World(n_ships=1, pulse_inputs=(True,), seed=session['seed'])
+    for code in session['inputs']:
+        if world.step((decode_actions(code),)):
+            break
+    return world.score

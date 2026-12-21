@@ -20,11 +20,11 @@ SELFTEST_STEPS = 300
 
 # Risorse che l'eseguibile deve contenere
 _REQUIRED_RESOURCES = (
-    ("assets", "images", "enemies", "enemy_01.png"),
-    ("assets", "images", "player", "ship_01.png"),
+    ("assets", "gfx", "sprites.png"),
+    ("assets", "gfx", "sprites.json"),
+    ("assets", "audio", "manifest.json"),
     ("dashboard", "index.html"),
     ("ai", "neat_config.txt"),
-    ("ai", "best_genome.pkl"),
 )
 
 
@@ -71,7 +71,10 @@ def _init_headless():
 
 
 def run_selftest() -> int:
-    """Risorse, GameEnv per SELFTEST_STEPS passi col sempre-sparo, genoma."""
+    """Risorse, GameEnv per SELFTEST_STEPS passi col sempre-sparo, atlas e
+    renderer su una scena, genoma distribuito (facoltativo: dopo il cambio
+    di osservazione v3 non c'e' ancora un genoma allenato; se c'e' deve
+    essere compatibile)."""
     report = _base_report("game")
     try:
         missing = [os.path.join(*p) for p in _REQUIRED_RESOURCES
@@ -97,27 +100,43 @@ def run_selftest() -> int:
         }
         env_ok = len(obs) == OBS_SIZE and (done or env.frame_count == SELFTEST_STEPS)
 
-        # Genoma distribuito: caricabile e compatibile con la config
+        # Renderer unico su una scena del World (atlas, segnaposto, bloom)
+        import pygame
+        surf = pygame.Surface((640, 360))
+        env2 = GameEnv(render=True, screen=surf)
+        env2.reset(seed=2)
+        for _ in range(120):
+            env2.step(action)
+        report["render"] = {"items": len(env2.view.items(env2.world)),
+                            "atlas_sprites": len(env2.view.atlas.sprites)}
+        render_ok = pygame.transform.average_color(surf)[:3] != (0, 0, 0)
+
+        # Genoma distribuito: se c'e', caricabile e compatibile con la config
         import pickle
         import neat
         from src.game_env import OBS_VERSION
         from src.neat_trainer import compile_network
-        config = neat.Config(neat.DefaultGenome, neat.DefaultReproduction,
-                             neat.DefaultSpeciesSet, neat.DefaultStagnation,
-                             resource_path("ai", "neat_config.txt"))
-        with open(resource_path("ai", "best_genome.pkl"), "rb") as f:
-            genome = pickle.load(f)
-        net = compile_network(genome, config)
-        out = net(obs)
-        report["genome"] = {
-            "key": genome.key,
-            "obs_version": getattr(genome, "obs_version", 1),
-            "outputs": len(out),
-        }
-        genome_ok = (getattr(genome, "obs_version", 1) == OBS_VERSION
-                     and len(out) == config.genome_config.num_outputs)
+        genome_path = resource_path("ai", "best_genome.pkl")
+        if os.path.isfile(genome_path):
+            config = neat.Config(neat.DefaultGenome, neat.DefaultReproduction,
+                                 neat.DefaultSpeciesSet, neat.DefaultStagnation,
+                                 resource_path("ai", "neat_config.txt"))
+            with open(genome_path, "rb") as f:
+                genome = pickle.load(f)
+            net = compile_network(genome, config)
+            out = net(obs)
+            report["genome"] = {
+                "key": genome.key,
+                "obs_version": getattr(genome, "obs_version", 1),
+                "outputs": len(out),
+            }
+            genome_ok = (getattr(genome, "obs_version", 1) == OBS_VERSION
+                         and len(out) == config.genome_config.num_outputs)
+        else:
+            report["genome"] = None
+            genome_ok = True
 
-        report["ok"] = bool(not missing and env_ok and genome_ok)
+        report["ok"] = bool(not missing and env_ok and render_ok and genome_ok)
     except Exception as e:  # l'autodiagnosi riporta qualsiasi errore
         report["error"] = repr(e)
         report["traceback"] = traceback.format_exc()
