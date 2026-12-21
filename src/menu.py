@@ -1,109 +1,154 @@
-"""Menu principale di Yellow Star con selezione modalita'."""
+"""Menu principale provvisorio (640x360, font bitmap, testi in inglese).
+
+La UI definitiva (scene, Title con attract mode, Options...) arriva con M5:
+qui c'e' solo l'adattamento del vecchio menu alla risoluzione logica, con
+lo sfondo City, il logo dell'atlas e l'InputManager (tastiera e gamepad).
+"""
 
 import os
 import pygame
-from settings import SCREEN_WIDTH, SCREEN_HEIGHT
+
+from src import display
+from src import input as inp
+from src import palette as pal
 from src.paths import user_path
 
 BEST_GENOME_PATH = user_path("ai", "best_genome.pkl")
+
+C = pal.COLORS
 
 
 class MainMenu:
     """Menu all'avvio: 4 modalita' di gioco."""
 
     CHOICES = [
-        ("Gioca", "play"),
-        ("Allena AI", "train_headless"),
-        ("Vedi AI che si allena", "train_visual"),
-        ("Gioca con AI", "coop"),
+        ("PLAY", "play"),
+        ("TRAIN AI", "train_headless"),
+        ("WATCH AI TRAIN", "train_visual"),
+        ("PLAY WITH AI", "coop"),
+        ("QUIT", "quit"),
     ]
+    DESCRIPTIONS = {
+        "play": "Your games teach the AI by example",
+        "train_headless": "Fast training in the background, stats only",
+        "train_visual": "Watch the AI play and learn in real time",
+        "coop": "Two ships, one world: fly with the trained AI",
+        "quit": "Back to the desktop",
+    }
 
-    def __init__(self, screen):
+    def __init__(self, screen, audio=None, input_manager=None, city=None):
         self.screen = screen
+        self.logical = screen if screen.get_size() == display.LOGICAL_SIZE else \
+            pygame.Surface(display.LOGICAL_SIZE, 0, screen)
         self.selected = 0
-        self.font_title = pygame.font.Font(None, 80)
-        self.font_option = pygame.font.Font(None, 48)
-        self.font_hint = pygame.font.Font(None, 28)
+        self.audio = audio
+        self.input = input_manager if input_manager is not None else inp.InputManager()
         self.has_saved_genome = os.path.exists(BEST_GENOME_PATH)
+
+        from src.gfx.atlas import default_atlas
+        from src.gfx.bitmap_font import BitmapFont
+        from src.gfx.bloom import Bloom
+        atlas = default_atlas()
+        self.small = BitmapFont(atlas, "small")
+        self.big = BitmapFont(atlas, "display")
+        self.logo = atlas.get("logo")
+        self.city = city
+        if self.city is None:
+            from src.gfx.city import CityBiome
+            self.city = CityBiome(7).build().prepare()
+        self.bloom = Bloom(display.LOGICAL_SIZE)
+        self.emissive = pygame.Surface(display.LOGICAL_SIZE)
+        self.scroll = 0.0
+
+    def _enabled(self, key):
+        return key != "coop" or self.has_saved_genome
+
+    def handle_actions(self, actions):
+        """Azioni premute -> scelta (o None per restare nel menu)."""
+        if inp.UI_FULLSCREEN in actions:
+            display.toggle_fullscreen()
+        if inp.UI_UP in actions:
+            self.selected = (self.selected - 1) % len(self.CHOICES)
+        elif inp.UI_DOWN in actions:
+            self.selected = (self.selected + 1) % len(self.CHOICES)
+        elif inp.UI_CONFIRM in actions or inp.FIRE in actions:
+            choice = self.CHOICES[self.selected][1]
+            if self._enabled(choice):
+                return choice
+        elif inp.UI_BACK in actions:
+            return "quit"
+        return None
 
     def run(self):
         """Esegue il menu. Ritorna 'play', 'train_headless', 'train_visual', 'coop' o 'quit'."""
         clock = pygame.time.Clock()
-
+        if self.audio is not None:
+            self.audio.play_music("title")
         while True:
+            self.input.begin_frame()
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    return 'quit'
-                elif event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_UP:
-                        self.selected = (self.selected - 1) % len(self.CHOICES)
-                    elif event.key == pygame.K_DOWN:
-                        self.selected = (self.selected + 1) % len(self.CHOICES)
-                    elif event.key == pygame.K_RETURN:
-                        choice = self.CHOICES[self.selected][1]
-                        if choice == 'coop' and not self.has_saved_genome:
-                            continue
-                        return choice
-                    elif event.key == pygame.K_ESCAPE:
-                        return 'quit'
-
-            self._draw()
+                    return "quit"
+                choice = self.handle_actions(self.input.handle_event(event))
+                if choice:
+                    return choice
+            choice = self.handle_actions(self.input.poll_stick_navigation())
+            if choice:
+                return choice
+            if self.audio is not None:
+                self.audio.update()
+            self.scroll += 0.75
+            self.draw()
+            display.present(self.screen, self.logical)
             pygame.display.flip()
-            clock.tick(30)
+            clock.tick(60)
 
-    def _draw(self):
-        self.screen.fill((10, 10, 30))
+    def draw(self):
+        s = self.logical
+        self.city.draw(s, self.scroll)
+        s.blit(self._dim(), (0, 0))
+        w = s.get_width()
+        cx = w // 2
 
-        # Titolo
-        title = self.font_title.render("YELLOW STAR", True, (255, 255, 0))
-        self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 180)))
+        # Logo con bloom
+        spr = self.logo
+        lx = cx - spr.size[0] // 2
+        ly = 52
+        s.blit(spr.frames[0], (lx, ly))
+        if spr.emissive[0] is not None:
+            self.emissive.fill((0, 0, 0))
+            self.emissive.blit(spr.emissive[0], (lx, ly))
+            self.bloom.apply(self.emissive, s)
 
-        # Sottotitolo
-        sub = self.font_hint.render("AI Edition", True, (150, 150, 200))
-        self.screen.blit(sub, sub.get_rect(center=(SCREEN_WIDTH // 2, 240)))
-
-        # Opzioni
+        shadow = C["n0"]
         for i, (label, key) in enumerate(self.CHOICES):
+            y = 140 + i * 22
             if i == self.selected:
-                color = (255, 255, 0)
-            elif key == 'coop' and not self.has_saved_genome:
-                color = (80, 80, 80)
+                color = C["ye3"]
+                self.big.render_to(s, (cx - 82, y), ">", color, shadow=shadow)
+            elif not self._enabled(key):
+                color = C["n4"]
             else:
-                color = (180, 180, 180)
+                color = C["n6"]
+            self.big.render_to(s, (cx, y), label, color, shadow=shadow, align="center")
 
-            prefix = "> " if i == self.selected else "  "
-            text = self.font_option.render(f"{prefix}{label}", True, color)
-            y = 310 + i * 60
-            self.screen.blit(text, text.get_rect(center=(SCREEN_WIDTH // 2, y)))
+        key = self.CHOICES[self.selected][1]
+        desc = self.DESCRIPTIONS[key]
+        if key == "coop" and not self.has_saved_genome:
+            desc = "Train the AI first: no compatible genome yet"
+        self.small.render_to(s, (cx, 262), desc, C["cy3"], shadow=shadow, align="center")
+        self.small.render_to(s, (cx, 330), "ARROWS / D-PAD  SELECT    ENTER / A  CONFIRM    F11  FULLSCREEN",
+                             C["n5"], shadow=shadow, align="center")
+        status = "AI GENOME FOUND" if self.has_saved_genome else "NO AI GENOME YET"
+        self.small.render_to(s, (cx, 342), status,
+                             C["gr3"] if self.has_saved_genome else C["or3"],
+                             shadow=shadow, align="center")
 
-        # Descrizioni
-        descriptions = {
-            0: "Gioca con la tastiera (le tue partite insegnano all'AI!)",
-            1: "Training veloce in background, vedi solo le statistiche",
-            2: "Guarda l'AI giocare e imparare in tempo reale",
-            3: "Gioca insieme all'AI: due navi, stesso mondo!"
-               if self.has_saved_genome
-               else "Prima allena l'AI per almeno qualche generazione!",
-        }
-        desc = self.font_hint.render(
-            descriptions[self.selected], True, (130, 130, 160)
-        )
-        self.screen.blit(desc, desc.get_rect(center=(SCREEN_WIDTH // 2, 570)))
+    _dim_surface = None
 
-        # Hint navigazione
-        hint = self.font_hint.render(
-            "SU/GIU per selezionare, INVIO per confermare, ESC per uscire",
-            True, (100, 100, 120)
-        )
-        self.screen.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 630)))
-
-        # Stato genoma
-        if self.has_saved_genome:
-            info = self.font_hint.render(
-                "Genoma AI salvato trovato", True, (80, 200, 80)
-            )
-        else:
-            info = self.font_hint.render(
-                "Nessun genoma AI salvato", True, (200, 150, 80)
-            )
-        self.screen.blit(info, info.get_rect(center=(SCREEN_WIDTH // 2, 665)))
+    def _dim(self):
+        if MainMenu._dim_surface is None:
+            d = pygame.Surface(display.LOGICAL_SIZE, pygame.SRCALPHA)
+            d.fill((0, 0, 0, 120))
+            MainMenu._dim_surface = d
+        return MainMenu._dim_surface

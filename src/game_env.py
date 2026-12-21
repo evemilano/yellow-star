@@ -1,19 +1,21 @@
 """Ambiente di gioco steppabile per il training NEAT.
 
 Wrapper sottile sul nucleo unico `src.sim.world.World` con una nave:
-- reset(seed) risemina il random globale e ritorna l'osservazione iniziale
+- reset(seed) risemina l'RNG privato del World e ritorna l'osservazione
+  iniziale (il random globale non viene toccato)
 - step(actions) avanza di un passo (World.step) e ritorna (obs, reward, done)
-- headless per velocita', rendering opzionale (sfondo + HUD minimo)
+- headless per velocita' (niente immagini, niente eventi); con render=True
+  ascolta gli eventi del World e disegna con il renderer unico
+  (src/gfx/view.py, lo stesso di Game) su una surface logica 640x360,
+  scalata sullo schermo se e' piu' grande (training visuale)
 
-Le regole di gioco stanno solo in World: qui ci sono il reward per passo,
-lo sfondo e il disegno. Gli attributi letti da trainer, golden e strumenti
-(gruppi di sprite, player, level_manager, contatori statistici) restano
-quelli di prima: gruppi e player sono gli stessi oggetti del World, i
-contatori sono proprieta' che leggono World e nave 0.
+Le regole di gioco stanno solo in World: qui ci sono il reward per passo e
+il disegno. Gli attributi letti da trainer, golden e strumenti (gruppi di
+sprite, player, level_manager, contatori statistici) sono gli stessi
+oggetti del World; i contatori sono proprieta' che leggono World e nave 0.
 """
 
 import pygame
-from settings import SCREEN_WIDTH
 from src.sim.obs import (  # noqa: F401  (riesportati: API storica del modulo)
     OBS_VERSION, OBS_SIZE, LANE_HEIGHT, LANE_COUNT, LANE_RANGE, LEVEL_OBS_CAP,
     _lane_danger, _nearest_n, build_observation,
@@ -37,11 +39,13 @@ def _ship_attr(name, ship_name=None):
 class GameEnv:
     """Ambiente di gioco steppabile per AI (una nave del World)."""
 
-    def __init__(self, render=False, screen=None):
+    def __init__(self, render=False, screen=None, fx=True):
         self.render_mode = render
         self.screen = screen
 
-        self.world = World(n_ships=1)
+        # Con il render il World raccoglie gli eventi per effetti ed
+        # esplosioni; senza, emit e' un no-op
+        self.world = World(n_ships=1, listen=render)
         self._ship = self.world.ships[0]
 
         # Stessi oggetti del World, come attributi d'istanza: il golden
@@ -51,18 +55,16 @@ class GameEnv:
         self.enemies = self.world.enemies
         self.asteroids = self.world.asteroids
         self.powerups = self.world.powerups
-        self.explosions = self.world.explosions
         self.enemy_bullets = self.world.enemy_bullets
         self.player = self._ship.player
         self.level_manager = self.world.level_manager
 
-        # Parallasse e font per rendering
-        self._bg = None
-        self._hud_font = None
+        # Renderer unico (atlas, City, bloom, fx): solo con render
+        self.view = None
+        self._canvas = None
         if self.render_mode:
-            from src.parallax import ParallaxBackground
-            self._bg = ParallaxBackground()
-            self._hud_font = pygame.font.Font(None, 36)
+            from src.gfx.view import WorldView
+            self.view = WorldView(bloom=fx, shake=fx, flash=fx, particles=fx)
 
     # Stato del mondo
     frame_count = _world_attr('frame_count')
@@ -110,8 +112,11 @@ class GameEnv:
         return self.world.now_ms()
 
     def reset(self, seed=None):
-        """Reset completo del gioco. Ritorna osservazione iniziale."""
+        """Reset completo del gioco (RNG del World da `seed`). Ritorna
+        l'osservazione iniziale."""
         self.world.reset(seed)
+        if self.view is not None:
+            self.view.reset()
         return self.get_observation()
 
     def step(self, actions, draw=True):
@@ -125,7 +130,7 @@ class GameEnv:
                 'missile': bool
                 'bomb': bool
             draw: con render attivo, False salta il disegno del frame (lo
-                stato avanza comunque, sfondo compreso)
+                stato avanza comunque, effetti e sfondo compresi)
 
         Returns:
             (observation, reward_delta, done)
@@ -146,12 +151,11 @@ class GameEnv:
         prev_upgrades = ship.total_upgrade_levels
         prev_near = ship.near_misses
 
-        # Lo sfondo usa un random.Random proprio: l'ordine rispetto al passo
-        # non tocca la simulazione
-        if self._bg is not None:
-            self._bg.update(1.0, prev_level)
-
         done = world.step((actions,))
+        # Effetti e sfondo hanno RNG propri: ascoltare gli eventi non tocca
+        # la simulazione
+        if self.view is not None:
+            self.view.step(world)
 
         # Reward del passo (segnale separato dalla fitness)
         lives_delta = prev_lives - player.lives
@@ -192,42 +196,23 @@ class GameEnv:
         return self.world.observation(0)
 
     def _draw(self):
-        """Renderizza il frame corrente (solo se render_mode=True)."""
-        if self._bg:
-            self._bg.draw(self.screen)
+        """Renderizza il frame corrente (solo se render_mode=True).
+
+        Disegna a 640x360 (direttamente sullo schermo se ha quella
+        dimensione, altrimenti su una surface logica scalata a interi).
+        """
+        from src import display
+        screen = self.screen
+        if screen.get_size() == display.LOGICAL_SIZE:
+            target = screen
         else:
-            self.screen.fill((10, 10, 30))
-
-        self.bullets.draw(self.screen)
-        self.missiles.draw(self.screen)
-        self.enemy_bullets.draw(self.screen)
-        self.powerups.draw(self.screen)
-        self.enemies.draw(self.screen)
-        self.asteroids.draw(self.screen)
-        self.explosions.draw(self.screen)
-
-        if self.player.visible:
-            self.screen.blit(self.player.image, self.player.rect)
-
-        # HUD minimale
-        font = self._hud_font
-
-        # Vite
-        lives_text = font.render(f"Lives: {self.player.lives}", True, (255, 255, 255))
-        self.screen.blit(lives_text, (10, 10))
-
-        # Score
-        score_text = font.render(f"{self.score}", True, (255, 255, 255))
-        score_rect = score_text.get_rect(topright=(SCREEN_WIDTH - 15, 10))
-        self.screen.blit(score_text, score_rect)
-
-        # Livello
-        level_text = font.render(
-            f"Level {self.level_manager.level}", True, (255, 255, 0)
-        )
-        self.screen.blit(
-            level_text, level_text.get_rect(midtop=(SCREEN_WIDTH // 2, 10))
-        )
+            if self._canvas is None:
+                self._canvas = pygame.Surface(display.LOGICAL_SIZE, 0, screen)
+            target = self._canvas
+        view = self.view
+        view.draw(target, self.world,
+                  overlay=lambda surf: view.draw_hud(surf, self.world))
+        display.present(screen, target)
 
     def close(self):
         """Pulizia risorse."""

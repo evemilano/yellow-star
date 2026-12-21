@@ -1,6 +1,5 @@
 """Sistema di livelli a difficoltà crescente."""
 
-import random
 from settings import (
     ENEMY_SPAWN_DELAY, ENEMY_SPEED_MIN, ENEMY_SPEED_MAX,
     ASTEROID_SPAWN_DELAY, ASTEROID_SPEED_MIN, ASTEROID_SPEED_MAX,
@@ -54,17 +53,18 @@ class LevelManager:
         self.asteroid_spawn_delay = max(800, int(ASTEROID_SPAWN_DELAY / f))
         self.powerup_spawn_delay = min(15000, int(MISSILE_POWERUP_SPAWN_DELAY * f))
 
-        # Velocità nemici: aumenta
-        self.enemy_speed_min = ENEMY_SPEED_MIN + n * 0.4
-        self.enemy_speed_max = ENEMY_SPEED_MAX + n * 0.5
+        # Velocità nemici (px logici per passo): aumenta
+        self.enemy_speed_min = ENEMY_SPEED_MIN + n * 0.2
+        self.enemy_speed_max = ENEMY_SPEED_MAX + n * 0.25
 
         # Velocità asteroidi: aumenta
-        self.asteroid_speed_min = ASTEROID_SPEED_MIN + n * 0.3
-        self.asteroid_speed_max = ASTEROID_SPEED_MAX + n * 0.4
+        self.asteroid_speed_min = ASTEROID_SPEED_MIN + n * 0.15
+        self.asteroid_speed_max = ASTEROID_SPEED_MAX + n * 0.2
 
-        # Dimensione asteroidi: leggermente più grandi
-        self.asteroid_size_min = min(40, ASTEROID_SIZE_MIN + n * 2)
-        self.asteroid_size_max = min(65, ASTEROID_SIZE_MAX + n * 2)
+        # Raggio degli asteroidi (sceglie la classe di taglia): leggermente
+        # più grandi
+        self.asteroid_size_min = min(20, ASTEROID_SIZE_MIN + n)
+        self.asteroid_size_max = min(32, ASTEROID_SIZE_MAX + n)
 
         # Score necessario per il prossimo livello
         if self.level < LEVEL_MAX:
@@ -86,14 +86,15 @@ class LevelManager:
             for stype, base in _BASE_SHOOT_DELAYS.items()
         }
 
-    def pick_shoot_config(self) -> tuple:
-        """Ritorna (shoot_type, delay_ms) per un nemico appena spawnato.
+    def pick_shoot_config(self, rng) -> tuple:
+        """Ritorna (shoot_type, delay_ms) per un nemico appena spawnato,
+        estratti con l'RNG del mondo (`rng`).
         Ritorna ("none", 0) se il nemico non deve sparare."""
         if not self.available_shooter_types:
             return ("none", 0)
-        if random.random() >= self.enemy_shooter_chance:
+        if rng.random() >= self.enemy_shooter_chance:
             return ("none", 0)
-        stype = random.choice(self.available_shooter_types)
+        stype = rng.choice(self.available_shooter_types)
         return (stype, self.shoot_delays[stype])
 
     def check_levelup(self, score: int) -> bool:

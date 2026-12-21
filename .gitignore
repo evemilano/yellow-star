@@ -12,10 +12,14 @@ build/
 *.swp
 *.swo
 *~
+# Classifica personale (schema v2, src/scores.py): non piu' versionata da M2
+scores.json
 scores.json.tmp
 scores.json.bak
+scores_v1.json
 ai/neat-checkpoint-tmp
 ai/*.tmp
+ai/human_sessions/*.tmp
 dashboard/data.js
 dashboard/live.js
 dashboard/*.tmp

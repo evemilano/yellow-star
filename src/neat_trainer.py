@@ -23,11 +23,19 @@ import traceback
 import multiprocessing
 import neat
 import pygame
-from settings import SCREEN_WIDTH, SCREEN_HEIGHT, FPS
+from settings import FPS
+from src import display
 from src.game_env import GameEnv, OBS_VERSION
 from src.ai.controller import decode_actions
+from src.human_recorder import SESSION_VERSION, replay_session, session_is_replayable
+from src.sim.world import RULES_VERSION, NEAR_MISS_DIST
 from src.training_dashboard import TrainingDashboard
 from src.paths import ensure_parent, resource_path, user_path
+
+# La schermata del training usa una finestra non scalata a font di sistema
+# (display.set_trainer_mode); il gioco del training visuale e' disegnato a
+# 640x360 e scalato x2 (GameEnv con render)
+SCREEN_WIDTH, SCREEN_HEIGHT = display.TRAINER_SIZE
 
 # Dati scrivibili in user_path (da sorgente la root del repo); la config NEAT
 # e' una risorsa in sola lettura
@@ -94,7 +102,9 @@ IMITATION_WEIGHT_CAP = 4.0           # peso = min(tetto, ln(1 + score / 1000))
 # salvato con un'altra versione non e' confrontabile e viene ricalcolato;
 # riprendendo un checkpoint di un'altra versione si azzera lo storico di
 # fitness delle specie (vedi NeatTrainer._reset_species_history)
-FITNESS_VERSION = 7
+# 8 (M2, provvisoria): regole v2 a 640x360 (src/sim/world.py RULES_VERSION),
+# near-miss a 30 px; la fitness v8 definitiva arriva con M4
+FITNESS_VERSION = 8
 
 # Validazione del best in due fasi, su episodi interi (MAX_FRAMES_PER_EPISODE,
 # niente early stop, niente imitation) con seed fissi fuori dalla serie del
@@ -148,9 +158,9 @@ FITNESS_COMPONENTS = (
     ('comp_idle', "Inattività", "−15 al secondo",
      "Secondi in cui la nave non si sposta, anche se spinge contro un bordo."),
     ('comp_dodges', "Schivate", "+5 ciascuna",
-     "Nemici o asteroidi passati entro 60 px e usciti senza colpire."),
+     f"Nemici o asteroidi passati entro {NEAR_MISS_DIST} px e usciti senza colpire."),
     ('comp_near_misses', "Passaggi ravvicinati", "+3 ciascuno",
-     "Minacce arrivate entro 60 px dalla nave."),
+     f"Minacce arrivate entro {NEAR_MISS_DIST} px dalla nave."),
     ('comp_pu_approach', "Avvicinamento ai power-up", f"+{PU_APPROACH_WEIGHT} al secondo netto",
      "Saldo dei secondi passati ad avvicinarsi al power-up più vicino (mai negativo)."),
     ('comp_shoot_penalty', "Raffiche sparate", "−0,01 per raffica",
@@ -769,6 +779,11 @@ class NeatTrainer:
         """
         self._headless = headless
         self._training_start_time = time.time()
+        # La finestra di gioco e' logica 640x360 (SCALED): la schermata del
+        # training a font di sistema usa una finestra non scalata, che
+        # main.py riporta a quella di gioco all'uscita
+        if self.screen is not None and self.screen is pygame.display.get_surface():
+            self.screen = display.set_trainer_mode()
         self._init_fonts()
 
         # In headless: popolazione piu' grande per piu' diversita'. Va
@@ -1875,11 +1890,12 @@ class NeatTrainer:
         Usa le IMITATION_TOP_SESSIONS sessioni valide con lo score piu' alto
         (a parita' la piu' recente), ognuna pesata
         min(IMITATION_WEIGHT_CAP, ln(1 + score / 1000)): il tetto impedisce
-        che una sola partita domini il bonus. I file si leggono uno alla volta
-        e di ogni sessione si tengono solo IMITATION_SAMPLES_PER_SESSION frame
-        equidistanti (le sessioni complete occupano decine di MB in RAM).
-        File illeggibili o sessioni malformate (chiavi mancanti, obs di
-        lunghezza diversa da num_inputs) vengono saltati con un avviso.
+        che una sola partita domini il bonus. Le sessioni sono v4 (seed e
+        input per tick, src/human_recorder.py): ognuna si rigioca con le
+        regole attuali e si tengono solo IMITATION_SAMPLES_PER_SESSION passi
+        equidistanti, con l'osservazione ricalcolata. File illeggibili,
+        sessioni di un altro formato o di altre regole (RULES_VERSION) e
+        sessioni malformate vengono saltati con un avviso.
 
         Imposta _imitation_samples, lista di (obs, azione umana, peso) o None
         se non c'e' nessuna sessione valida, _imitation_human_freq (frequenze
@@ -1903,14 +1919,18 @@ class NeatTrainer:
                 with open(filepath, 'rb') as f:
                     session = pickle.load(f)
                 score = float(session['score'])
-                frames = session['frames']
-                obs_version = session.get('obs_version', 1)
-                if obs_version != OBS_VERSION:
-                    raise ValueError(f"osservazione v{obs_version}, attuale v{OBS_VERSION}")
-                n = min(IMITATION_SAMPLES_PER_SESSION, len(frames))
+                # Sessioni v4: seed + input per tick, l'osservazione attuale
+                # si ricalcola rigiocando la partita (stesse regole)
+                if not session_is_replayable(session):
+                    raise ValueError(
+                        f"sessione v{session.get('version', 1)} con regole "
+                        f"{session.get('rules_version')}, attuali v{SESSION_VERSION} "
+                        f"con regole {RULES_VERSION}")
+                total = len(session['inputs'])
+                n = min(IMITATION_SAMPLES_PER_SESSION, total)
+                wanted = {i * total // n for i in range(n)}
                 picked = []
-                for i in range(n):
-                    obs, action = frames[i * len(frames) // n]
+                for _i, obs, action in replay_session(session, wanted):
                     if len(obs) != num_inputs:
                         raise ValueError(f"obs di {len(obs)} valori invece di {num_inputs}")
                     action = {c: action[c] for c in _IMITATION_COMPONENTS}

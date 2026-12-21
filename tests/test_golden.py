@@ -1,7 +1,8 @@
-"""Il GameEnv attuale riproduce il golden registrato (tests/golden/golden_v1.json).
+"""GameEnv riproduce il golden registrato (tests/golden/golden_v2.json).
 
-Rete di sicurezza del refactor del nucleo: deve restare verde bit per bit.
-Se una modifica alle regole e' intenzionale, rigenerare con
+Rete di sicurezza del nucleo: deve restare verde bit per bit. Se una
+modifica alle regole e' intenzionale, incrementare RULES_VERSION
+(src/sim/world.py) e rigenerare con
 `venv/Scripts/python.exe tools/record_golden.py --record`.
 """
 

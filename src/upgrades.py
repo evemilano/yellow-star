@@ -61,7 +61,7 @@ class UpgradeManager:
         return base
 
     def get_bullet_offsets(self) -> list[int]:
-        """Lista di offset Y per i proiettili (rispetto al centro del player).
+        """Lista di offset Y in px logici per i proiettili (rispetto al centro del player).
 
         Il numero di proiettili cresce di 1 ogni 2 livelli (bullet_count, max 5);
         la cadenza dipende da shoot_delay.
@@ -70,13 +70,13 @@ class UpgradeManager:
         if n == 1:
             return [0]
         elif n == 2:
-            return [-8, 8]
+            return [-4, 4]
         elif n == 3:
-            return [-12, 0, 12]
+            return [-6, 0, 6]
         elif n == 4:
-            return [-16, -6, 6, 16]
+            return [-8, -3, 3, 8]
         else:  # n == 5
-            return [-18, -9, 0, 9, 18]
+            return [-9, -4, 0, 4, 9]
 
     # ── Shield ──
 

@@ -1,6 +1,6 @@
 """AudioManager: effetti e musica pre-generati (assets/audio), bus e limiti di voce.
 
-Uso previsto (l'integrazione nel gioco arriva con lo shim di src/sounds.py):
+Uso (il gioco lo collega agli eventi del World con src/sounds.py GameAudio):
 
     from src import audio
     audio.pre_init()          # prima di pygame.init()
@@ -105,6 +105,11 @@ SOUND_DEFS = {
     "game_over": SoundDef(volume=0.9, max_instances=1, steal=True,
                           duck_db=-14.0, duck_hold_ms=3500, pan=False),
 }
+# Sparo per tier dell'arma (assets/audio/sfx/shoot_t1..t6, se presenti nel
+# manifest): stesse regole di "shoot", i tier alti un filo piu' presenti
+for _t in range(1, 7):
+    SOUND_DEFS[f"shoot_t{_t}"] = SoundDef(volume=0.26 + 0.01 * _t, max_instances=3,
+                                          min_interval_ms=45)
 DEFAULT_DEF = SoundDef()
 STINGERS = {"game_over"}
 

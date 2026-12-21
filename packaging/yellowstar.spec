@@ -30,11 +30,14 @@ datas = [
     (_res("assets"), "assets"),
     (_res("dashboard", "index.html"), "dashboard"),
     (_res("ai", "neat_config.txt"), "ai"),
-    (_res("ai", "best_genome.pkl"), "ai"),
-    (_res("ai", "best_genome_meta.json"), "ai"),
     (_res("LICENSE"), "."),
     (_res("THIRD_PARTY_LICENSES.txt"), "."),
 ]
+# Genoma allenato: incluso solo se c'e' (dopo il cambio di osservazione v3
+# manca finche' il training non ne produce uno nuovo)
+for _name in ("best_genome.pkl", "best_genome_meta.json"):
+    if os.path.isfile(_res("ai", _name)):
+        datas.append((_res("ai", _name), "ai"))
 
 # I moduli di src sono importati in modo lazy dentro main(): li elenchiamo
 # comunque tutti per non dipendere dall'analisi del bytecode

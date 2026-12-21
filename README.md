@@ -1,4 +1,4 @@
-# Yellow Star - AI Edition
+# Yellow Star
 
 A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT neuroevolution** pipeline that evolves neural networks to play the game autonomously. Includes human demonstration recording, imitation learning, cooperative human+AI gameplay, and a real-time training dashboard.
 
@@ -29,9 +29,10 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 - [Project Structure](#project-structure)
 - [Configuration Reference](#configuration-reference)
 - [Technical Details](#technical-details)
-  - [Procedural Audio Synthesis](#procedural-audio-synthesis)
-  - [Parallax Rendering](#parallax-rendering)
-  - [Procedural Sprite Generation](#procedural-sprite-generation)
+  - [Display Scaling](#display-scaling)
+  - [Rendering](#rendering)
+  - [Audio](#audio)
+  - [Legacy assets](#legacy-assets)
 - [Requirements](#requirements)
 - [License](#license)
 
@@ -44,11 +45,12 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 - **Imitation Learning**: Human gameplay sessions are recorded and used to guide evolution
 - **Multiprocess Training**: Parallel genome evaluation on `cpu_count - 1` worker processes (headless mode)
 - **Training Dashboard**: An HTML page (opened in the browser when training starts) with the full training history: validation record, population trends, gameplay and behavior metrics, fitness breakdown, species, network complexity, explanations of every metric; plus a summary screen in the game window
-- **Procedural Audio**: All sound effects and background music generated at runtime via waveform synthesis (zero external audio files)
-- **Procedural Sprites**: Enemy ships (pre-generated to PNG by a script), explosions, asteroids, projectiles and power-ups are generated programmatically
-- **Biome Background**: Procedural parallax landscapes (6 surface biomes + a final space biome) with automatic crossfades
+- **640x360 pixel art**: Logical resolution scaled by whole multiples (`pygame.SCALED` + vsync: x2 at 720p, x3 at 1080p), `F11` for fullscreen; a single renderer with a sprite atlas, bloom, screen shake, flash and particles (`src/gfx/`)
+- **Pre-generated Audio**: Sound effects and music are files in `assets/audio/` synthesized by `tools/audio/`, played by an `AudioManager` with voice limits, pan and ducking, driven by simulation events
+- **Neon City background**: 5-layer procedural City biome (`src/gfx/city.py`); the old biome parallax (`src/parallax.py`) is kept but no longer used in game
+- **Keyboard and gamepad**: Abstract input actions (`src/input.py`), pause (`P` / `ESC` / Start)
 - **Upgrade System**: 4 upgrade categories (Engine, Weapon, Shield, Bomb) with 10 levels each
-- **16 Enemy Models + 4 Shooting Behaviors**: Unique pixel-art ships; shooting behaviors unlock with the level and are assigned independently of the model
+- **5 Enemy Archetypes**: Drone, Gunner, Striker, Sniper and Spreader, one per shooting behavior (the final archetype set comes with the endless rules rework)
 - **Dynamic Difficulty**: Exponential scaling across 100 levels
 
 ---
@@ -93,29 +95,30 @@ run.bat
 python main.py
 ```
 
-The main menu presents four options navigable with arrow keys (menu labels are in Italian: *Gioca*, *Allena AI*, *Vedi AI che si allena*, *Gioca con AI*):
+The main menu (provisional, English) offers *Play*, *Train AI*, *Watch AI Train*, *Play with AI* and *Quit*:
 
 | Key | Action |
 |-----|--------|
-| `UP` / `DOWN` | Navigate menu (wraps around) |
-| `ENTER` | Select option |
+| `UP` / `DOWN` (or `W` / `S`, D-pad, left stick) | Navigate menu (wraps around) |
+| `ENTER` / `SPACE` (or gamepad `A`) | Select option |
 | `ESC` / close window | Quit |
+| `F11` | Toggle fullscreen |
 
 ---
 
 ## Game Modes
 
 ### 1. Play (Human)
-Standard keyboard-controlled gameplay. Every game is **recorded** for imitation learning and saved to `ai/human_sessions/` when it ends with a game over (leaving with `ESC` before game over discards the recording). Up to 20 sessions are retained (oldest deleted first).
+Keyboard or gamepad gameplay. Every game is **recorded** for imitation learning (seed + one input byte per simulation step) and saved to `ai/human_sessions/` when it ends with a game over (quitting from the pause menu before game over discards the recording). Up to 20 sessions are retained (oldest deleted first).
 
 ### 2. Train AI (Headless)
-Background NEAT training with no game rendering. Uses **multiprocessing** to evaluate genomes (and to validate the best ones) in parallel on `cpu_count - 1` worker processes; the population size is forced to **200** (`HEADLESS_POP_SIZE`). The game window shows a summary screen (phase and progress, validation record, how the record plays, population fitness trend, species, fitness chart) and the detailed dashboard opens in the browser (see Training Dashboard); neat-python's `StdOutReporter` also prints per-generation statistics to the console. `D` reopens the dashboard; `ESC` or closing the window interrupts training and returns to the menu.
+Background NEAT training with no game rendering. Uses **multiprocessing** to evaluate genomes (and to validate the best ones) in parallel on `cpu_count - 1` worker processes; the population size is forced to **200** (`HEADLESS_POP_SIZE`). The game window (switched to an unscaled 1280x720 window for the system-font statistics screen, back to 640x360 when training stops) shows a summary screen (phase and progress, validation record, how the record plays, population fitness trend, species, fitness chart) and the detailed dashboard opens in the browser (see Training Dashboard); neat-python's `StdOutReporter` also prints per-generation statistics to the console. `D` reopens the dashboard; `ESC` or closing the window interrupts training and returns to the menu.
 
 ### 3. View AI Training (Visual)
-Same NEAT training, but genomes are evaluated serially in the main process with live rendering of each genome playing (biome background, minimal HUD, training overlay). Only 1 frame out of 4 is drawn (`TRAIN_RENDER_SKIP = 4`) and there is no frame-rate cap. Each genome plays the same episodes as in headless mode (same seeds, same fitness). The population size comes from the NEAT config (150 in `ai/neat_config.txt`, also when resuming a headless checkpoint: its first generation still evaluates the restored population). The end-of-generation validation runs in the main process without rendering, with a progress screen.
+Same NEAT training, but genomes are evaluated serially in the main process with live rendering of each genome playing (the game renderer at 640x360 scaled x2: City background, sprites, effects, HUD; plus the training overlay). Only 1 frame out of 4 is drawn (`TRAIN_RENDER_SKIP = 4`) and there is no frame-rate cap. Each genome plays the same episodes as in headless mode (same seeds, same fitness). The population size comes from the NEAT config (150 in `ai/neat_config.txt`, also when resuming a headless checkpoint: its first generation still evaluates the restored population). The end-of-generation validation runs in the main process without rendering, with a progress screen.
 
 ### 4. Coop AI
-Human and a trained AI agent play **simultaneously** on the same screen. Requires a saved `ai/best_genome.pkl` from prior training (otherwise the menu entry is greyed out and `ENTER` on it does nothing). If the file exists but cannot be used (corrupted pickle, or a genome for another observation version or incompatible with `ai/neat_config.txt`), the error is printed to the console and the game starts without the AI ship, showing "Genoma AI non valido: si gioca senza AI" for 5 seconds. Both ships share the game world and the score; each ship has its own lives, upgrades, missiles and bombs, and power-ups go to whichever ship picks them up. The AI ship is tinted blue with an "AI" label. When the AI loses its 3 lives it is removed ("AI eliminata!"); the game ends only when the human loses.
+Human and a trained AI agent play **simultaneously** on the same screen. Requires a saved `ai/best_genome.pkl` from prior training (otherwise the menu entry is greyed out and `ENTER` on it does nothing). If the file exists but cannot be used (corrupted pickle, or a genome for another observation version or incompatible with `ai/neat_config.txt`), the error is printed to the console and the game starts without the AI ship, showing "NO COMPATIBLE AI GENOME - PLAYING SOLO" for 5 seconds. With observation version 3 there is no trained genome yet (the version 2 one is archived in `ai/archive_obs2/`), so Coop is greyed out until the AI is trained again. Both ships share the game world and the score; each ship has its own lives, upgrades, missiles and bombs, and power-ups go to whichever ship picks them up. The AI ship uses the lime-green `ai` sprite variant and its lives are shown bottom right. When the AI loses its 3 lives it is removed ("AI DOWN!"); the game ends only when the human loses. Coop scores go to their own leaderboard table (`endless:normal:coop`).
 
 The AI ship is the second ship of the same simulation core (`World`) used for training, so it plays by exactly the rules it was trained on:
 - each step the network sees the state at the end of the previous step; then both ships (human first) move, shoot and use missile/bomb before enemies, asteroids and bullets move;
@@ -133,30 +136,41 @@ Aimed enemies target the nearest ship still in play at the moment they fire, so 
 
 | Key | Action |
 |-----|--------|
-| `Arrow Keys` | Move (4 directions) |
-| `SPACE` (hold) | Shoot |
-| `M` | Fire missile (one per key press) |
-| `B` | Detonate bomb (one per key press) |
-| `ESC` | Return to main menu |
+| Keyboard | Gamepad | Action |
+|----------|---------|--------|
+| Arrow keys / `WASD` | Left stick / D-pad | Move (4 directions) |
+| `SPACE` / `Z` (hold) | `A` / right trigger (hold) | Shoot |
+| `M` / `X` | `X` / `RB` | Fire missile (one per press) |
+| `B` / `C` | `B` / `LB` | Detonate bomb (one per press) |
+| `P` / `ESC` | Start | Pause; in pause `P` resumes and `ESC` returns to the menu |
+| `F11` | | Toggle fullscreen |
 
-After game over: type a name (max 10 characters, `BACKSPACE` to delete), `ENTER` to save it (non-empty name) to the Top 10 leaderboard, then `ENTER` again to restart.
+Input goes through `InputManager` (`src/input.py`): abstract actions (`MOVE_*`, `FIRE`, `MISSILE`, `BOMB`, `PAUSE` and `UI_*`), keyboard defaults rebindable with `bind`, game controllers through `pygame._sdl2.controller` with a fallback to `pygame.joystick`. `game_actions()` returns the action dict of a ship (with opposite directions held, down and right win).
 
-Each simulation step is a `World.step` (the same one `GameEnv` uses): movement first, then shot, missile and bomb (`M`/`B` presses are collected once per rendered frame and applied at the next step), then the rest of the world moves. Human missiles and bombs follow the key presses (one per press, no minimum interval).
+After game over: type a name (max 10 characters, `BACKSPACE` to delete), `ENTER` to save it (non-empty name) to the Top 10 leaderboard, then `ENTER` again to restart (`ESC` returns to the menu).
 
-- **Speed**: Base 6 px/frame (at 60 FPS), +10% per engine level up to 2x (12 px/frame); fractional speeds are kept with sub-pixel movement, so every engine level is effective
+Each simulation step is a `World.step` (the same one `GameEnv` uses): movement first, then shot, missile and bomb (missile/bomb presses are collected once per rendered frame and applied at the next step), then the rest of the world moves. Human missiles and bombs follow the presses (one per press, no minimum interval). **Pause** and **hit-stop** (5 steps frozen when the human ship loses a life) simply do not call `World.step`: every game timer is in simulation ticks, so they stay frozen.
+
+All distances below are in logical pixels of the 640x360 screen (halved in December 2026 from the former 1280x740 window, rules version 2).
+
+- **Speed**: Base 3 px/frame (at 60 FPS), +10% per engine level up to 2x (6 px/frame); fractional speeds are kept with sub-pixel movement, so every engine level is effective
+- **Hitbox**: fixed 22x10 px (`src/dims.py`), independent of the sprite and of the weapon level
 - **Health**: 3 lives + shield HP (0-5) from shield upgrades; the shield absorbs hits before lives
 - **Invincibility**: 2.0–4.5 seconds after any hit (shield or life): 2 s base, +0.5 s every 2 shield levels
 
 ### Enemies
 
-16 unique pixel-art enemy models (chosen at random) spawn from the right edge and scroll left at 3-6 px/frame (level 1). Four shooting behaviors unlock progressively:
+Enemies spawn from the right edge and scroll left at 1.5-3 px/frame (level 1). The archetype (sprite `kind` and fixed hitbox from `src/dims.py`) follows the shooting behavior; four shooting behaviors unlock progressively:
 
-| Type | Unlock Level | Base Fire Delay | Behavior |
-|------|-------------|------------|----------|
-| **Basic** | 3 | 2200 ms | Straight shot leftward |
-| **Fast** | 4 | 1400 ms | Straight shot, high frequency |
-| **Aimed** | 6 | 2800 ms | Calculates angle to the player (in Coop: the nearest living ship at each shot) |
-| **Burst** | 10 | 3200 ms | 3-bullet spread (-12, 0, +12 degrees) |
+| Type | Archetype (hitbox) | Unlock Level | Base Fire Delay | Behavior |
+|------|-------------------|-------------|------------|----------|
+| None | **Drone** (18x14) | 1 | – | Does not shoot |
+| **Basic** | **Gunner** (22x16) | 3 | 2200 ms | Straight shot leftward |
+| **Fast** | **Striker** (20x12) | 4 | 1400 ms | Straight shot, high frequency |
+| **Aimed** | **Sniper** (22x14) | 6 | 2800 ms | Calculates angle to the player (in Coop: the nearest living ship at each shot) |
+| **Burst** | **Spreader** (26x20) | 10 | 3200 ms | 3-bullet spread (-12, 0, +12 degrees) |
+
+Only the Drone has a final sprite in the atlas so far; the other archetypes, asteroids, the missile and the upgrade pickups are drawn with clean palette placeholders (`src/gfx/placeholder.py`) until their sprites arrive.
 
 Fire delays are divided by the difficulty factor (`1.12 ^ (level - 1)`) with a floor of 600 ms. Enemies only fire once fully on screen, and the first shot is staggered by an extra 0.5-1.5 s.
 
@@ -164,16 +178,16 @@ Shooter probability per enemy is a lookup table indexed by level (`ENEMY_SHOOTER
 
 ### Obstacles
 
-**Asteroids** are procedurally generated irregular polygons (7-10 vertices). Radius ranges from 20-45 px at level 1, growing by 2 px per level up to 40-65 px (reached at level 11). Speed starts at 2-4 px/frame and grows by +0.3 / +0.4 px/frame per level. Asteroids are indestructible except by bombs (bomb level 2+): bullets are absorbed with a spark, and colliding with an asteroid damages the player without destroying it.
+**Asteroids** draw a radius of 10-22 px at level 1, growing by 1 px per level up to 20-32 px (reached at level 11); the radius picks a size class with a fixed hitbox (`asteroid_s` 16x16 below 13 px, `asteroid_m` 24x24, `asteroid_l` 32x32 from 18 px, `asteroid_xl` 40x40 from 24 px). Speed starts at 1-2 px/frame and grows by +0.15 / +0.2 px/frame per level. Asteroids are indestructible except by bombs (bomb level 2+): bullets are absorbed with a spark, and colliding with an asteroid damages the player without destroying it.
 
 ### Power-ups & Upgrades
 
-Enemies destroyed by bullets or missiles have a **15% drop chance** for one of 4 power-up types (chosen uniformly). Kills by bomb or by ramming never drop power-ups. Power-ups drift left at 2 px/frame (clamped only vertically to the screen) and disappear when they leave the screen on the left, like missile pickups.
+Enemies destroyed by bullets or missiles have a **15% drop chance** for one of 4 power-up types (chosen uniformly). Kills by bomb or by ramming never drop power-ups. Power-ups (16x16 hitbox) drift left at 1 px/frame (clamped only vertically to the screen) and disappear when they leave the screen on the left, like missile pickups.
 
 | Type | Color | Icon | Effect |
 |------|-------|------|--------|
-| **Engine** | Green | M | +10% speed per level (max 2x) |
-| **Weapon** | Orange | W | +1 bullet on even levels (max 5); fire delay -15% from level 1, -30% at level 10; changes the player ship sprite |
+| **Engine** | Green | E | +10% speed per level (max 2x) |
+| **Weapon** | Orange | W | +1 bullet on even levels (max 5); fire delay -15% from level 1, -30% at level 10; raises the weapon tier (1-6: level 0, 1-2, 3-4, 5-6, 7-8, 9-10) that picks the ship sprite, the muzzle flash and the shot sound (`shoot_t1`..`shoot_t6` when present) |
 | **Shield** | Blue | S | +1 max shield HP every 2 levels (max 5), refills the shield, +invincibility duration |
 | **Bomb** | Purple | B | +1 bomb (capacity +1 every 2 levels, max 5), unlocks effects |
 
@@ -203,8 +217,8 @@ The fire-delay reduction is persistent: leveling up never slows the fire rate.
 
 ### Weapons
 
-- **Bullets**: 12 px/frame, animated 3-frame sprites with flame trail, 1-5 per volley depending on weapon level. Score: 100 pts/kill
-- **Missiles**: Fly straight to the right at 14 px/frame and pierce through up to 5 enemies they touch (no homing). Score: 150 pts/kill, with explosion and drop chance, including the kills of the frame in which the missile is spent or leaves the screen. Ammo comes from floating missile pickups that spawn from the right edge every 8 s at level 1; the interval is multiplied by the difficulty factor and capped at 15 s (from level 7)
+- **Bullets**: 6 px/frame, 10x4 hitbox, fired from `rect.right + MUZZLE_DX` (2 px), 1-5 per volley depending on weapon level (vertical offsets 0 / ±4 / 0,±6 / ±3,±8 / 0,±4,±9 px). Score: 100 pts/kill
+- **Missiles**: 14x6 hitbox, fly straight to the right at 7 px/frame and pierce through up to 5 enemies they touch (no homing). Score: 150 pts/kill, with explosion and drop chance, including the kills of the frame in which the missile is spent or leaves the screen. Ammo comes from floating missile pickups that spawn from the right edge every 8 s at level 1; the interval is multiplied by the difficulty factor and capped at 15 s (from level 7)
 - **Bombs**: Instant clear of every enemy currently alive and all enemy bullets (plus the unlocks above). Capacity scales with bomb upgrade level (max 5)
 
 ### Level Progression
@@ -225,10 +239,9 @@ Difficulty affects:
 - Asteroid spawn delay: `max(800ms, 2500ms / f)` (floor reached at level 12)
 - Missile pickup interval: `min(15000ms, 8000ms * f)`
 - Enemy fire delay: `max(600ms, base / f)`
-- Enemy speed: `3 + (level - 1) * 0.4` to `6 + (level - 1) * 0.5` px/frame
+- Enemy speed: `1.5 + (level - 1) * 0.2` to `3 + (level - 1) * 0.25` px/frame
 - Asteroid speed and size: see [Obstacles](#obstacles)
 - Shooter probability: table lookup by level
-- Background: from level 90 the scenery switches permanently to space (see [Parallax Rendering](#parallax-rendering))
 
 ---
 
@@ -256,9 +269,9 @@ Difficulty affects:
 │  ┌─────────────────────────────────┐                     │
 │  │          GameEnv                │                     │
 │  │  ┌───────────┐  ┌────────────┐  │                     │
-│  │  │ Game Loop │  │ Observation│  │                     │
-│  │  │ (virtual  │  │ Builder    │  │                     │
-│  │  │  time)    │  │ (28-dim)   │  │                     │
+│  │  │ World     │  │ Observation│  │                     │
+│  │  │ (ticks,   │  │ Builder    │  │                     │
+│  │  │  own RNG) │  │ (28-dim)   │  │                     │
 │  │  └───────────┘  └────────────┘  │                     │
 │  └─────────────────────────────────┘                     │
 │                                                          │
@@ -272,28 +285,28 @@ Difficulty affects:
 └──────────────────────────────────────────────────────────┘
 ```
 
-All game rules live in one simulation core, `World` (`src/sim/world.py`), with one `Ship` per ship (`src/sim/ship.py`: player, own bullets and missiles, bomb field, missile/bomb input state and statistics counters). `World.reset(seed)` starts a game, `World.step(actions)` advances one step with one action dict per ship. Three users share it:
-- `GameEnv` (`src/game_env.py`): a thin training wrapper around a one-ship `World` (`reset(seed)` / `step(actions) -> (obs, reward, done)`), adding only the per-step reward and, with `render=True`, the background and a minimal HUD;
-- `Game` (`src/game.py`) single player: a one-ship `World` driven by the keyboard;
+All game rules live in one simulation core, `World` (`src/sim/world.py`), with one `Ship` per ship (`src/sim/ship.py`: player, own bullets and missiles, bomb field, missile/bomb input state and statistics counters). `World.reset(seed)` starts a game, `World.step(actions)` advances one step with one action dict per ship. Time is an integer `tick` (`now_ms()` = `tick × 1000 / FPS` is passed to the entities, no global clock), randomness comes from the private `world.rng = random.Random(seed)` (the global `random` is never read or reseeded), and cosmetic variants come from spawn counters without consuming RNG. Entities are pure rectangles with a `kind` and a `variant` (`src/dims.py` holds the fixed hitboxes): the simulation loads no images. Each step fills `world.events` with `(type, x, y, ship, data)` tuples (`shot_fired`, `enemy_killed` with its cause, `ship_hit`, `shield_hit`/`shield_break`, `bomb_used`, `pickup_collected`, `level_up`, `game_over`, ...); with nobody listening (`listen=False`, headless training) `emit` is a no-op. Three users share it:
+- `GameEnv` (`src/game_env.py`): a thin training wrapper around a one-ship `World` (`reset(seed)` / `step(actions) -> (obs, reward, done)`), adding only the per-step reward and, with `render=True`, the same renderer as the game (`WorldView`);
+- `Game` (`src/game.py`) single player: a one-ship `World` driven by `InputManager`;
 - `Game` coop: a two-ship `World`, the second ship driven by the network through `NetworkController` (`src/ai/controller.py`, the only decoder of the network outputs).
 
-`Game` keeps audio, HUD, messages, background and leaderboard outside the core and reacts to the counters that changed during the step. `tools/record_golden.py --check` replays 24 recorded episodes (8 seeds × 3 policies) and checks the state hash every second of game time bit for bit, so a rule change cannot slip in unnoticed.
+Rendering, effects, audio, HUD, hit-stop and pause stay outside the core: `WorldView` (`src/gfx/view.py`) turns the entities into sprite items for `Renderer` (`src/gfx/renderer.py`: atlas sprites centred on the hitbox, emissive layer and bloom, palette placeholders for kinds without a sprite) and turns events into explosions, particles, shake and flash (with their own RNG); `GameAudio` (`src/sounds.py`) turns events into sound effects. A test checks that the state hash is identical with rendering, events, effects and bloom on or off. `tools/record_golden.py --check` replays 24 recorded episodes (8 seeds × 3 policies: random, always-shoot and the hand-written threshold policy) and checks the state hash every second of game time bit for bit, so a rule change cannot slip in unnoticed; another test replays episodes in separate processes and gets the same hashes.
 
-The simulation advances in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each `GameEnv.step()` is one step, while `Game.run()` accumulates real time and runs one step per elapsed `1000 / FPS` ms (at most 5 per rendered frame; after a stall the excess time is dropped, so the game slows down instead of letting entities jump through each other). Entities keep a sub-pixel remainder and move their rect by `round()`, so fractional speeds (enemies, asteroids, angled enemy bullets, engine upgrades) are not truncated: effective speeds match the declared values and are identical in play and in training. Game timers (spawns, cooldowns, invincibility) use virtual time everywhere: during `World.step()` `pygame.time.get_ticks()` returns `frame_count × 1000 / FPS`.
+The simulation advances in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each `GameEnv.step()` is one step, while `Game.run()` accumulates real time and runs one step per elapsed `1000 / FPS` ms (at most 5 per rendered frame; after a stall the excess time is dropped, so the game slows down instead of letting entities jump through each other). Entities keep a sub-pixel remainder and move their rect by `round()`, so fractional speeds (enemies, asteroids, angled enemy bullets, engine upgrades) are not truncated: effective speeds match the declared values and are identical in play and in training. Game timers (spawns, cooldowns, invincibility) use the world's ticks everywhere.
 
 ### Neural Network I/O
 
-**28 Inputs** (observation layout version 2, `OBS_VERSION` / `OBS_SIZE` in `src/game_env.py`; built by `build_observation()`, shared by `GameEnv`, `HumanRecorder` and the Coop AI ship; positions are divided by the screen size, other values are scaled to 0-1, missing entities are zero-padded):
+**28 Inputs** (observation layout version 3, `OBS_VERSION` / `OBS_SIZE` in `src/sim/obs.py`; built by `build_observation()`, shared by `GameEnv`, session replay and the Coop AI ship; positions are divided by the logical screen size 640x360, other values are scaled to 0-1, missing entities are zero-padded). Version 3 keeps the version 2 layout on the 640x360 world (halved speeds, fixed hitboxes, 20 px lanes): the values mean something else, so version 2 genomes cannot be reused; a 36-input version 3 is planned with the AI rework:
 
 | Group | Inputs | Description |
 |-------|--------|-------------|
 | Player state | 12 | Position (x, y), lives, shield HP / max, invincibility flag, missiles (capped at 3), bombs (capped at 3), level (capped at 20), shoot cooldown, weapon/engine/shield upgrade levels |
-| Lane danger | 7 | Horizontal bands `LANE_HEIGHT` (40 px) high, centred on the ship (lane 0) and 3 above / 3 below: proximity 0-1 (`1 - gap / (SCREEN_WIDTH / 2)`, 1 when already overlapping) of the closest enemy, asteroid or enemy bullet in the band that has not yet passed the ship; bands outside the screen read 1 (blocked). Enemies and asteroids move only horizontally, so a threat stays in its lane |
+| Lane danger | 7 | Horizontal bands `LANE_HEIGHT` (20 px) high, centred on the ship (lane 0) and 3 above / 3 below: proximity 0-1 (`1 - gap / (SCREEN_WIDTH / 2)`, 1 when already overlapping) of the closest enemy, asteroid or enemy bullet in the band that has not yet passed the ship; bands outside the screen read 1 (blocked). Enemies and asteroids move only horizontally, so a threat stays in its lane |
 | 2 nearest enemies | 4 | Relative dx, dy (aiming) |
 | Nearest upgrade power-up | 3 | Present flag, relative dx, dy (weapon/engine/shield drops only) |
 | Nearest missile pickup | 2 | Relative dx, dy |
 
-Version 1 (52 inputs: 3 nearest enemies, asteroids and bullets by distance with dx, dy, speed and size, one power-up of any kind) left "is something coming at me in my lane?" to the network: after ~800 generations the population still sat at the left edge, read a median of 6-14 inputs and collected ~1 power-up per game. A hand-written threshold policy that reads only the version 2 vector scores 8427 points and survives 171 s on average (24 fresh seeds, 12 power-ups per game), against 3482 points and 60 s for the best version 1 genome. Genomes, checkpoints and human sessions carry the observation version (`genome.obs_version`, the checkpoint config's `obs_version`, the session's `obs_version`): those of another version are ignored by the trainer and refused by Coop mode. The version 1 state was moved to `ai/archive_obs1/`.
+Version 1 (52 inputs: 3 nearest enemies, asteroids and bullets by distance with dx, dy, speed and size, one power-up of any kind) left "is something coming at me in my lane?" to the network: after ~800 generations the population still sat at the left edge, read a median of 6-14 inputs and collected ~1 power-up per game. A hand-written threshold policy that reads only the version 2 vector scores 8427 points and survives 171 s on average (24 fresh seeds, 12 power-ups per game), against 3482 points and 60 s for the best version 1 genome. Genomes, checkpoints and human sessions carry the observation version (`genome.obs_version`, the checkpoint config's `obs_version`, the session's `obs_version`): those of another version are ignored by the trainer and refused by Coop mode. The version 1 state was moved to `ai/archive_obs1/`, the version 2 state (checkpoints, `best_genome.pkl` and sidecar, history, human session) to `ai/archive_obs2/`. On the version 3 vector the same kind of threshold policy (`threshold_policy` in `src/ai/controller.py`) scores about 8000 points and mostly survives the 300 s cap.
 
 **5 Outputs** (decoded by `decode_actions` in `src/ai/controller.py`, for training and for the Coop AI ship):
 
@@ -326,18 +339,18 @@ fitness = enemies_killed × 50          # bullet kills
         - shield_hits × 15
         - shield_breaks × 120
         - idle_seconds × 15            # time in which the ship did not move
-        + near_misses × 3              # sprites that came within 60 px
+        + near_misses × 3              # sprites that came within 30 px
         + max(0, approach_seconds) × 10 # PU_APPROACH_WEIGHT (3 up to version 4): net time spent moving towards the nearest power-up
         - shots_fired × 0.01
 ```
 
-`FITNESS_VERSION` (currently 7: version 6 is this formula with observation version 2, version 7 raised the episode cap from 180 s to 300 s) identifies this formula together with the `GameEnv` rules and the validation suites; it must be incremented whenever any of them changes (see Checkpointing & Persistence).
+`FITNESS_VERSION` (currently 8, provisional: the same formula on the 640x360 rules version 2 with near-misses at 30 px; version 6 is this formula with observation version 2, version 7 raised the episode cap from 180 s to 300 s) identifies this formula together with the `GameEnv` rules and the validation suites; it must be incremented whenever any of them changes (see Checkpointing & Persistence).
 
 How the counters are measured (per ship, in `World`; `GameEnv` exposes those of its ship):
 - **Kills**: `enemies_killed` counts bullet kills, `missile_kills` the kills of every missile (counted on the snapshot taken before `missiles.update()`, so the kills of the frame in which a missile is spent or leaves the screen are included), `bomb_kills` the enemies cleared by a bomb.
 - **Idle**: a frame is idle when the ship's rect did not change after the movement and the screen clamp, so holding a direction against an edge counts as idle.
 - **Power-up approach**: a net counter: `+1` for a frame in which the ship's own movement brings it closer to the nearest power-up, `-1` for a frame in which it moves it away, measured against the power-up's position before it drifts (power-ups drifting towards a still ship do not count). Oscillating near a power-up therefore earns nothing; the fitness uses the balance clipped at 0.
-- **Near-miss**: an enemy, asteroid or enemy bullet counts once, the first time its center comes within 60 px of the ship's center (the mark is a per-ship bit stored on the sprite).
+- **Near-miss**: an enemy, asteroid or enemy bullet counts once, the first time its center comes within 30 px of the ship's center (the mark is a per-ship bit stored on the sprite).
 - **Dodges**: an enemy or asteroid that leaves the screen after a near-miss without having hit the ship; enemies destroyed by any weapon or by ramming never count, nor do asteroids that hit the ship.
 
 Fitness is not clipped at 0. `shots_fired` counts volleys, `shots_hit` counts bullets that hit at least one enemy. A genome whose evaluation raises an exception gets a fitness of -10000 (with no imitation bonus) and the traceback is printed to the console. The imitation bonus (below) is added on top.
@@ -350,27 +363,22 @@ Fitness is not clipped at 0. `shots_fired` counts volleys, `shots_hit` counts bu
 - Shield: `-15` per shield hit, `-60` per shield break
 - Pickups: `+10` per upgrade power-up, `+5` per missile pickup, `+5` per upgrade level gained
 - Level up: `+level² × 5`
-- Near-miss bonus: `+3.0` the first time an enemy, asteroid or enemy bullet comes within 60 px of the player
+- Near-miss bonus: `+3.0` the first time an enemy, asteroid or enemy bullet comes within 30 px of the player
 - Power-up approach: `+0.1` per frame in which the ship moves closer to the nearest power-up, `-0.1` per frame in which it moves away
 
 **Early termination** (constants in seconds converted with `FPS`, `EARLY_STOP_*`, shared by headless workers and visual mode through `_early_stop()`): from 6 s (`EARLY_STOP_MIN_FRAME`, 360 frames) the episode is checked every 5 s (`EARLY_STOP_INTERVAL`, 300 frames), i.e. at frame 600, 900, 1200, … The genome is stopped if, from generation 10 (`EARLY_STOP_LIVES_GEN`), it has lost 2 of its 3 lives (`EARLY_STOP_MAX_LIVES_LOST`), or if it has been idle (not moving, edges included) for at least 70% of the frames (`EARLY_STOP_IDLE_RATIO`). Validation episodes have no early termination.
 
 ### Imitation Learning
 
-Human gameplay is recorded during **Play** mode only via the `HumanRecorder` class (one frame per simulation step). Coop games are not recorded; sessions recorded in Coop by earlier versions (indistinguishable, no flag) are still in `ai/human_sessions/` until rotation removes them.
+Human gameplay is recorded during **Play** mode only via the `HumanRecorder` class (one input byte per simulation step: pause and hit-stop record nothing). Coop games are not recorded.
 
-**Recording format** (per frame):
-```python
-(observation_28dim, action_dict)  # action = {vertical, horizontal, shoot, missile, bomb}
-```
+**Recording format** (session version 4): the seed of the game, the rules version (`RULES_VERSION` of `World`) and, for every step, the action dict the `World` received, packed in one byte (vertical and horizontal 2 bits each, shoot, missile, bomb). No observations are stored: `replay_session()` replays the game with the same seed and inputs and rebuilds the observation of the end of the previous step, the pair the network sees in `GameEnv`. A session therefore stays usable for any observation layout as long as the rules do not change; sessions of another rules version (or of the old formats 1-3, archived with their observation in `ai/archive_obs1/` and `ai/archive_obs2/`) are skipped. A test replays a recorded session and gets the same score, and the same observations in `GameEnv`.
 
-Each pair is the same one the network sees in `GameEnv`: the observation is the state at the end of the previous step (`Game._pending_obs`, captured at the end of `_update`, at game start and at restart), the action is what the human does in this step. With opposite keys held, the recorded direction is the one the ship actually moves in (down and right win): the recorder and the game use the same `keyboard_actions` mapping. A test replays a recorded session in `GameEnv` and gets the same observations and final score.
-
-**Sessions stored**: `ai/human_sessions/session_{timestamp}.pkl`, a dict `{frames, score, num_frames, timestamp, version}`, written at game over (max 20 retained). Sessions without `version` (version 1, recorded before October 2026) pair the action with the observation taken after that step's shot, missile and bomb, and with opposite keys held record the direction opposite to the movement; they are still used.
+**Sessions stored**: `ai/human_sessions/session_{timestamp}.pkl`, a dict `{version, rules_version, seed, inputs, score, num_frames, timestamp, obs_version}`, written atomically at game over (max 20 retained).
 
 **Bonus application** (from generation 10, `IMITATION_START_GEN`, computed for every genome: in headless mode by the worker process right after the episodes, in visual mode in the main process):
-1. Load the human sessions once per training run, before the worker pool is created, and use the 5 valid sessions with the highest score (`IMITATION_TOP_SESSIONS`; ties go to the most recent), each weighted by `min(4, ln(1 + score / 1000))`, so that no single game dominates; unreadable or malformed sessions are skipped with a warning
-2. Keep 200 evenly spaced frames per session (`IMITATION_SAMPLES_PER_SESSION`; fewer if the session is shorter); only these are kept in memory and passed to the workers
+1. Load the human sessions once per training run, before the worker pool is created, and use the 5 valid sessions with the highest score (`IMITATION_TOP_SESSIONS`; ties go to the most recent), each weighted by `min(4, ln(1 + score / 1000))`, so that no single game dominates; unreadable, malformed or non-replayable sessions are skipped with a warning
+2. Replay each session and keep 200 evenly spaced steps (`IMITATION_SAMPLES_PER_SESSION`; fewer if the session is shorter), computing the observation only there; only these are kept in memory and passed to the workers
 3. Feed each observation to the evolved network
 4. Compare the network's decoded action with the recorded human action on movement and shooting only: movement axes 1 (match) / 0.5 (off by one) / 0 (opposite), shoot 1 if equal; average → 0-1. Missile and bomb are excluded: human presses are so rare that comparing them would only reward never using them
 5. Subtract the similarity expected by chance: `sim_chance` is the similarity that a policy with the genome's own action frequencies would get if it ignored the observation (weighted Cohen's kappa, computed from the genome's and the humans' weighted action frequencies)
@@ -475,8 +483,9 @@ The former injection of fresh/mutated genomes on fitness plateaus was removed: i
 | `ai/best_genome.pkl` | Pickle | The genome with the best confirmation mean (used for Coop mode) |
 | `ai/best_genome_meta.json` | JSON | Validation record of `best_genome.pkl` on the confirmation suite: `validation_mean`, per-seed fitness, mean statistics (`validation_stats`), `validation_seeds` (the confirmation seeds), `max_frames`, `fitness_version`, `genome_key`, generation, timestamp |
 | `ai/training_history.jsonl` | JSON Lines | One line per evaluated generation, read by the training dashboard (see Training Dashboard) |
-| `ai/human_sessions/session_*.pkl` | Pickle | Recorded human (observation, action) frame pairs + final score + format version |
-| `scores.json` | JSON | Top-10 human player leaderboard (`name`, `score`), UTF-8, written atomically (temporary file + `os.replace`). A missing, empty or invalid file reads as an empty leaderboard (malformed entries are skipped); an unparsable file is renamed to `scores.json.bak` before the next save; if the file cannot be written the score is not saved and the game goes on |
+| `ai/human_sessions/session_*.pkl` | Pickle | Session version 4: `{version, rules_version, seed, inputs, score, num_frames, timestamp, obs_version}`, `inputs` one byte per step |
+| `ai/archive_obs1/`, `ai/archive_obs2/` | | State of the previous observation versions (not used at run time) |
+| `scores.json` | JSON | Leaderboards, schema 2: `{"version": 2, "tables": {"endless:normal:solo": [...], "endless:normal:coop": [...]}}`, top 10 per table (`name`, `score`), UTF-8, written atomically (temporary file + `os.replace`). Personal data, **not versioned** (ignored by git; from the executable it lives in `%LOCALAPPDATA%\YellowStar`). A version 1 file (one list) is migrated once into `endless:normal:solo` and copied to `scores_v1.json`. A missing, empty or invalid file reads as empty leaderboards (malformed entries are skipped); an unparsable file is renamed to `scores.json.bak` before the next save; if the file cannot be written the score is not saved and the game goes on |
 
 Checkpoints are saved every 10 generations by `_RollingCheckpointer` (the first one right after the first generation of a resumed run), and also when training is interrupted with `ESC`, by closing the window or with Ctrl+C, if at least one generation was completed in the session. Each checkpoint is written to a temporary file (`neat-checkpoint-tmp`) and renamed, so an interrupted write never leaves a truncated checkpoint; the rotation keeps the 2 most recent up to the one just saved (`MAX_CHECKPOINTS = 2`). On startup the readable checkpoint with the highest generation is resumed: unreadable files are skipped with a warning and non-numeric suffixes (e.g. `.bak`) are ignored.
 
@@ -492,7 +501,7 @@ Yellow-Star/
 ├── settings.py              # All game constants and configuration values
 ├── requirements.txt         # Python dependencies
 ├── run.bat                  # Windows launcher (activates venv + runs main.py)
-├── scores.json              # Persistent leaderboard (top 10)
+├── scores.json              # Leaderboards (schema 2, generated, not versioned)
 ├── generate_enemies.py      # Utility: procedurally generates 16 enemy sprites (overwrites the PNGs)
 ├── CLAUDE.md                # Guidance for Claude Code (commands, architecture notes)
 ├── dashboard/
@@ -505,40 +514,47 @@ Yellow-Star/
 │   │   ├── ship.py          # Ship — per-ship state and statistics counters
 │   │   └── obs.py           # build_observation — the 28-value network input
 │   ├── ai/
-│   │   └── controller.py    # decode_actions, NetworkController, keyboard_actions
-│   ├── game.py              # Playable game on World: input, audio, HUD, leaderboard, coop AI
-│   ├── player.py            # Player sprite, movement, shooting, shield/bomb logic
-│   ├── enemy.py             # Enemy sprites, 4 shooting behaviors
-│   ├── bullet.py            # Player bullet sprite with animated flame trail
+│   │   └── controller.py    # decode_actions, NetworkController, threshold_policy
+│   ├── gfx/                 # Renderer, atlas, bitmap font, bloom, fx, City biome,
+│   │                        # view.py (WorldView: world + events -> frame), placeholder.py
+│   ├── dims.py              # Fixed hitboxes per entity kind (logical px)
+│   ├── display.py           # 640x360 SCALED + vsync display, F11 fullscreen
+│   ├── input.py             # InputManager: keyboard + gamepad -> abstract actions
+│   ├── audio.py             # AudioManager: pre-generated SFX and music, buses, ducking
+│   ├── game.py              # Playable game on World: input, listeners, pause, hit-stop, HUD
+│   ├── player.py            # Player rect, movement, shooting, shield/bomb logic
+│   ├── enemy.py             # Enemy rect, archetype, 4 shooting behaviors
+│   ├── bullet.py            # Player bullet rect
 │   ├── enemy_bullet.py      # Enemy projectile with angle-based movement
 │   ├── missile.py           # Piercing missile + missile power-up collectible
-│   ├── asteroid.py          # Procedural polygon asteroid
-│   ├── explosion.py         # 7-frame procedural explosion animation
+│   ├── asteroid.py          # Asteroid rect with size class
+│   ├── explosion.py         # Old procedural explosion (unused since the renderer effects)
 │   ├── powerup.py           # 4 power-up types (Engine, Weapon, Shield, Bomb)
 │   ├── upgrades.py          # UpgradeManager — 4 categories × 10 levels
 │   ├── level.py             # LevelManager — score thresholds, difficulty scaling
-│   ├── menu.py              # Main menu with 4 mode options
-│   ├── parallax.py          # Biome-based parallax background (6 surface biomes + space)
-│   ├── scores.py            # JSON leaderboard persistence
-│   ├── sounds.py            # Procedural audio synthesis (SFX + BGM)
-│   ├── ship_sprites.py      # Player ship sprite loading (10 variants, one per weapon level)
+│   ├── menu.py              # Provisional main menu (640x360, bitmap font)
+│   ├── parallax.py          # Old biome parallax background (unused in game)
+│   ├── scores.py            # Leaderboards, schema 2 with migration
+│   ├── sounds.py            # GameAudio: simulation events -> sound effects
+│   ├── ship_sprites.py      # Old player ship sprites (unused)
 │   ├── game_env.py          # GameEnv — training wrapper on World, per-step reward
 │   ├── neat_trainer.py      # NeatTrainer — evolution loop, multiprocessing, summary screen
 │   ├── training_dashboard.py  # History and live state for the HTML dashboard
-│   └── human_recorder.py    # Records human gameplay sessions for imitation learning
+│   └── human_recorder.py    # Records sessions (seed + inputs) and replays them
 │
 ├── ai/
 │   ├── neat_config.txt      # NEAT hyperparameter configuration
-│   ├── best_genome.pkl      # Best validated genome (for Coop mode)
+│   ├── best_genome.pkl      # Best validated genome (for Coop mode, created by training)
 │   ├── best_genome_meta.json  # Validation record of best_genome.pkl (created by training)
 │   ├── training_history.jsonl # Per-generation training history (created by training)
 │   ├── neat-checkpoint-*    # Population checkpoints (every 10 generations, last 2 kept)
-│   └── human_sessions/      # Recorded human play sessions (.pkl)
+│   ├── human_sessions/      # Recorded human play sessions (.pkl, version 4)
+│   └── archive_obs1/, archive_obs2/  # State of the previous observation versions
 │
 └── assets/
-    └── images/
-        ├── player/          # 10 player ship sprites (ship_01.png - ship_10.png)
-        └── enemies/         # 16 enemy ship sprites (enemy_01.png - enemy_16.png)
+    ├── gfx/                 # Sprite atlas (sprites.png, emissive page, sprites.json), icons
+    ├── audio/               # Pre-generated SFX (.wav) and music (.ogg) with manifest.json
+    └── images/              # Old PNG sprites (no longer loaded by the game)
 ```
 
 ---
@@ -551,16 +567,15 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `SCREEN_WIDTH` | 1280 | Window width in pixels |
-| `SCREEN_HEIGHT` | 740 | Window height in pixels |
+| `SCREEN_WIDTH` | 640 | Logical width in pixels (the window is an integer multiple) |
+| `SCREEN_HEIGHT` | 360 | Logical height in pixels |
 | `FPS` | 60 | Target frame rate and simulation step (`1000 / FPS` ms) of both the game and the training virtual clock |
 
 ### Player
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `PLAYER_SPEED` | 6 | Base movement speed (px/frame) |
-| `PLAYER_SIZE` | (96, 40) | Imported but not used: the ship size comes from `ship_sprites.py` (58-130 px wide) |
+| `PLAYER_SPEED` | 3 | Base movement speed (px/frame) |
 | `PLAYER_SHOOT_DELAY` | 250 | Base milliseconds between shots |
 | `PLAYER_LIVES` | 3 | Starting lives |
 | `PLAYER_INVINCIBLE_TIME` | 2000 | Base post-hit invincibility (ms) |
@@ -569,8 +584,7 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `ENEMY_SPEED_MIN / MAX` | 3 / 6 | Base speed range (px/frame) |
-| `ENEMY_MODELS` | 16 | Number of unique enemy sprites |
+| `ENEMY_SPEED_MIN / MAX` | 1.5 / 3 | Base speed range (px/frame) |
 | `ENEMY_SPAWN_DELAY` | 1200 | Base spawn interval (ms) |
 | `ENEMY_SHOOT_DELAY_*` | 1400-3200 | Base per-type fire rates (ms) |
 | `ENEMY_BURST_ANGLES` | (-12, 0, 12) | Burst spread (degrees) |
@@ -581,9 +595,9 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `BULLET_SPEED` | 12 | Player bullet speed (px/frame) |
-| `ENEMY_BULLET_SPEED` | 7 | Enemy bullet speed (px/frame) |
-| `MISSILE_SPEED` | 14 | Missile speed (px/frame) |
+| `BULLET_SPEED` | 6 | Player bullet speed (px/frame) |
+| `ENEMY_BULLET_SPEED` | 3.5 | Enemy bullet speed (px/frame) |
+| `MISSILE_SPEED` | 7 | Missile speed (px/frame) |
 | `MISSILE_KILL_COUNT` | 5 | Max enemies destroyed per missile |
 | `MISSILE_POWERUP_SPAWN_DELAY` | 8000 | Base missile pickup interval (ms), capped at 15000 by `LevelManager` |
 
@@ -601,7 +615,7 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 | Constant | Value | Description |
 |----------|-------|-------------|
 | `POWERUP_DROP_CHANCE` | 0.15 | 15% drop on enemy kill (bullet or missile) |
-| `POWERUP_SPEED` | 2 | Drift speed (px/frame); the power-up disappears past the left edge |
+| `POWERUP_SPEED` | 1 | Drift speed (px/frame); the power-up disappears past the left edge |
 | `BOMB_FREEZE_DURATION` | 1000 | Spawn freeze on bomb (ms) |
 | `BOMB_FIELD_DURATION` | 2000 | Protective field on lv10 bomb (ms) |
 
@@ -609,59 +623,28 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 
 ## Technical Details
 
-### Procedural Audio Synthesis
+### Display Scaling
 
-The `SoundManager` generates **all audio at runtime** using waveform math (44.1 kHz, 16 mixer channels) — no external audio files are needed. Audio is used only in Play and Coop modes, not during training. If the mixer cannot be initialized (no audio device), the game runs muted.
+`src/display.py` opens the window at the logical resolution 640x360 with `pygame.SCALED` and vsync (SDL picks the whole scale factor: x2 in a 1280x720 window, x3 in 1080p fullscreen) and sets `SDL_WINDOWS_DPI_AWARENESS=permonitorv2` and nearest scaling before `pygame.init()`. `F11` toggles fullscreen; going back to a window restores the window size saved before the toggle (SDL would leave it as large as the desktop), and the toggle is ignored where it is not supported (dummy video driver). Measurements are in `docs/spikes/display_640x360.md`.
 
-**Sound effects** (10 unique effects):
+### Rendering
 
-| Effect | Duration | Synthesis Technique |
-|--------|----------|-------------------|
-| Shoot | 0.12s | Frequency sweep 1200→480 Hz + square wave |
-| Explosion | 0.45s | Filtered noise + 60 Hz sub-bass boom + 200→83 Hz mid tone |
-| Power-up | 0.35s | 4-note ascending arpeggio (C5-E5-G5-C6) |
-| Player Hit | 0.3s | Impact noise + 400→100 Hz descending tone |
-| Game Over | 1.2s | 3 descending notes (E4-C4-A3), triangle + sine |
-| Missile Launch | 0.25s | 200→950 Hz rising tone + filtered noise |
-| Bomb | 0.8s | Dual sub-bass (40+80 Hz) + crunch noise |
-| Level Up | 0.5s | 5-note fanfare (C5-E5-G5-C6-E6) |
-| Shield Hit | 0.2s | Metallic harmonics (800+1600+2400 Hz) + 3200 Hz initial ting |
-| Shield Break | 0.5s | Glass noise + 1200→200 Hz sweep |
+`Game` and `GameEnv(render=True)` draw with the same `WorldView` (`src/gfx/view.py`) on a 640x360 surface:
+- `Renderer` (`src/gfx/renderer.py`) takes items `(kind, rect, variant, frame)` and centres each sprite of the atlas (`assets/gfx/sprites.png`, built by `tools/build_assets.py`) on the entity's hitbox; emissive pixels go to a second buffer that the bloom (1/4 resolution) adds back as a glow. Kinds without a sprite yet are drawn with palette placeholders (`src/gfx/placeholder.py`: dark fill and emissive outline, built once per kind and size);
+- the player ship sprite follows the weapon tier (`ship_t1`..`ship_t6` when present in the atlas), banks with the vertical movement, uses the `ai` variant for the Coop ship and a white `flash` variant right after a hit;
+- explosions are renderer effects triggered by `enemy_killed` / `asteroid_destroyed` / `game_over` events (the `explosion_m` sprite plus particles), not simulation sprites; shake, flash and particles (`src/gfx/fx.py`) have their own RNG and can be switched off (`WorldView(bloom=..., shake=..., flash=..., particles=...)`);
+- the background is the neon City biome (`src/gfx/city.py`, 5 layers, own RNG); shield bubble, bomb field and the dark veil of pause and game over are pre-rendered, so drawing a frame allocates no surfaces. A full game frame takes about 1.7 ms on average (2.7 ms p95) on the development machine;
+- the HUD uses the bitmap fonts of the atlas (`src/gfx/bitmap_font.py`): score and hi-score, level, upgrade levels, lives, shield, missiles and bombs, AI lives in Coop.
 
-**Background music**: ~17.5-second loop (8 bars at 110 BPM) in Am (Am-F-C-G, played twice), looping on a dedicated channel, paused at game over and stopped when the game returns to the menu. Composed of 5 layers: pulsing bass, chord pad, arpeggio, hi-hat, and kick drum — all synthesized from sine and square waveforms.
+`python main.py --shots DIR` plays a real game headless with the threshold policy and saves PNG screenshots (menu, game at 5 s and 20 s, an explosion, pause, game over) at 1x and 2x.
 
-### Parallax Rendering
+### Audio
 
-The background (`ParallaxBackground` in `src/parallax.py`) is a **biome system**. Each biome is a `Biome` subclass that, when created, builds a static sky surface (gradient with sun, moon, stars, aurora or light rays baked in) plus a stack of scrolling layers drawn back-to-front:
+Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, with a `manifest.json` and automatic analysis). `AudioManager` (`src/audio.py`) plays them with 24 channels (8 reserved), master/music/sfx buses, per-sound voice limits, stereo pan by x position and music ducking on strong events; it falls back to a silent backend when the mixer cannot open. `GameAudio` (`src/sounds.py`) is the listener of the simulation events: shots of the human ship (per weapon tier when `shoot_t1`..`shoot_t6` exist, otherwise `shoot`), explosions of bullet and missile kills, missile, bomb, pickups, level up, shield hit/break, life lost, game over. The `title` theme plays in the menu and in game for now; pause suspends all audio.
 
-| Biome | Sky | Scrolling layers (speed) |
-|-------|-----|--------------------------|
-| Mountain | Blue gradient, sun with glow | 3 midpoint-displacement ridges with snow caps and haze (0.3 / 0.6 / 1.0), conifers (1.8), rocky ground (2.5) |
-| Sea | Blue → sand gradient, sun | Clouds (0.3), islands (0.6), water with sun glitter (1.0), 2 wave bands (1.8 / 2.5) |
-| City | Night gradient, stars, moon | 3 skyline bands with lit windows and antennas (0.3 / 0.6 / 1.0), landmark silhouettes with warm outline — Eiffel Tower, Big Ben, pyramid, pagoda, Colosseum, Empire State Building (1.0), road with street lamps (2.5) |
-| Jungle | Teal → cream gradient, light rays | 2 misty hills (0.3 / 0.6), canopy (1.0), palms and vines (1.8), undergrowth (2.5) |
-| Desert | Sunset gradient, sun | Mesas (0.3), 2 dune ridges (0.6 / 1.0), cacti (1.8), sand (2.5) |
-| Arctic | Night gradient, stars, aurora | 2 icy ridges with snow (0.3 / 0.6), icebergs (1.0), cracked ice floor (2.5) |
-| Space | Dark gradient | Nebulae (0.15), 3 star fields (0.3 / 0.6 / 1.0), planets with shadow and optional rings (0.72), debris (2.5) |
+### Legacy assets
 
-Layer speeds come from the `PARALLAX_*_SPEED` constants (0.3 / 0.6 / 1.0 / 1.8 / 2.5 px/frame); the space biome also uses fractions of them.
-
-- **Rotation**: the 6 surface biomes (`SURFACE_BIOMES`) play in a shuffled order, reshuffled when the queue runs out (the current biome is not repeated immediately). Every biome instance is regenerated with a new seed from the background's own `random.Random`, so each visit looks different.
-- **Crossfade**: after `BIOME_DURATION` (60000 ms) in a biome, the next one fades in over `BIOME_FADE_DURATION` (3000 ms): it is drawn on an alpha surface whose opacity rises from 0 to 255 while both biomes keep scrolling. The biome timer advances by `dt × 1000 / 60` ms per update. The next surface biome is built in a background thread `BIOME_PREBUILD_LEAD` (5000 ms) before the switch, with the same class and seed a synchronous build would use, so the switch frame does not stall.
-- **Space**: once the level reaches `BIOME_SPACE_LEVEL` (90), the background fades to `SpaceBiome` and stays there.
-- `Game` and `GameEnv` pass the current level to `update()`. `GameEnv` creates the background only with `render=True` (visual training); headless training has no background.
-
-Each layer is a `ScrollingLayer` tile `2 × SCREEN_WIDTH` wide with seamless wrapping via double-blit; surface-biome layers are cropped at build time to the rows that contain non-transparent pixels (same image, less per-pixel alpha blending); ground strips start at `0.82 × SCREEN_HEIGHT` (the sea surface at `0.62 × SCREEN_HEIGHT`). The color constants `SKY_BLUE`, `LIGHT_BLUE`, `MOUNTAIN_FAR/MID/NEAR` and `GROUND_COLOR` in `settings.py` are not used by the biome renderer.
-
-### Procedural Sprite Generation
-
-**Enemy sprites** (`generate_enemies.py`): 16 unique pixel-art ships drawn on a 20×28 logical grid (3x physical pixel scale), then rotated 90° to face left and saved as PNG (84×60 px). Each design has distinct fuselage, cockpit, wings, and engine components.
-
-**Explosions** (`src/explosion.py`): 7-frame cached animation on a 16×16 grid (3x scale), each frame shown for 3 ticks, with a 10-color palette progression: white flash → yellow/orange expansion → red contraction → smoke dispersal.
-
-**Asteroids** (`src/asteroid.py`): Irregular polygons with 7-10 vertices, brown/tan coloring with a darker outline, and 1-3 impact craters. The sprite is not rotated (a `rotation_speed` value is assigned but never applied).
-
-Player ships are not procedural: `src/ship_sprites.py` loads `ship_01.png`-`ship_10.png` (one per weapon level, level 0 uses `ship_01`) and scales them to widths from 58 to 130 px.
+`src/parallax.py` (6 procedural surface biomes + space, prebuilt in a thread and crossfaded), `src/explosion.py`, `src/ship_sprites.py`, `generate_enemies.py` and `assets/images/` belong to the previous renderer: they are no longer used by the game and will be removed once all the new sprite families exist.
 
 ---
 

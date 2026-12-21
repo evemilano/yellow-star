@@ -1,28 +1,42 @@
+"""Nave del giocatore (o della rete): solo rect e stato, niente immagini.
+
+La hitbox e' fissa (src/dims.py SHIP, 22x10): non cresce piu' col livello
+weapon. Il tempo arriva dal mondo (`now`, ms virtuali del tick): le entita'
+non leggono orologi propri.
+"""
+
 import pygame
 from settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT,
-    PLAYER_SPEED, PLAYER_SIZE, PLAYER_COLOR,
-    PLAYER_SHOOT_DELAY, PLAYER_LIVES, PLAYER_INVINCIBLE_TIME,
+    PLAYER_SPEED, PLAYER_SHOOT_DELAY, PLAYER_LIVES,
 )
 from src.bullet import Bullet
+from src.dims import SHIP, MUZZLE_DX, MISSILE_DX
 from src.missile import Missile
 from src.upgrades import UpgradeManager
-from src.ship_sprites import create_ship_sprite
 
 _SCREEN_RECT = pygame.Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
 
 
+def weapon_tier(level: int) -> int:
+    """Tier estetico dell'arma (1-6) dal livello weapon (0-10).
+
+    lv0 -> 1, lv1-2 -> 2, lv3-4 -> 3, lv5-6 -> 4, lv7-8 -> 5, lv9-10 -> 6.
+    Lo usano renderer (sprite della nave, proiettili) e audio (sparo).
+    """
+    return 1 + min(5, (level + 1) // 2)
+
+
 class Player(pygame.sprite.Sprite):
+    kind = "ship"
+
     def __init__(self):
         super().__init__()
-        self._weapon_level = 0
-        self.image = create_ship_sprite(0)
-        self.rect = self.image.get_rect(
-            center=(100, SCREEN_HEIGHT // 2)
-        )
+        self.rect = pygame.Rect(0, 0, *SHIP)
+        self.rect.center = (50, SCREEN_HEIGHT // 2)
         # Resto sub-pixel del movimento (|resto| <= 0.5): posizione reale =
         # rect + resto, quindi il rect resta la posizione di riferimento e
-        # clamp, cambio sprite e riposizionamenti esterni non lo sfasano
+        # clamp e riposizionamenti esterni non lo sfasano
         self._sub_x = 0.0
         self._sub_y = 0.0
         self.speed = PLAYER_SPEED
@@ -40,18 +54,13 @@ class Player(pygame.sprite.Sprite):
         self.shield_hp = 0
         self.bombs = 0
 
-        # Effetto rottura scudo
-        self.shield_break_timer = 0.0  # secondi rimasti per l'effetto
-        self.shield_just_broke = False  # flag per suono differenziato
+        # Rottura scudo nell'ultimo colpo (contatori e suono differenziato)
+        self.shield_just_broke = False
 
-    def _update_sprite(self, force: bool = False):
-        """Aggiorna lo sprite se il livello weapon è cambiato."""
-        new_level = self.upgrades.levels["weapon"]
-        if force or new_level != self._weapon_level:
-            self._weapon_level = new_level
-            old_center = self.rect.center
-            self.image = create_ship_sprite(new_level)
-            self.rect = self.image.get_rect(center=old_center)
+    @property
+    def tier(self) -> int:
+        """Tier estetico dell'arma (weapon_tier del livello weapon)."""
+        return weapon_tier(self.upgrades.levels["weapon"])
 
     def reset_position(self, center: tuple[int, int]):
         """Riposiziona la nave (reset, restart) e azzera il resto sub-pixel."""
@@ -63,10 +72,10 @@ class Player(pygame.sprite.Sprite):
         """Sposta la nave di (dx, dy) * dt px e la tiene dentro lo schermo.
 
         Unica implementazione del movimento delle navi, chiamata solo da
-        World._apply_actions (umano, rete in training, nave AI in coop);
-        anche l'invincibilita' scorre li'. Lo spostamento non viene troncato: il rect avanza di round()
-        e la frazione resta in _sub_x/_sub_y, quindi la velocità media è
-        esattamente player_speed anche quando non è intera (livelli engine).
+        World._apply_actions. Lo spostamento non viene troncato: il rect
+        avanza di round() e la frazione resta in _sub_x/_sub_y, quindi la
+        velocità media è esattamente player_speed anche quando non è intera
+        (livelli engine).
         """
         mx = dx * dt + self._sub_x
         my = dy * dt + self._sub_y
@@ -78,15 +87,16 @@ class Player(pygame.sprite.Sprite):
         self.rect.y += sy
         self.rect.clamp_ip(_SCREEN_RECT)
 
-    def shoot(self, bullet_group: pygame.sprite.Group) -> bool:
-        now = pygame.time.get_ticks()
+    def shoot(self, bullet_group: pygame.sprite.Group, now: int) -> bool:
+        """Raffica se il cooldown e' scaduto: proiettili da rect.right + MUZZLE_DX."""
         delay = self.upgrades.shoot_delay
         if now - self.last_shot >= delay:
             self.last_shot = now
-            offsets = self.upgrades.get_bullet_offsets()
-            for offset_y in offsets:
-                bullet = Bullet(self.rect.right, self.rect.centery + offset_y)
-                bullet_group.add(bullet)
+            x = self.rect.right + MUZZLE_DX
+            cy = self.rect.centery
+            tier = self.tier
+            for offset_y in self.upgrades.get_bullet_offsets():
+                bullet_group.add(Bullet(x, cy + offset_y, tier))
             return True
         return False
 
@@ -96,7 +106,7 @@ class Player(pygame.sprite.Sprite):
         if self.missiles <= 0:
             return False
         self.missiles -= 1
-        missile = Missile(self.rect.right + 10, self.rect.centery, enemies)
+        missile = Missile(self.rect.right + MISSILE_DX, self.rect.centery, enemies)
         missile_group.add(missile)
         return True
 
@@ -110,16 +120,14 @@ class Player(pygame.sprite.Sprite):
     def collect_powerup(self, ptype: str):
         """Raccoglie un power-up e aggiorna i livelli."""
         self.upgrades.upgrade(ptype)
-        if ptype == "weapon":
-            self._update_sprite()
-        elif ptype == "shield":
+        if ptype == "shield":
             # Rigenera scudo al massimo del nuovo livello
             self.shield_hp = self.upgrades.shield_max
         elif ptype == "bomb":
             # Aggiunge 1 bomba (fino al max)
             self.bombs = min(self.bombs + 1, self.upgrades.max_bombs)
 
-    def hit(self) -> bool:
+    def hit(self, now: int) -> bool:
         """Chiamato quando il giocatore viene colpito.
         Ritorna True se il giocatore è ancora vivo.
         Setta self.shield_just_broke = True se lo scudo si rompe (hp -> 0)."""
@@ -131,15 +139,14 @@ class Player(pygame.sprite.Sprite):
             self.shield_hp -= 1
             if self.shield_hp == 0:
                 self.shield_just_broke = True
-                self.shield_break_timer = 0.6  # durata effetto rottura
             self.invincible = True
-            self.invincible_timer = pygame.time.get_ticks()
+            self.invincible_timer = now
             self.blink_timer = 0
             return True
         self.lives -= 1
         if self.lives <= 0:
             return False
         self.invincible = True
-        self.invincible_timer = pygame.time.get_ticks()
+        self.invincible_timer = now
         self.blink_timer = 0
         return True
