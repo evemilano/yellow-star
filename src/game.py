@@ -1,29 +1,38 @@
-"""Partita giocabile (single player e coop umano + AI) sul nucleo World.
+"""Sessione di gioco (single player e coop umano + AI) sul nucleo World.
 
 Le regole stanno tutte in `src.sim.world.World`: Game chiede le azioni
-all'InputManager (tastiera/gamepad) e alla rete della nave AI, avanza il
-mondo a passo fisso con World.step e passa gli eventi del passo ai listener:
-renderer ed effetti (src/gfx/view.py), audio (src/sounds.py GameAudio),
-messaggi e hit-stop. Il tempo della partita e' solo quello del World (tick):
-pausa e hit-stop non chiamano World.step, quindi tutti i timer di gioco
-restano fermi.
+all'InputManager (tastiera/gamepad) o a una politica e alla rete della nave
+AI, avanza il mondo a passo fisso con World.step e passa gli eventi del
+passo ai listener: renderer ed effetti (src/gfx/view.py), audio
+(src/sounds.py GameAudio), messaggi e hit-stop. Il tempo della partita e'
+solo quello del World (tick): pausa e hit-stop non chiamano World.step,
+quindi tutti i timer di gioco restano fermi.
+
+Game non ha un proprio ciclo ne' legge eventi pygame: la scena di gioco
+(src/scenes/gameplay.py) gli passa il tempo trascorso (`update(dt_ms)`) e
+le azioni (`_on_actions`) e lo disegna (`draw(surface)`); l'App fa il solo
+flip. Game over, risultati, nome e classifica sono scene (src/scenes/results.py).
 """
+
+import inspect
 
 import pygame
 from settings import FPS
 from src import display
 from src import input as inp
+from src import strings as S
 from src.gfx.view import WorldView, POWERUP_COLORS
-from src.scores import load_scores, save_score, table_key
+from src.scores import load_scores, table_key
 from src.sounds import GameAudio
 from src.ai.controller import NetworkController, decode_actions
 from src.sim.obs import OBS_VERSION
 from src.sim.world import World, MS_PER_FRAME
+from src.ui import hud as hud_mod
 from src import palette as pal
 
 C = pal.COLORS
 
-# Passo fisso: Game.run esegue _update(1.0) ogni MS_PER_FRAME ms di tempo reale
+# Passo fisso: update() esegue _update(1.0) ogni MS_PER_FRAME ms di tempo reale
 # (lo stesso passo virtuale di GameEnv), al massimo MAX_SIM_STEPS volte per frame
 MAX_SIM_STEPS = 5
 
@@ -36,47 +45,63 @@ AI_SHIP = 1
 
 NAME_MAX_LEN = 10
 
+PICKUP_TEXT_SECONDS = 1.4
+TOAST_SECONDS = 3.0
+
+
+def _world_accepts(name):
+    """True se World accetta il parametro `name` (difficolta' dal director, M3)."""
+    try:
+        return name in inspect.signature(World.__init__).parameters
+    except (TypeError, ValueError):
+        return False
+
 
 class Game:
     def __init__(self, screen=None, record_for_ai=False, coop_ai=False, sound=None,
-                 input_manager=None, view=None, seed=None):
+                 input_manager=None, view=None, seed=None, difficulty="normal",
+                 demo=False, mode="endless"):
         """Partita su un World a 1 nave (umano) o 2 (umano + AI in coop).
 
         `sound`: AudioManager (o un finto con play/play_music/stop_music/
-        pause/resume/update/events) al posto di quello condiviso;
-        `input_manager` e `view` iniettabili (test headless); `seed`: seed
-        della prima partita (None = casuale, salvato nella sessione).
+        pause/resume/update/events); `input_manager` e `view` iniettabili
+        (test headless, politica della demo); `seed`: seed della prima
+        partita (None = casuale, salvato nella sessione); `difficulty`
+        passata al World se la supporta (altrimenti la classifica resta
+        quella 'normal'); `demo`: la nave 0 e' guidata da una politica
+        (attract mode, WATCH AI PLAY): niente classifica ne' registrazione.
         """
-        if screen is None:
-            pygame.init()
-            screen = display.set_mode()
+        size = display.LOGICAL_SIZE
+        if screen is not None and screen.get_size() == size:
+            self.logical = screen
+        else:
+            self.logical = pygame.Surface(size)
         self.screen = screen
-        self.logical = screen if screen.get_size() == display.LOGICAL_SIZE else \
-            pygame.Surface(display.LOGICAL_SIZE, 0, screen)
-        self.clock = pygame.time.Clock()
         self._sim_acc_ms = 0.0  # tempo reale non ancora simulato (ms)
-        self.running = True
+        self.running = True     # False: la sessione chiede di tornare al menu
         self.paused = False
         self.hitstop = 0  # passi di simulazione ancora da saltare
         self.game_over = False
-        self.game_over_phase = 0  # 0=gioco, 1=inserimento nome, 2=classifica
-        self.player_name = ""
-        self.high_scores: list[dict] = []
-        self.player_rank = -1
-        self.cursor_blink = 0
+        self.game_over_steps = 0  # passi (di soli effetti) dopo il game over
+        self.mode = mode
+        self.demo = demo
+        self.difficulty = difficulty
+        self.difficulty_applied = _world_accepts("difficulty")
 
         self.input = input_manager if input_manager is not None else inp.InputManager()
         self.view = view if view is not None else WorldView()
         self.audio = GameAudio(sound, human=HUMAN_SHIP)
+        self.flashes = True     # False con i flash ridotti (vignetta fissa)
 
-        # Notifica raccolta power-up (testo, colore, timer in secondi di gioco)
+        # Testo del pickup vicino alla nave (testo, colore, timer in s di gioco)
         self.powerup_msg = ""
         self.powerup_msg_color = C["n7"]
         self.powerup_msg_timer = 0.0
+        self.powerup_msg_pos = (0, 0)
 
         # Registrazione sessione per AI (seed + input per tick)
         self.recorder = None
-        if record_for_ai:
+        if record_for_ai and not demo:
             from src.human_recorder import HumanRecorder
             self.recorder = HumanRecorder()
 
@@ -95,9 +120,11 @@ class Game:
             self._make_world(1, seed)
             self.ai_error_msg_timer = 5.0
 
-        self.table = table_key("endless", "normal", "coop" if self.coop_ai else "solo")
+        table_difficulty = difficulty if self.difficulty_applied else "normal"
+        self.table = table_key(mode, table_difficulty, "coop" if self.coop_ai else "solo")
         self._load_hi_score()
         self._start_recording()
+        self.input.clear_pulses()
 
     def _make_world(self, n_ships, seed=None):
         """Crea il World (nave 0 da input, nave 1 da rete) e gli alias.
@@ -106,9 +133,12 @@ class Game:
         World. Il World raccoglie gli eventi per i listener (listen=True):
         non cambia la partita.
         """
-        # Missile e bomba dell'umano arrivano come impulsi (pulse_inputs)
-        self.world = World(n_ships=n_ships, pulse_inputs=(True, False)[:n_ships],
-                           seed=seed, listen=True)
+        kwargs = {"difficulty": self.difficulty} if self.difficulty_applied else {}
+        # Missile e bomba dell'umano arrivano come impulsi (pulse_inputs); la
+        # nave 0 di una demo e' guidata da una politica come una rete
+        pulses = (not self.demo, False)[:n_ships]
+        self.world = World(n_ships=n_ships, pulse_inputs=pulses, seed=seed, listen=True,
+                           **kwargs)
         human = self.world.ships[HUMAN_SHIP]
         self.player = human.player
         self.bullets = human.bullets
@@ -141,33 +171,14 @@ class Game:
         if self.recorder is not None:
             self.recorder.start(self.world.seed)
 
-    # ── ciclo ──
+    # ── tempo ──
 
-    def run(self):
-        self.audio.start_music()
-        self._start_clock()
-        try:
-            while self.running:
-                steps = self._sim_steps(self.clock.tick(FPS))
-                self._handle_events()
-                self._run_steps(steps)
-                self.audio.update()
-                self._draw()
-        finally:
-            # Uscita verso il menu (pausa + ESC o chiusura): la musica della
-            # partita sfuma
-            self.audio.stop_music()
-            if self.paused:
-                self.audio.resume()
+    def update(self, dt_ms):
+        """Avanza la sessione di `dt_ms` ms reali (passi fissi del World)."""
+        self._run_steps(self._sim_steps(dt_ms))
 
-    def _start_clock(self):
-        """Azzera Clock e accumulatore (avvio e ripresa dalla pausa).
-
-        Senza questo reset il primo frame recupererebbe il tempo passato
-        fuori dal ciclo con MAX_SIM_STEPS passi. I timer di gioco sono in
-        passi del World (tempo virtuale).
-        """
-        self.clock.tick()
+    def reset_clock(self):
+        """Azzera l'accumulatore (ripresa dalla pausa): niente recupero di tempo."""
         self._sim_acc_ms = 0.0
 
     def _sim_steps(self, elapsed_ms: float) -> int:
@@ -195,6 +206,7 @@ class Game:
             if self.game_over:
                 # Mondo fermo: finiscono solo esplosioni e particelle
                 self.view.idle_step()
+                self.game_over_steps += 1
                 continue
             self._advance()
 
@@ -205,63 +217,22 @@ class Game:
             return
         self._update(1.0)
 
-    # ── input ──
-
-    def _handle_events(self):
-        """Eventi del frame: azioni dell'InputManager e stati della partita.
-
-        Missile e bomba diventano impulsi dell'InputManager: li consuma il
-        primo passo successivo (con il passo fisso un frame puo' eseguire 0,
-        1 o piu' passi). Sparo e movimento si leggono a ogni passo.
-        """
-        inp_mgr = self.input
-        inp_mgr.begin_frame()
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                self.running = False
-                continue
-            actions = inp_mgr.handle_event(event)
-            self._on_actions(actions, event)
-        inp_mgr.poll_stick_navigation()
+    # ── azioni ──
 
     def _on_actions(self, actions, event=None):
-        """Transizioni di stato per le azioni premute con un evento."""
-        if inp.UI_FULLSCREEN in actions:
-            display.toggle_fullscreen()
-            return
+        """Azioni di sessione: PAUSE mette e toglie la pausa.
 
+        In pausa UI_BACK chiede l'uscita (running = False); la scena di
+        pausa (src/scenes/pause.py) di norma gestisce lei l'input.
+        """
         if self.game_over:
-            if self.game_over_phase == 1:
-                # ── Fase 1: inserimento nome ──
-                if inp.UI_CONFIRM in actions and self.player_name:
-                    self.player_rank = save_score(self.player_name, self.score, self.table)
-                    self.high_scores = load_scores(self.table)
-                    self.game_over_phase = 2
-                elif inp.UI_BACK in actions:
-                    self.running = False
-                elif event is not None and event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_BACKSPACE:
-                        self.player_name = self.player_name[:-1]
-                    else:
-                        ch = getattr(event, "unicode", "")
-                        if ch and ch.isprintable() and len(self.player_name) < NAME_MAX_LEN:
-                            self.player_name += ch
-            elif self.game_over_phase == 2:
-                # ── Fase 2: classifica -> restart o menu ──
-                if inp.UI_CONFIRM in actions:
-                    self._restart()
-                elif inp.UI_BACK in actions:
-                    self.running = False
             return
-
         if self.paused:
-            # ESC dalla pausa torna al menu, P (o Start, o Invio) riprende
             if inp.UI_BACK in actions:
                 self.running = False
             elif inp.PAUSE in actions or inp.UI_CONFIRM in actions:
                 self.set_paused(False)
             return
-
         if inp.PAUSE in actions:
             self.set_paused(True)
 
@@ -274,8 +245,19 @@ class Game:
             self.input.clear_pulses()
             self.audio.pause()
         else:
+            # Missile e bomba premuti nei menu di pausa (B del gamepad chiude
+            # la pausa ed e' anche BOMB) non devono scattare alla ripresa
+            self.input.clear_pulses()
             self.audio.resume()
-            self._start_clock()
+            self.reset_clock()
+
+    def quit(self):
+        """Fine della sessione (torna al menu): la musica sfuma."""
+        self.running = False
+        if self.paused:
+            self.audio.resume()
+            self.paused = False
+        self.audio.stop_music()
 
     # ── passo ──
 
@@ -311,23 +293,23 @@ class Game:
 
     def _react(self, events):
         """Messaggi e hit-stop dagli eventi del passo."""
-        for etype, _x, _y, ship, data in events:
+        for etype, x, y, ship, data in events:
             if etype == 'pickup_collected':
                 if ship == HUMAN_SHIP and data['ptype'] != 'missile':
-                    self._show_powerup_msg(data['ptype'], data['level'])
+                    self._show_powerup_msg(data['ptype'], data['level'], x, y)
             elif etype == 'ship_hit':
                 if ship == HUMAN_SHIP and data['lives'] > 0:
                     self.hitstop = HITSTOP_STEPS
             elif etype == 'ship_eliminated':
                 if ship == AI_SHIP:
-                    self.ai_dead_msg_timer = 3.0
+                    self.ai_dead_msg_timer = TOAST_SECONDS
 
     def _trigger_game_over(self):
         """Attiva il game over (una volta per partita) e salva la sessione."""
         if self.game_over:
             return
         self.game_over = True
-        self.game_over_phase = 1
+        self.game_over_steps = 0
         self.input.clear_pulses()
         self.audio.stop_music(1500)
 
@@ -335,97 +317,77 @@ class Game:
         if self.recorder is not None:
             self.recorder.save_session(self.score)
 
-    _POWERUP_NAMES = {
-        "engine": "ENGINE",
-        "weapon": "WEAPON",
-        "shield": "SHIELD",
-        "bomb": "BOMB",
-    }
-
-    def _show_powerup_msg(self, ptype: str, level: int):
-        """Mostra notifica di raccolta power-up."""
-        name = self._POWERUP_NAMES.get(ptype, ptype.upper())
-        self.powerup_msg = f"+{name} LV.{level}"
+    def _show_powerup_msg(self, ptype: str, level: int, x=None, y=None):
+        """Testo di raccolta del potenziamento vicino alla nave."""
+        name = S.POWERUP_NAMES.get(ptype, ptype.upper())
+        self.powerup_msg = S.HUD_PICKUP.format(name=name, level=level)
         self.powerup_msg_color = POWERUP_COLORS.get(ptype, C["n7"])
-        self.powerup_msg_timer = 2.0
+        self.powerup_msg_timer = PICKUP_TEXT_SECONDS
+        r = self.player.rect
+        self.powerup_msg_pos = (r.centerx if x is None else int(x), r.top if y is None else int(y))
+
+    # ── riepilogo ──
+
+    def summary(self):
+        """Dati della partita per la schermata dei risultati."""
+        ship = self.world.ships[HUMAN_SHIP]
+        shots = ship.shots_fired
+        return {
+            "score": self.score,
+            "level": self.level_manager.level,
+            "seconds": self.world.tick / FPS,
+            "kills": ship.total_kills,
+            "accuracy": (ship.shots_hit / shots) if shots else None,
+            "lives_lost": ship.lives_lost,
+            "coop": self.coop_ai,
+            "mode": self.mode,
+            "difficulty": self.difficulty,
+            "table": self.table,
+            "hi_score": self.hi_score,
+        }
 
     # ── disegno ──
 
+    def hud_state(self):
+        """HudState della partita (adattatore di src/ui/hud.py)."""
+        pickup = None
+        if self.powerup_msg_timer > 0:
+            age = 1.0 - self.powerup_msg_timer / PICKUP_TEXT_SECONDS
+            x, y = self.powerup_msg_pos
+            pickup = hud_mod.PickupText(self.powerup_msg, self.powerup_msg_color, x, y, age)
+        toast = None
+        if self.ai_dead_msg_timer > 0:
+            toast = S.HUD_ALLY_DOWN
+        elif self.ai_error_msg_timer > 0:
+            toast = S.HUD_NO_GENOME
+        glyph = getattr(self.input, "glyph", None)
+        return hud_mod.hud_state(
+            self.world, self.hi_score, pickup=pickup, toast=toast,
+            recording=self.recorder is not None, demo=self.demo,
+            missile_glyph=glyph(inp.MISSILE) if glyph else "M",
+            bomb_glyph=glyph(inp.BOMB) if glyph else "B",
+            flashes=self.flashes,
+        )
+
+    def draw(self, surface):
+        """Frame della partita (mondo, effetti, HUD) su `surface` 640x360."""
+        self.view.draw(surface, self.world, overlay=self._overlay)
+
     def _draw(self):
-        target = self.logical
-        self.view.draw(target, self.world, overlay=self._overlay)
-        display.present(self.screen, target)
-        pygame.display.flip()
+        """Disegna sulla surface logica della sessione (test, screenshot)."""
+        self.draw(self.logical)
 
     def _overlay(self, surf):
-        """HUD e schermate sopra la scena (dopo il bloom: testo nitido)."""
-        view = self.view
-        big, small = view.big, view.small
-        shadow = C["n0"]
-        view.draw_hud(surf, self.world, self.hi_score)
+        """HUD e scritte sopra la scena (dopo il bloom: testo nitido)."""
+        from src.ui import text as T
+        hud_mod.draw_hud(surf, self.hud_state())
         cx, cy = surf.get_width() // 2, surf.get_height() // 2
-
-        if self.powerup_msg_timer > 0:
-            big.render_to(surf, (cx, cy + 40), self.powerup_msg, self.powerup_msg_color,
-                          shadow=shadow, align="center")
-
         lm = self.level_manager
         if lm.levelup_timer > 0 and (int(lm.levelup_timer * 6) % 2 == 0 or lm.levelup_timer < 1.5):
-            big.render_to(surf, (cx, cy - 50), f"LEVEL {lm.level}!", C["ye3"],
-                          shadow=shadow, align="center")
-
-        if self.coop_ai:
-            if self.ai_dead_msg_timer > 0:
-                small.render_to(surf, (cx, 330), "AI DOWN!", C["rd3"], shadow=shadow, align="center")
-        elif self.ai_error_msg_timer > 0:
-            small.render_to(surf, (cx, 330), "NO COMPATIBLE AI GENOME - PLAYING SOLO",
-                            C["rd3"], shadow=shadow, align="center")
-
-        if self.paused:
-            surf.blit(view.veil, (0, 0))
-            big.render_to(surf, (cx, cy - 20), "PAUSED", C["cy3"], shadow=shadow, align="center")
-            small.render_to(surf, (cx, cy + 4), "P / START  RESUME", C["n6"], shadow=shadow,
-                            align="center")
-            small.render_to(surf, (cx, cy + 16), "ESC  QUIT TO MENU", C["n6"], shadow=shadow,
-                            align="center")
-
+            T.draw(surf, (cx, cy - 50), S.HUD_LEVEL_UP.format(level=lm.level), C["ye3"], "big",
+                   align="center")
         if self.game_over:
-            self._draw_game_over(surf)
-
-    def _draw_game_over(self, surf):
-        view = self.view
-        big, small = view.big, view.small
-        shadow = C["n0"]
-        cx = surf.get_width() // 2
-        surf.blit(view.veil, (0, 0))
-        if self.game_over_phase == 1:
-            big.render_to(surf, (cx, 96), "GAME OVER", C["rd3"], shadow=shadow, align="center")
-            big.render_to(surf, (cx, 126), f"SCORE {self.score}", C["n7"], shadow=shadow,
-                          align="center")
-            small.render_to(surf, (cx, 160), "ENTER YOUR NAME", C["ye3"], shadow=shadow,
-                            align="center")
-            self.cursor_blink += 1
-            cursor = "_" if (self.cursor_blink // 15) % 2 == 0 else " "
-            big.render_to(surf, (cx, 178), self.player_name + cursor, C["n7"], shadow=shadow,
-                          align="center")
-            small.render_to(surf, (cx, 212), "ENTER  CONFIRM    ESC  MENU", C["n5"],
-                            shadow=shadow, align="center")
-        elif self.game_over_phase == 2:
-            big.render_to(surf, (cx, 40), "TOP 10", C["ye3"], shadow=shadow, align="center")
-            small.render_to(surf, (cx - 110, 64), "#   NAME", C["n5"], shadow=shadow)
-            small.render_to(surf, (cx + 110, 64), "SCORE", C["n5"], shadow=shadow, align="right")
-            for i, entry in enumerate(self.high_scores):
-                color = C["ye3"] if i == self.player_rank else C["n7"]
-                y = 80 + i * 18
-                small.render_to(surf, (cx - 110, y), f"{i + 1:<3} {entry['name'].upper()}",
-                                color, shadow=shadow)
-                small.render_to(surf, (cx + 110, y), str(entry['score']), color,
-                                shadow=shadow, align="right")
-            if self.player_rank == -1:
-                small.render_to(surf, (cx, 268), f"YOUR SCORE {self.score}", C["n6"],
-                                shadow=shadow, align="center")
-            small.render_to(surf, (cx, 300), "ENTER  PLAY AGAIN    ESC  MENU", C["ye3"],
-                            shadow=shadow, align="center")
+            T.draw(surf, (cx, cy - 8), S.GAME_OVER, C["rd3"], "big", align="center")
 
     # ── AI Coop ──
 
@@ -484,19 +446,20 @@ class Game:
         return self.ai_controller(self._get_ai_observation())
 
     def _restart(self, seed=None):
-        """Ricomincia il gioco: nuova partita del World e stato della UI."""
+        """Ricomincia il gioco: nuova partita del World e stato della sessione."""
         self.world.reset(seed)
         self.view.reset()
         self.powerup_msg_timer = 0.0
         self.game_over = False
-        self.game_over_phase = 0
+        self.game_over_steps = 0
+        if self.paused:
+            self.audio.resume()
         self.paused = False
+        self.running = True
         self.hitstop = 0
-        self.player_name = ""
-        self.cursor_blink = 0
         self.ai_dead_msg_timer = 0.0
         self.input.clear_pulses()
         self._load_hi_score()
         self._start_recording()
         self.audio.start_music()
-        self._start_clock()
+        self.reset_clock()

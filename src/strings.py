@@ -1,0 +1,326 @@
+"""Tutte le stringhe dell'interfaccia (in inglese, ASCII: font bitmap 32-126).
+
+Le scene e i widget non scrivono testi a schermo propri: li prendono da qui
+(eccezione: numeri, nomi dei giocatori e glifi dei tasti). Il test
+`tests/test_ui.py` controlla che nessuna stringa di questo modulo, e nessun
+testo disegnato durante il giro del grafo delle scene, contenga italiano.
+"""
+
+GAME_TITLE = "YELLOW STAR"
+
+# ── Comuni ──
+BACK = "BACK"
+SELECT = "SELECT"
+CONFIRM = "CONFIRM"
+CANCEL = "CANCEL"
+YES = "YES"
+NO = "NO"
+ON = "ON"
+OFF = "OFF"
+ADJUST = "ADJUST"
+TABS = "TABS"
+CHANGE = "CHANGE"
+COMING_SOON = "Coming soon"
+RESERVED = "Reserved"
+GLYPH_ARROWS = "ARROWS"
+GLYPH_DPAD = "D-PAD"
+
+# ── Title ──
+PRESS_START = "PRESS START"
+TITLE_TAGLINE = "A NEON SHOOTER THAT LEARNS FROM YOU"
+TITLE_FOOTER = "(C) 2026 YELLOW STAR  -  MIT LICENSE"
+DEMO_PLAY = "DEMO PLAY"
+DEMO_HINT = "PRESS START"
+
+# ── Main menu ──
+MENU_CAMPAIGN = "CAMPAIGN"
+MENU_ENDLESS = "ENDLESS"
+MENU_AI_LAB = "AI LAB"
+MENU_LEADERBOARDS = "LEADERBOARDS"
+MENU_OPTIONS = "OPTIONS"
+MENU_HOW_TO_PLAY = "HOW TO PLAY"
+MENU_CREDITS = "CREDITS"
+MENU_QUIT = "QUIT"
+MENU_DESC = {
+    "campaign": "Seven stages, seven bosses and an ending",
+    "endless": "Survive as long as you can and chase the high score",
+    "ai_lab": "Train the neural network, watch it play, fly with it",
+    "leaderboards": "Local high scores by mode and difficulty",
+    "options": "Audio, video, controls and data",
+    "how_to_play": "Controls, pickups and weapons",
+    "credits": "Who made this",
+    "quit": "Back to the desktop",
+}
+CAMPAIGN_REASON = "Coming soon: the campaign arrives with the next update"
+QUIT_TITLE = "QUIT GAME?"
+QUIT_MESSAGE = "Close Yellow Star and return to the desktop."
+
+# ── Endless setup ──
+SETUP_TITLE = "ENDLESS"
+SETUP_PLAYERS = "PLAYERS"
+SETUP_SOLO = "SOLO"
+SETUP_COOP = "CO-OP WITH AI"
+SETUP_DIFFICULTY = "DIFFICULTY"
+SETUP_START = "START"
+DIFFICULTY_LABELS = {"easy": "EASY", "normal": "NORMAL", "hard": "HARD"}
+SETUP_DIFFICULTY_NOTE = "Easy and Hard rules are coming soon: every run uses Normal for now"
+SETUP_SOLO_DESC = "Just you. Your runs can teach the AI (see Options)"
+SETUP_COOP_DESC = "You and the trained AI share one world and one score"
+COOP_NO_GENOME = "Train the AI first: no trained genome yet"
+COOP_BAD_GENOME = "The saved genome does not match this version"
+
+# ── Gameplay ──
+HUD_SCORE = "SCORE"
+HUD_HI = "HI"
+HUD_LEVEL = "LEVEL"
+HUD_RANK = "RANK"
+HUD_AI = "AI"
+HUD_REC = "REC"
+HUD_DEMO = "AI DEMO"
+HUD_ALLY_DOWN = "ALLY DOWN"
+HUD_NO_GENOME = "NO COMPATIBLE AI GENOME - PLAYING SOLO"
+HUD_LEVEL_UP = "LEVEL {level}!"
+HUD_PICKUP = "+{name} LV.{level}"
+HUD_MISSILES = "MSL"
+HUD_BOMBS = "BMB"
+GAME_OVER = "GAME OVER"
+POWERUP_NAMES = {"engine": "ENGINE", "weapon": "WEAPON", "shield": "SHIELD", "bomb": "BOMB"}
+UPGRADE_SHORT = {"engine": "ENG", "weapon": "WPN", "shield": "SHD", "bomb": "BMB"}
+
+# ── Pause ──
+PAUSE_TITLE = "PAUSED"
+PAUSE_RESUME = "RESUME"
+PAUSE_RESTART = "RESTART"
+PAUSE_OPTIONS = "OPTIONS"
+PAUSE_HOW_TO_PLAY = "HOW TO PLAY"
+PAUSE_QUIT = "QUIT TO MENU"
+RESTART_TITLE = "RESTART RUN?"
+RESTART_MESSAGE = "The current run ends and its score is lost."
+QUIT_RUN_TITLE = "QUIT TO MENU?"
+QUIT_RUN_MESSAGE = "The current run ends and its score is lost."
+
+# ── Results / name entry / leaderboard ──
+RESULTS_TITLE = "RESULTS"
+RESULTS_SCORE = "SCORE"
+RESULTS_LEVEL = "LEVEL"
+RESULTS_TIME = "TIME"
+RESULTS_KILLS = "KILLS"
+RESULTS_ACCURACY = "ACCURACY"
+RESULTS_LIVES = "LIVES LOST"
+RESULTS_MODE = "MODE"
+RESULTS_NEW_RECORD = "NEW HIGH SCORE!"
+RESULTS_TOP10 = "YOU MADE THE TOP 10"
+RESULTS_CONTINUE = "CONTINUE"
+NAME_TITLE = "ENTER YOUR NAME"
+NAME_OK = "OK"
+NAME_HELP_PAD = "UP/DOWN LETTER   LEFT/RIGHT MOVE"
+NAME_HELP_KEYS = "TYPE YOUR NAME OR USE THE ARROWS"
+NAME_DISCARD_TITLE = "DISCARD SCORE?"
+NAME_DISCARD_MESSAGE = "Your score will not be saved."
+LEADERBOARD_TITLE = "LEADERBOARD"
+LEADERBOARD_RANK = "#"
+LEADERBOARD_NAME = "NAME"
+LEADERBOARD_SCORE = "SCORE"
+LEADERBOARD_EMPTY = "No scores yet. Be the first!"
+LEADERBOARD_YOUR_SCORE = "YOUR SCORE {score}"
+PLAY_AGAIN = "PLAY AGAIN"
+MAIN_MENU = "MAIN MENU"
+MODE_LABELS = {"solo": "SOLO", "coop": "CO-OP"}
+LEADERBOARDS_HELP = "LEFT/RIGHT DIFFICULTY   UP/DOWN MODE"
+
+# ── Options ──
+OPTIONS_TITLE = "OPTIONS"
+TAB_AUDIO = "AUDIO"
+TAB_VIDEO = "VIDEO"
+TAB_CONTROLS = "CONTROLS"
+TAB_GAMEPLAY = "GAMEPLAY"
+TAB_DATA = "DATA"
+OPT_MASTER = "MASTER VOLUME"
+OPT_MUSIC = "MUSIC VOLUME"
+OPT_SFX = "EFFECTS VOLUME"
+OPT_FULLSCREEN = "FULLSCREEN"
+OPT_SCALE = "WINDOW SCALE"
+OPT_SCALE_AUTO = "AUTO"
+OPT_VSYNC = "VSYNC"
+OPT_VSYNC_NOTE = "Applies after a restart"
+OPT_SHAKE = "SCREEN SHAKE"
+OPT_REDUCED_FLASHES = "REDUCED FLASHES"
+OPT_BLOOM = "BLOOM"
+OPT_RECORD = "RECORD MY RUNS FOR THE AI"
+OPT_RECORD_DESC = "Solo runs are saved so the AI can learn from your moves"
+OPT_RESET_SCORES = "RESET LEADERBOARDS"
+OPT_RESET_SETTINGS = "RESET ALL SETTINGS"
+OPT_RESET_BINDINGS = "RESET CONTROLS TO DEFAULT"
+RESET_SCORES_TITLE = "RESET LEADERBOARDS?"
+RESET_SCORES_MESSAGE = "Every local high score is deleted. This cannot be undone."
+RESET_SETTINGS_TITLE = "RESET ALL SETTINGS?"
+RESET_SETTINGS_MESSAGE = "Audio, video, controls and gameplay go back to default."
+SCORES_RESET_DONE = "Leaderboards cleared"
+SETTINGS_RESET_DONE = "Settings restored"
+BINDINGS_RESET_DONE = "Controls restored"
+CONTROLS_KEYBOARD = "KEYBOARD"
+CONTROLS_GAMEPAD = "GAMEPAD"
+CONTROLS_PRESS_KEY = "PRESS A KEY  (ESC CANCELS)"
+CONTROLS_PRESS_BUTTON = "PRESS A BUTTON  (ESC CANCELS)"
+CONTROLS_STICK = "STICK / D-PAD"
+CONTROLS_STICK_SHORT = "STICK"
+CONTROLS_SWAPPED = "Swapped with {other}"
+CONTROLS_RESERVED_KEY = "That key is reserved for the menus"
+CONTROLS_RESERVED_BUTTON = "That button is reserved"
+CONTROLS_NOTE = "ESC always pauses and the menus always use arrows, ENTER and ESC"
+ACTION_LABELS = {
+    "move_up": "MOVE UP",
+    "move_down": "MOVE DOWN",
+    "move_left": "MOVE LEFT",
+    "move_right": "MOVE RIGHT",
+    "fire": "FIRE",
+    "missile": "MISSILE",
+    "bomb": "BOMB",
+    "pause": "PAUSE",
+}
+DATA_SCORES_INFO = "Leaderboards: {count} scores saved"
+DATA_PATH_INFO = "Data folder: {path}"
+
+# ── How to play ──
+HOWTO_TITLE = "HOW TO PLAY"
+HOWTO_CONTROLS = "CONTROLS"
+HOWTO_PICKUPS = "PICKUPS"
+HOWTO_WEAPONS = "WEAPONS"
+HOWTO_MOVE = "MOVE"
+HOWTO_FIRE = "FIRE (HOLD)"
+HOWTO_MISSILE = "MISSILE"
+HOWTO_BOMB = "BOMB"
+HOWTO_PAUSE = "PAUSE"
+HOWTO_PICKUP_TEXT = {
+    "pickup_engine": "ENGINE  faster ship",
+    "pickup_weapon": "WEAPON  more and faster shots",
+    "pickup_shield": "SHIELD  absorbs hits",
+    "pickup_bomb": "BOMB  more bombs, bigger blast",
+    "pickup_missile": "MISSILE  +1 missile in stock",
+}
+HOWTO_WEAPON_LINES = (
+    "Every 2 weapon levels add a shot: up to 5 at level 10.",
+    "Missiles plough through up to 5 enemies each.",
+    "Bombs clear the screen; at high levels they also freeze spawns",
+    "and wrap your ship in a protective field.",
+    "Upgrades drop from destroyed enemies. Each one goes up to level 10.",
+)
+
+# ── Credits ──
+CREDITS_TITLE = "CREDITS"
+CREDITS_LINES = (
+    ("DESIGN AND CODE", "Giovanni (evemilano) with Claude Code"),
+    ("PIXEL ART AND AUDIO", "Generated by code in this repository"),
+    ("ENGINE", "pygame-ce"),
+    ("NEUROEVOLUTION", "neat-python"),
+    ("FONT", "Yellow Star bitmap font"),
+    ("LICENSE", "MIT - see LICENSE and THIRD_PARTY_LICENSES.txt"),
+)
+CREDITS_THANKS = "THANK YOU FOR PLAYING"
+
+# ── AI lab ──
+AILAB_TITLE = "AI LAB"
+AILAB_PLAY_COOP = "PLAY CO-OP WITH AI"
+AILAB_WATCH = "WATCH AI PLAY"
+AILAB_TRAIN_FAST = "TRAIN FAST"
+AILAB_TRAIN_WATCH = "TRAIN WATCH"
+AILAB_DASHBOARD = "OPEN DASHBOARD"
+AILAB_HOW = "HOW IT WORKS"
+AILAB_DESC = {
+    "coop": "Fly the endless mode with the best trained network",
+    "watch": "The AI plays a demo run on its own (no training)",
+    "train_fast": "Headless training on all CPU cores but one",
+    "train_watch": "Watch every genome play while it learns (slow)",
+    "dashboard": "Charts and tables of the training in your browser",
+    "how": "Neuroevolution in one page",
+}
+AILAB_STATUS = "STATUS"
+AILAB_GENOME = "GENOME"
+AILAB_NO_GENOME = "NOT TRAINED YET"
+AILAB_GENOME_OK = "READY"
+AILAB_GENOME_BAD = "INCOMPATIBLE"
+AILAB_RECORD = "RECORD FITNESS"
+AILAB_GENERATION = "GENERATION"
+AILAB_SAVED = "SAVED"
+AILAB_AVG_SCORE = "AVG SCORE"
+AILAB_AVG_TIME = "AVG SURVIVAL"
+AILAB_SESSIONS = "YOUR RECORDED RUNS"
+AILAB_BASELINE = "No genome: the demo uses the hand-written baseline policy"
+AILAB_DASHBOARD_OPENED = "Dashboard opened in your browser"
+AILAB_DASHBOARD_MISSING = "Dashboard not found"
+TRAIN_CONFIRM_TITLE = "START FAST TRAINING?"
+TRAIN_CONFIRM_MESSAGE = ("Training uses every CPU core but one and can run for hours. "
+                         "ESC stops it and saves a checkpoint.")
+TRAIN_WATCH_CONFIRM_TITLE = "START VISUAL TRAINING?"
+TRAIN_WATCH_CONFIRM_MESSAGE = ("Every genome plays on screen: slower than fast training. "
+                               "ESC stops it and saves a checkpoint.")
+HOW_TITLE = "HOW IT WORKS"
+HOW_LINES = (
+    "The AI pilot is a small neural network evolved with NEAT.",
+    "",
+    "Each network sees 28 numbers: its ship, the danger in 7 lanes",
+    "around it, the two nearest enemies and the nearest pickups.",
+    "It answers with 5 outputs: move, fire, missile and bomb.",
+    "",
+    "Every generation 200 networks play the same 4 runs. The best",
+    "ones breed, mutate and grow new connections; the rest are dropped.",
+    "",
+    "The top 5 are tested on 10 fixed runs and the winner on 40 more:",
+    "only a better average than the record replaces the saved genome.",
+    "",
+    "Your own solo runs (if recorded) add a small bonus for networks",
+    "that move and shoot like you.",
+)
+
+# ── Training ──
+TRAINING_TITLE_FAST = "AI TRAINING"
+TRAINING_TITLE_WATCH = "AI TRAINING - WATCH"
+TRAINING_STARTING = "STARTING TRAINING..."
+TRAINING_GENERATION = "GENERATION {gen}"
+TRAINING_SESSION = "SESSION {time}"
+TRAINING_RATE = "{rate} GEN/MIN"
+TRAINING_PHASES = {
+    "avvio": "Starting training",
+    "rivalutazione": "Re-checking the record on the confirmation runs",
+    "valutazione": "Evaluating the genomes of this generation",
+    "validazione": "Selecting the best on fixed runs",
+    "conferma": "Confirming the record candidate",
+    "fermo": "Training stopped",
+}
+TRAINING_RECORD = "RECORD"
+TRAINING_RECORD_SUB = "mean of {n} fixed runs"
+TRAINING_WAITING = "waiting for the first validation"
+TRAINING_FIRST = "first record of this session"
+TRAINING_IMPROVED = "+{delta} this session"
+TRAINING_NO_NEW = "no new record this session"
+TRAINING_RECORD_PLAY = "RECORD IN PLAY"
+TRAINING_RECORD_PLAY_SUB = "{surv}s alive, level {level}"
+TRAINING_RECORD_PLAY_SUB2 = "{kills} kills, {lives} lost"
+TRAINING_POP = "POPULATION"
+TRAINING_POP_SUB = "10-gen rolling mean"
+TRAINING_TREND_WAIT = "trend in {n} generations"
+TRAINING_TREND_UP = "improving ({pct})"
+TRAINING_TREND_DOWN = "dropping ({pct})"
+TRAINING_TREND_FLAT = "stable, within noise"
+TRAINING_SPECIES = "SPECIES"
+TRAINING_SPECIES_SUB = "threshold {t}"
+TRAINING_SPECIES_SUB2 = "max stall {stag} of {limit}"
+TRAINING_CHART = "FITNESS (LAST 200 GENERATIONS)"
+TRAINING_CHART_EMPTY = "The chart appears after two generations."
+TRAINING_LEGEND = (("RECORD", "good"), ("BEST OF SELECTION", "info"), ("POP MEAN", "accent"))
+TRAINING_KEYS_DASH = "DASHBOARD"
+TRAINING_KEYS_STOP = "STOP AND SAVE"
+TRAINING_NA = "N/A"
+TRAINING_GAME_TOP = "GEN {gen}  GENOME {genome}/{total}  RUN {ep}/{eps}"
+TRAINING_GAME_RECORD = "RECORD {record}"
+TRAINING_GAME_SESSIONS = "HUMAN RUNS {n}"
+TRAINING_GAME_BOTTOM = "SCORE {score}  LIVES {lives}  LEVEL {level}  FRAME {frame}"
+TRAINING_VALIDATION = "GEN {gen}  {phase}"
+TRAINING_VALIDATION_COUNT = "RUN {done} / {total}"
+TRAINING_PHASE_SHORT = {
+    "validazione": "SELECTING THE BEST",
+    "conferma": "CONFIRMING THE CANDIDATE",
+    "rivalutazione": "RE-CHECKING THE RECORD",
+}
+TRAINING_ERROR = "Training stopped by an error (see the console)"
+TRAINING_STOPPED = "Training stopped, checkpoint saved"

@@ -152,3 +152,32 @@ def save_score(name: str, score: int, table: str = DEFAULT_TABLE) -> int:
     # Posizione per identità: una voce uguale (stesso nome e score) già in
     # classifica non deve far risultare in top 10 una voce esclusa
     return next((i for i, s in enumerate(entries) if s is entry), -1)
+
+
+def qualifies(score: int, table: str = DEFAULT_TABLE) -> bool:
+    """True se `score` (> 0) entrerebbe nella top MAX_SCORES della tabella."""
+    if score <= 0:
+        return False
+    entries = load_scores(table)
+    return len(entries) < MAX_SCORES or score > entries[-1]["score"]
+
+
+def count_scores() -> int:
+    """Voci salvate in tutte le tabelle."""
+    data, _corrupted, _v1 = _read_file()
+    return sum(len(v) for v in data["tables"].values())
+
+
+def clear_scores() -> bool:
+    """Cancella tutte le classifiche (Options > Data, con conferma).
+
+    Scrive un file v2 vuoto (atomico); un file corrotto viene prima
+    rinominato in scores.json.bak come in save_score.
+    """
+    _data, corrupted, _v1 = _read_file()
+    if corrupted:
+        try:
+            os.replace(SCORES_FILE, SCORES_FILE + ".bak")
+        except OSError:
+            return False
+    return _write({"version": SCHEMA_VERSION, "tables": {}})

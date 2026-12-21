@@ -7,6 +7,13 @@ Gestisce:
 - Validazione del miglior genoma su una suite di seed fissi
 - Persistenza (salva/carica genomi, record di validazione e checkpoint)
 - Modalita' "watch" per vedere il miglior genoma giocare
+
+L'I/O e' iniettato: `NeatTrainer(ui=...)` riceve una TrainerUI
+(src/scenes/training.py) con `poll()` (comandi dell'utente: 'stop',
+'dashboard') e `present(view_model)` (dict di soli dati: schermata delle
+statistiche, partita del training visuale, avanzamento della validazione).
+Qui non si disegna e non si leggono eventi: senza ui il training gira
+senza schermo (test, script).
 """
 
 import datetime
@@ -24,18 +31,12 @@ import multiprocessing
 import neat
 import pygame
 from settings import FPS
-from src import display
 from src.game_env import GameEnv, OBS_VERSION
 from src.ai.controller import decode_actions
 from src.human_recorder import SESSION_VERSION, replay_session, session_is_replayable
 from src.sim.world import RULES_VERSION, NEAR_MISS_DIST
 from src.training_dashboard import TrainingDashboard
 from src.paths import ensure_parent, resource_path, user_path
-
-# La schermata del training usa una finestra non scalata a font di sistema
-# (display.set_trainer_mode); il gioco del training visuale e' disegnato a
-# 640x360 e scalato x2 (GameEnv con render)
-SCREEN_WIDTH, SCREEN_HEIGHT = display.TRAINER_SIZE
 
 # Dati scrivibili in user_path (da sorgente la root del repo); la config NEAT
 # e' una risorsa in sola lettura
@@ -701,8 +702,9 @@ class _RollingCheckpointer(neat.Checkpointer):
 class NeatTrainer:
     """Gestisce il ciclo di vita NEAT: training, salvataggio, replay."""
 
-    def __init__(self, screen=None):
-        self.screen = screen
+    def __init__(self, screen=None, ui=None):
+        # `screen` resta per compatibilita' (ignorato): lo schermo e' della ui
+        self.ui = ui
         self.config = neat.Config(
             neat.DefaultGenome,
             neat.DefaultReproduction,
@@ -724,9 +726,6 @@ class NeatTrainer:
         self._imitation_human_freq = None
         self._human_sessions_count = None  # None = sessioni non ancora caricate
         self._headless = False
-        self._font = None
-        self._font_small = None
-        self._fonts = None
         # Riferimenti NEAT (set in train())
         self._population = None
         self._stats_reporter = None
@@ -756,21 +755,6 @@ class NeatTrainer:
         # corrente: (somma fitness, somma fitness di gioco, generazioni giocate)
         self._fit_hist = {}
 
-    def _init_fonts(self):
-        if self._font is None:
-            # Overlay del training visuale
-            self._font = pygame.font.Font(None, 32)
-            self._font_small = pygame.font.Font(None, 24)
-            # Schermata del training headless
-            name = 'segoeui,arial'
-            self._fonts = {
-                'title': pygame.font.SysFont(name, 34, bold=True),
-                'kpi': pygame.font.SysFont(name, 38, bold=True),
-                'body': pygame.font.SysFont(name, 20),
-                'label': pygame.font.SysFont(name, 17, bold=True),
-                'small': pygame.font.SysFont(name, 16),
-            }
-
     def train(self, generations=99999, headless=False):
         """Avvia o riprende il training NEAT.
 
@@ -779,12 +763,6 @@ class NeatTrainer:
         """
         self._headless = headless
         self._training_start_time = time.time()
-        # La finestra di gioco e' logica 640x360 (SCALED): la schermata del
-        # training a font di sistema usa una finestra non scalata, che
-        # main.py riporta a quella di gioco all'uscita
-        if self.screen is not None and self.screen is pygame.display.get_surface():
-            self.screen = display.set_trainer_mode()
-        self._init_fonts()
 
         # In headless: popolazione piu' grande per piu' diversita'. Va
         # impostata prima del restore, che riparte da self.config
@@ -946,7 +924,7 @@ class NeatTrainer:
         total = len(genomes)
         self._gen_total = total
         self._gen_rows = []
-        render = self.screen is not None and not self._headless
+        render = self.ui is not None and not self._headless
         game_fitness = {}  # idx -> fitness di gioco (senza imitation)
 
         max_frames = self._get_max_frames()
@@ -974,9 +952,8 @@ class NeatTrainer:
                 completed += 1
                 self._set_progress('valutazione', completed, total)
                 # Aggiorna la schermata durante la valutazione
-                if self.screen and (completed % 5 == 0 or completed == total):
-                    self._draw_stats_screen()
-                    pygame.display.flip()
+                if self.ui is not None and (completed % 5 == 0 or completed == total):
+                    self._present_stats()
                     self._poll_interrupt()
         else:
             # ── Valutazione SERIALE (con rendering) ──
@@ -1012,9 +989,8 @@ class NeatTrainer:
         self._check_and_fix_stagnation(config, [g for _, g in genomes])
 
         # In headless: aggiorna schermata fine generazione
-        if self._headless and self.screen:
-            self._draw_stats_screen()
-            pygame.display.flip()
+        if self._headless and self.ui is not None:
+            self._present_stats()
 
     def _average_fitness(self, genomes, game_fitness):
         """Fitness = media di tutte le generazioni giocate dal genoma.
@@ -1043,14 +1019,15 @@ class NeatTrainer:
             row['fitness'] = row['genome'].fitness
 
     def _poll_interrupt(self):
-        """Svuota la coda eventi: ESC o chiusura finestra interrompono il training."""
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                raise _TrainingInterrupted()
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                raise _TrainingInterrupted()
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_d:
-                self._open_dashboard()
+        """Comandi della ui: 'stop' (ESC, chiusura) interrompe il training,
+        'dashboard' (D) apre la dashboard nel browser."""
+        if self.ui is None:
+            return
+        commands = self.ui.poll()
+        if 'dashboard' in commands:
+            self._open_dashboard()
+        if 'stop' in commands:
+            raise _TrainingInterrupted()
 
     # ── Validazione e persistenza del best ──
 
@@ -1119,12 +1096,15 @@ class NeatTrainer:
             per_key[key][seed] = (fitness, env_stats)
             done += 1
             self._set_progress(phase, done, len(tasks))
-            if self.screen is not None:
+            if self.ui is not None:
                 if self._headless:
-                    self._draw_stats_screen()
+                    self._present_stats()
                 else:
-                    self._draw_validation_overlay(done, len(tasks))
-                pygame.display.flip()
+                    self.ui.present({
+                        'kind': 'validation', 'generation': self.generation + 1,
+                        'phase': self._progress[0], 'done': done, 'total': len(tasks),
+                        'record': self._record_value(),
+                    })
                 self._poll_interrupt()
 
         out = {}
@@ -1279,37 +1259,34 @@ class NeatTrainer:
             max_frames = self._get_max_frames()
         results = []
         for ep, seed in enumerate(seeds):
-            env = GameEnv(render=render, screen=self.screen)
+            # Con render il GameEnv ascolta gli eventi per gli effetti; il
+            # disegno lo fa la ui (screen=None: step non disegna)
+            env = GameEnv(render=render, screen=None)
             obs = env.reset(seed=seed)
 
             for frame in range(max_frames):
-                # Gestione eventi (ESC per interrompere)
+                # Comandi dell'utente (ESC per interrompere)
                 if render:
-                    for event in pygame.event.get():
-                        if event.type == pygame.QUIT:
-                            env.close()
-                            raise _TrainingInterrupted()
-                        elif event.type == pygame.KEYDOWN:
-                            if event.key == pygame.K_ESCAPE:
-                                env.close()
-                                raise _TrainingInterrupted()
-                            if event.key == pygame.K_d:
-                                self._open_dashboard()
+                    try:
+                        self._poll_interrupt()
+                    except _TrainingInterrupted:
+                        env.close()
+                        raise
 
                 output = act(obs)
                 actions = self._decode_actions(output)
-                # Disegna solo i frame che verranno mostrati (1 su TRAIN_RENDER_SKIP):
-                # lo sfondo avanza comunque in _update, quindi l'immagine non cambia
-                obs, reward, done = env.step(
-                    actions, draw=render and frame % TRAIN_RENDER_SKIP == 0
-                )
+                obs, reward, done = env.step(actions, draw=False)
 
-                # Rendering: mostra 1 frame su TRAIN_RENDER_SKIP
+                # Rendering: la ui mostra 1 frame su TRAIN_RENDER_SKIP (lo
+                # sfondo e gli effetti avanzano comunque a ogni passo)
                 if render and frame % TRAIN_RENDER_SKIP == 0:
-                    self._draw_training_overlay(
-                        env, genome_num, total, frame, ep + 1, len(seeds)
-                    )
-                    pygame.display.flip()
+                    self.ui.present({
+                        'kind': 'game', 'env': env, 'generation': self.generation + 1,
+                        'genome': genome_num, 'total': total, 'episode': ep + 1,
+                        'episodes': len(seeds), 'frame': frame,
+                        'record': self._record_value(),
+                        'sessions': self._human_sessions_count or 0,
+                    })
 
                 # Game over o terminazione anticipata (genoma scarso)
                 if done or _early_stop(env, frame, self.generation):
@@ -1368,60 +1345,9 @@ class NeatTrainer:
                   f"{SPECIES_TARGET_MAX}), threshold {threshold:.2f} -> {new_t:.2f} "
                   f"(fascia {t_lo:.2f}-{t_hi:.2f})")
 
-    def _draw_training_overlay(self, env, genome_num, total, frame, episode=1, episodes=1):
-        """Disegna l'overlay con info training sopra il gioco."""
-        overlay_bg = pygame.Surface((SCREEN_WIDTH, 50), pygame.SRCALPHA)
-        overlay_bg.fill((0, 0, 0, 160))
-        self.screen.blit(overlay_bg, (0, 0))
-
-        # Riga superiore: info generazione e genoma
-        n_sessions = self._human_sessions_count or 0
-        imitation = f" | Sessioni umane: {n_sessions}" if n_sessions > 0 else ""
-
-        top_text = self._font.render(
-            f"Gen {self.generation + 1} | "
-            f"Genoma {genome_num}/{total} (ep. {episode}/{episodes}) | "
-            f"Record val.: {self._format_record()}"
-            f"{imitation}",
-            True, (255, 255, 0)
-        )
-        self.screen.blit(top_text, (10, 4))
-
-        # Score e stato del genoma corrente (in basso)
-        overlay_bg2 = pygame.Surface((SCREEN_WIDTH, 30), pygame.SRCALPHA)
-        overlay_bg2.fill((0, 0, 0, 140))
-        self.screen.blit(overlay_bg2, (0, SCREEN_HEIGHT - 30))
-
-        bottom_text = self._font_small.render(
-            f"Score: {env.score} | "
-            f"Vite: {env.player.lives} | "
-            f"Livello: {env.level_manager.level} | "
-            f"Frame: {frame} | "
-            f"ESC=interrompi | D=dashboard",
-            True, (180, 220, 180)
-        )
-        self.screen.blit(bottom_text, (10, SCREEN_HEIGHT - 26))
-
-    _OVERLAY_PHASES = {
-        'validazione': "Selezione dei migliori",
-        'conferma': "Conferma del candidato",
-        'rivalutazione': "Rivalutazione del record",
-    }
-
-    def _draw_validation_overlay(self, done, total):
-        """Training visuale: avanzamento della validazione (senza rendering)."""
-        self.screen.fill((10, 10, 30))
-        text = self._font.render(
-            f"Gen {self.generation + 1} | {self._OVERLAY_PHASES.get(self._progress[0], 'Validazione')}: "
-            f"episodio {done}/{total} | "
-            f"Record val.: {self._format_record()}",
-            True, (255, 255, 0)
-        )
-        self.screen.blit(text, text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)))
-
-    def _format_record(self):
-        """Record di validazione per HUD e schermata ('n/d' se non ancora fissato)."""
-        return self._fmt(self.best_fitness)
+    def _record_value(self):
+        """Record di validazione (None se non ancora fissato)."""
+        return self.best_fitness if self.best_fitness > -math.inf else None
 
     # ── Dati per la dashboard HTML ──
 
@@ -1608,36 +1534,9 @@ class NeatTrainer:
         }
         return record, snapshot
 
-    # ── Schermata del training headless ──
-    # Riepilogo essenziale nella finestra di gioco: grafici, spiegazioni e
-    # tabelle sono nella dashboard HTML (tasto D)
-
-    _C_BG = (13, 16, 25)
-    _C_CARD = (24, 29, 44)
-    _C_TEXT = (232, 235, 243)
-    _C_MUTED = (140, 149, 172)
-    _C_GRID = (44, 51, 72)
-    _C_ACCENT = (255, 205, 60)
-    _C_GOOD = (88, 204, 132)
-    _C_BAD = (238, 102, 102)
-    _C_INFO = (102, 162, 255)
-
-    _PHASE_LABELS = {
-        'avvio': "Avvio del training",
-        'rivalutazione': "Rivalutazione del record sulle partite di conferma",
-        'valutazione': "Valutazione dei genomi della generazione",
-        'validazione': "Selezione dei migliori su partite fisse",
-        'conferma': "Conferma del candidato al record",
-        'fermo': "Training fermo",
-    }
-
-    @staticmethod
-    def _fmt(value, decimals=0):
-        """Numero con separatore delle migliaia italiano ('n/d' se assente)."""
-        if value is None or (isinstance(value, float) and not math.isfinite(value)):
-            return "n/d"
-        text = f"{value:,.{decimals}f}"
-        return text.replace(",", "_").replace(".", ",").replace("_", ".")
+    # ── Schermata del training (dati per la ui) ──
+    # Riepilogo essenziale: grafici, spiegazioni e tabelle sono nella
+    # dashboard HTML (tasto D). Il disegno e' in src/scenes/training.py.
 
     def _current_history(self):
         """Generazioni dello storico con la versione di fitness corrente."""
@@ -1645,199 +1544,59 @@ class NeatTrainer:
             return []
         return [r for r in self._dash.history if r.get('fv') == FITNESS_VERSION]
 
-    def _draw_stats_screen(self):
-        """Schermata del training headless: fase, indicatori chiave, andamento."""
-        s = self.screen
-        f = self._fonts
-        s.fill(self._C_BG)
-        x0, x1 = 40, SCREEN_WIDTH - 40
-
-        # Intestazione
-        s.blit(f['title'].render("Training dell'AI", True, self._C_TEXT), (x0, 20))
-        sub = f"Generazione {self.generation}"
-        if self._training_start_time:
-            elapsed = time.time() - self._training_start_time
-            sub += f"   ·   sessione {self._format_time(elapsed)}"
-            gens = self.generation - self._start_generation
-            if gens > 0 and elapsed > 0:
-                sub += f"   ·   {self._fmt(gens / (elapsed / 60), 1)} generazioni/min"
-        s.blit(f['body'].render(sub, True, self._C_MUTED), (x0, 64))
-
-        # Fase e avanzamento
-        phase, done, total = self._progress
-        label = self._PHASE_LABELS.get(phase, phase)
-        s.blit(f['label'].render(label, True, self._C_TEXT), (x0, 104))
-        if total:
-            count = f['label'].render(f"{done} / {total}", True, self._C_MUTED)
-            s.blit(count, count.get_rect(topright=(x1, 104)))
-        bar = pygame.Rect(x0, 130, x1 - x0, 12)
-        pygame.draw.rect(s, self._C_CARD, bar, border_radius=6)
-        if total:
-            fill = bar.copy()
-            fill.width = max(12, int(bar.width * done / total))
-            color = self._C_INFO if phase in ('validazione', 'conferma', 'rivalutazione') else self._C_GOOD
-            pygame.draw.rect(s, color, fill, border_radius=6)
-
+    def _stats_view_model(self):
+        """Dati della schermata del training (solo numeri e stringhe)."""
         hist = self._current_history()
-        self._draw_kpi_tiles(x0, 166, x1, hist)
-        self._draw_progress_chart(pygame.Rect(x0, 330, x1 - x0, 300), hist)
-
-        # Piede: comandi
-        y = SCREEN_HEIGHT - 84
-        pygame.draw.line(s, self._C_GRID, (x0, y), (x1, y), 1)
-        s.blit(f['body'].render("D  apre la dashboard dettagliata nel browser (grafici, spiegazioni, tabelle)",
-                                True, self._C_ACCENT), (x0, y + 14))
-        esc = f['body'].render("ESC  ferma il training e salva il checkpoint", True, self._C_TEXT)
-        s.blit(esc, (x0, y + 42))
-        path = os.path.join(DASHBOARD_DIR, "index.html")
-        max_w = x1 - (x0 + esc.get_width() + 40)
-        while len(path) > 10 and f['small'].size(path)[0] > max_w:
-            path = "…" + path[2:]
-        surf = f['small'].render(path, True, self._C_MUTED)
-        s.blit(surf, surf.get_rect(topright=(x1, y + 46)))
-
-    def _draw_kpi_tiles(self, x0, y, x1, hist):
-        """Quattro indicatori: record, record in partita, popolazione, specie."""
-        f = self._fonts
-        gap = 20
-        w = (x1 - x0 - 3 * gap) // 4
-        h = 140
-
-        # 1. Record di validazione e variazione nella sessione
+        elapsed = time.time() - self._training_start_time if self._training_start_time else 0.0
+        gens = self.generation - self._start_generation
+        rate = gens / (elapsed / 60) if gens > 0 and elapsed > 0 else None
         if self.best_fitness == -math.inf:
-            delta = ("in attesa della prima validazione", self._C_MUTED)
+            delta = ('waiting', None)
         elif self._session_start_record == -math.inf:
-            delta = ("primo record di questa sessione", self._C_GOOD)
+            delta = ('first', None)
         elif self.best_fitness > self._session_start_record:
-            delta = (f"+{self._fmt(self.best_fitness - self._session_start_record)} in questa sessione",
-                     self._C_GOOD)
+            delta = ('improved', self.best_fitness - self._session_start_record)
         else:
-            delta = ("nessun nuovo record in sessione", self._C_MUTED)
-        rec_stats = (self._record_info or {}).get('stats')
-        tiles = [("RECORD DI VALIDAZIONE", self._format_record(), self._C_ACCENT,
-                  f"fitness media su {len(CONFIRMATION_SEEDS)} partite fisse", delta)]
-
-        # 2. Come gioca il record
-        if rec_stats:
-            tiles.append(("IL RECORD IN PARTITA", f"{self._fmt(rec_stats['score'])} punti", self._C_TEXT,
-                          f"sopravvive {self._fmt(rec_stats['surv'])} s, livello {self._fmt(rec_stats['level'], 1)}",
-                          (f"{self._fmt(rec_stats['kills'] + rec_stats['missile_kills'] + rec_stats['bomb_kills'], 1)}"
-                           f" uccisioni, {self._fmt(rec_stats['lives_lost'], 1)} vite perse", self._C_MUTED)))
-        else:
-            tiles.append(("IL RECORD IN PARTITA", "n/d", self._C_TEXT,
-                          f"media delle {len(CONFIRMATION_SEEDS)} partite", ("", self._C_MUTED)))
-
-        # 3. Fitness media della popolazione (media mobile) e tendenza
+            delta = ('none', None)
+        rec = (self._record_info or {}).get('stats')
+        record_stats = None
+        if rec:
+            record_stats = {
+                'score': rec['score'], 'surv': rec['surv'], 'level': rec['level'],
+                'kills': rec['kills'] + rec['missile_kills'] + rec['bomb_kills'],
+                'lives_lost': rec['lives_lost'],
+            }
         means = [r['fit']['mean'] for r in hist if r.get('fit')]
-        if means:
-            rolling = sum(means[-10:]) / len(means[-10:])
-            tr = _trend(means)
-            if tr is None:
-                trend = (f"tendenza tra {8 - len(means)} generazioni", self._C_MUTED)
-            elif tr[0] >= 2:
-                trend = (f"in miglioramento ({tr[1]:+.0f}%)", self._C_GOOD)
-            elif tr[0] <= -2:
-                trend = (f"in calo ({tr[1]:+.0f}%)", self._C_BAD)
-            else:
-                trend = ("stabile, entro il rumore", self._C_MUTED)
-            tiles.append(("FITNESS MEDIA POPOLAZIONE", self._fmt(rolling), self._C_TEXT,
-                          "media mobile di 10 generazioni", trend))
-        else:
-            tiles.append(("FITNESS MEDIA POPOLAZIONE", "n/d", self._C_TEXT,
-                          "media mobile di 10 generazioni", ("", self._C_MUTED)))
-
-        # 4. Specie
+        pop_mean = sum(means[-10:]) / len(means[-10:]) if means else None
+        trend = _trend(means) if means else None
+        species = None
         if self._population is not None:
-            n_species = len(self._population.species.species)
-            stag = max((self.generation - sp.last_improved
-                        for sp in self._population.species.species.values()), default=0)
-            max_stag = self.config.stagnation_config.max_stagnation
-            tiles.append(("SPECIE", str(n_species), self._C_TEXT,
-                          f"soglia di compatibilità {self._fmt(self.config.species_set_config.compatibility_threshold, 2)}",
-                          (f"stallo massimo {stag} su {max_stag} generazioni",
-                           self._C_BAD if stag >= max_stag - 3 else self._C_MUTED)))
+            sp = self._population.species.species
+            species = {
+                'n': len(sp),
+                'threshold': self.config.species_set_config.compatibility_threshold,
+                'max_stag': max((self.generation - x.last_improved for x in sp.values()),
+                                default=0),
+                'limit': self.config.stagnation_config.max_stagnation,
+            }
+        chart = [(r['gen'], r['fit']['mean'], r.get('record'), (r.get('val') or {}).get('mean'))
+                 for r in hist[-200:] if r.get('fit')]
+        phase, done, total = self._progress
+        return {
+            'kind': 'stats', 'headless': self._headless,
+            'generation': self.generation, 'session_seconds': elapsed, 'gens_per_min': rate,
+            'phase': phase, 'done': done, 'total': total,
+            'record': self._record_value(), 'record_delta': delta,
+            'confirmation_seeds': len(CONFIRMATION_SEEDS),
+            'record_stats': record_stats,
+            'pop_mean': pop_mean, 'trend': trend, 'trend_wait': max(0, 8 - len(means)),
+            'species': species, 'chart': chart,
+            'dashboard_path': os.path.join(DASHBOARD_DIR, "index.html"),
+        }
 
-        for i, (title, value, vcolor, line1, (line2, color2)) in enumerate(tiles):
-            rect = pygame.Rect(x0 + i * (w + gap), y, w, h)
-            pygame.draw.rect(self.screen, self._C_CARD, rect, border_radius=10)
-            self.screen.blit(f['label'].render(title, True, self._C_MUTED), (rect.x + 16, rect.y + 14))
-            self.screen.blit(f['kpi'].render(value, True, vcolor), (rect.x + 16, rect.y + 36))
-            self.screen.blit(f['small'].render(line1, True, self._C_MUTED), (rect.x + 16, rect.y + 88))
-            self.screen.blit(f['small'].render(line2, True, color2), (rect.x + 16, rect.y + 110))
-
-    def _draw_progress_chart(self, rect, hist):
-        """Andamento: record, migliore della selezione per generazione, media mobile."""
-        s = self.screen
-        f = self._fonts
-        pygame.draw.rect(s, self._C_CARD, rect, border_radius=10)
-        s.blit(f['label'].render("ANDAMENTO DELLA FITNESS (ultime 200 generazioni)", True, self._C_MUTED),
-               (rect.x + 16, rect.y + 12))
-        hist = hist[-200:]
-        if len(hist) < 2:
-            msg = f['body'].render("Il grafico compare dopo due generazioni completate.", True, self._C_MUTED)
-            s.blit(msg, msg.get_rect(center=rect.center))
-            return
-
-        legend = [("record", self._C_GOOD), ("migliore della selezione", self._C_INFO),
-                  ("media della popolazione (mobile, 10 gen)", self._C_ACCENT)]
-        lx = rect.right - 16
-        for text, color in reversed(legend):
-            surf = f['small'].render(text, True, self._C_TEXT)
-            lx -= surf.get_width()
-            s.blit(surf, (lx, rect.y + 14))
-            lx -= 18
-            pygame.draw.circle(s, color, (lx + 7, rect.y + 23), 5)
-            lx -= 14
-
-        gens = [r['gen'] for r in hist]
-        means = [r['fit']['mean'] for r in hist]
-        rolling = [sum(means[max(0, i - 9):i + 1]) / len(means[max(0, i - 9):i + 1])
-                   for i in range(len(means))]
-        records = [r.get('record') for r in hist]
-        vals = [(r.get('val') or {}).get('mean') for r in hist]
-        ys = [v for v in rolling + records + vals if v is not None]
-        lo, hi = min(ys), max(ys)
-        if hi - lo < 1:
-            lo, hi = lo - 1, hi + 1
-        # Passo "tondo" (1, 2, 2.5, 5 x 10^n) per 4 intervalli
-        raw = (hi - lo) / 4
-        mag = 10 ** math.floor(math.log10(raw))
-        step = next(m * mag for m in (1, 2, 2.5, 5, 10) if raw <= m * mag + 1e-9)
-        lo, hi = math.floor(lo / step) * step, math.ceil(hi / step) * step
-        ticks = int(round((hi - lo) / step))
-        plot = pygame.Rect(rect.x + 70, rect.y + 46, rect.width - 90, rect.height - 80)
-        g0, g1 = gens[0], gens[-1]
-
-        def px(g):
-            return plot.x + (g - g0) / (g1 - g0) * plot.width
-
-        def py(v):
-            return plot.bottom - (v - lo) / (hi - lo) * plot.height
-
-        for i in range(ticks + 1):
-            v = lo + step * i
-            y = py(v)
-            pygame.draw.line(s, self._C_GRID, (plot.x, y), (plot.right, y), 1)
-            lab = f['small'].render(self._fmt(v, 0 if step >= 1 else 1), True, self._C_MUTED)
-            s.blit(lab, lab.get_rect(midright=(plot.x - 8, y)))
-        for g in (g0, (g0 + g1) // 2, g1):
-            lab = f['small'].render(f"gen {g}", True, self._C_MUTED)
-            s.blit(lab, lab.get_rect(midtop=(px(g), plot.bottom + 6)))
-
-        pts = [(px(g), py(v)) for g, v in zip(gens, rolling)]
-        pygame.draw.lines(s, self._C_ACCENT, False, pts, 3)
-        for g, v in zip(gens, vals):
-            if v is not None:
-                pygame.draw.circle(s, self._C_INFO, (px(g), py(v)), 3)
-        step = []
-        for g, v in zip(gens, records):
-            if v is None:
-                continue
-            if step:
-                step.append((px(g), step[-1][1]))
-            step.append((px(g), py(v)))
-        if len(step) > 1:
-            pygame.draw.lines(s, self._C_GOOD, False, step, 3)
+    def _present_stats(self):
+        if self.ui is not None:
+            self.ui.present(self._stats_view_model())
 
     # ── Helper: formattazione tempo ──
 

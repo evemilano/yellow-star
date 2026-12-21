@@ -12,6 +12,8 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 - [Game Modes](#game-modes)
 - [Gameplay Mechanics](#gameplay-mechanics)
   - [Player Controls](#player-controls)
+  - [Options and settings](#options-and-settings)
+  - [HUD](#hud)
   - [Enemies](#enemies)
   - [Obstacles](#obstacles)
   - [Power-ups & Upgrades](#power-ups--upgrades)
@@ -42,7 +44,7 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 
 ## Features
 
-- **4 Game Modes**: Human play, headless AI training, visual AI training, cooperative human+AI
+- **Full menu UI**: Title with attract mode, Main Menu, Endless setup (Solo or Co-op with AI, Easy/Normal/Hard), Pause, Results, arcade Name Entry, Leaderboards, Options (audio, video, controls with rebinding, gameplay, data), How to Play, Credits and the AI Lab (co-op, watch the AI, training, dashboard), all at 640x360 with the bitmap font and the neon palette
 - **NEAT Neuroevolution**: Evolving neural network topologies with speciation and crossover
 - **Imitation Learning**: Human gameplay sessions are recorded and used to guide evolution
 - **Multiprocess Training**: Parallel genome evaluation on `cpu_count - 1` worker processes (headless mode)
@@ -50,7 +52,7 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 - **640x360 pixel art**: Logical resolution scaled by whole multiples (`pygame.SCALED` + vsync: x2 at 720p, x3 at 1080p), `F11` for fullscreen; a single renderer with a sprite atlas, bloom, screen shake, flash and particles (`src/gfx/`)
 - **Pre-generated Audio**: Sound effects and music are files in `assets/audio/` synthesized by `tools/audio/`, played by an `AudioManager` with voice limits, pan and ducking, driven by simulation events
 - **Neon City background**: 5-layer procedural City biome (`src/gfx/city.py`); the old biome parallax (`src/parallax.py`) is kept but no longer used in game
-- **Keyboard and gamepad**: Abstract input actions (`src/input.py`), pause (`P` / `ESC` / Start)
+- **Keyboard, gamepad and mouse**: Abstract input actions (`src/input.py`), rebindable keys and buttons with conflict swapping and anti-lockout, mouse in the menus, pause (`P` / `ESC` / Start)
 - **Upgrade System**: 4 upgrade tracks (Engine, Weapon, Shield, Bomb) with 5 visible levels each; the ship sprite follows the weapon level (6 tiers)
 - **6 Enemy Archetypes**: Drone, Weaver, Diver, Charger, Gunner and Bulwark, each with its own HP, movement and attack (telegraphed charges and aimed shots), plus an elite modifier
 - **Endless Director**: a rank that rises every 25 s, threat-budget waves in reusable formations, asteroid fields, Easy / Normal / Hard
@@ -97,30 +99,40 @@ run.bat
 python main.py
 ```
 
-The main menu (provisional, English) offers *Play*, *Train AI*, *Watch AI Train*, *Play with AI* and *Quit*:
+The game opens on the **Title** screen (`PRESS START`; after 20 s without input an attract-mode demo plays, any input returns to the title). The **Main Menu** offers *Campaign* (disabled: coming soon), *Endless*, *AI Lab*, *Leaderboards*, *Options*, *How to Play*, *Credits* and *Quit* (with confirmation). Disabled entries stay visible and explain why when focused or selected.
 
-| Key | Action |
-|-----|--------|
-| `UP` / `DOWN` (or `W` / `S`, D-pad, left stick) | Navigate menu (wraps around) |
-| `ENTER` / `SPACE` (or gamepad `A`) | Select option |
-| `ESC` / close window | Quit |
-| `F11` | Toggle fullscreen |
+| Key | Gamepad | Action |
+|-----|---------|--------|
+| Arrows (or `W` / `S` / `A` / `D`) | D-pad, left stick | Move the focus, change values and tabs |
+| `ENTER` | `A` | Select |
+| `ESC` | `B` | Back (from the Main Menu: quit, with confirmation) |
+| `PAGE UP` / `PAGE DOWN` | `LB` / `RB` | Previous / next tab |
+| Mouse | | Hover focuses, click selects |
+| `F11` | | Toggle fullscreen (everywhere) |
+
+The menu keys are fixed: rebinding the game controls can never lock you out of the menus.
 
 ---
 
 ## Game Modes
 
-### 1. Play (Human)
-Keyboard or gamepad gameplay. Every game is **recorded** for imitation learning (seed + one input byte per simulation step) and saved to `ai/human_sessions/` when it ends with a game over (quitting from the pause menu before game over discards the recording). Up to 20 sessions are retained (oldest deleted first).
+### 1. Endless (Solo)
+*Endless* opens the setup screen: *Players* (Solo, or Co-op with AI, disabled with the reason when there is no compatible trained genome) and *Difficulty* (Easy, Normal, Hard). The difficulty is saved in `settings.json` and passed to the simulation when it supports it; until the endless director arrives every run uses the Normal rules (the setup says so) and scores go to the Normal tables.
 
-### 2. Train AI (Headless)
-Background NEAT training with no game rendering. Uses **multiprocessing** to evaluate genomes (and to validate the best ones) in parallel on `cpu_count - 1` worker processes; the population size is forced to **200** (`HEADLESS_POP_SIZE`). The game window (switched to an unscaled 1280x720 window for the system-font statistics screen, back to 640x360 when training stops) shows a summary screen (phase and progress, validation record, how the record plays, population fitness trend, species, fitness chart) and the detailed dashboard opens in the browser (see Training Dashboard); neat-python's `StdOutReporter` also prints per-generation statistics to the console. `D` reopens the dashboard; `ESC` or closing the window interrupts training and returns to the menu.
+Keyboard or gamepad gameplay. Solo games are **recorded** for imitation learning (seed + one input byte per simulation step; Options > Gameplay > *Record my runs for the AI*, on by default, a discreet `REC` mark in the HUD) and saved to `ai/human_sessions/` when they end with a game over (quitting from the pause menu discards the recording). Up to 20 sessions are retained (oldest deleted first).
 
-### 3. View AI Training (Visual)
-Same NEAT training, but genomes are evaluated serially in the main process with live rendering of each genome playing (the game renderer at 640x360 scaled x2: City background, sprites, effects, HUD; plus the training overlay). Only 1 frame out of 4 is drawn (`TRAIN_RENDER_SKIP = 4`) and there is no frame-rate cap. Each genome plays the same episodes as in headless mode (same seeds, same fitness). The population size comes from the NEAT config (150 in `ai/neat_config.txt`, also when resuming a headless checkpoint: its first generation still evaluates the restored population). The end-of-generation validation runs in the main process without rendering, with a progress screen.
+`P`, `ESC` or Start open the **Pause** menu (the world is frozen): *Resume*, *Restart* and *Quit to Menu* (both with confirmation), *Options* and *How to Play* over the paused game. After the game over the **Results** screen shows score, level, time, kills, accuracy and lives lost; a top-10 score goes to **Name Entry** (an arcade letter selector: up/down change the letter, left/right move, confirm advances, `OK` or Start saves; on a keyboard you can also just type; the last name used is proposed), then the **Leaderboard** with the new row highlighted, *Play Again* or *Main Menu*.
 
-### 4. Coop AI
-Human and a trained AI agent play **simultaneously** on the same screen. Requires a saved `ai/best_genome.pkl` from prior training (otherwise the menu entry is greyed out and `ENTER` on it does nothing). If the file exists but cannot be used (corrupted pickle, or a genome for another observation version or incompatible with `ai/neat_config.txt`), the error is printed to the console and the game starts without the AI ship, showing "NO COMPATIBLE AI GENOME - PLAYING SOLO" for 5 seconds. With observation version 3 there is no trained genome yet (the version 2 one is archived in `ai/archive_obs2/`), so Coop is greyed out until the AI is trained again. Both ships share the game world and the score; each ship has its own lives, upgrades, missiles and bombs, and power-ups go to whichever ship picks them up. The AI ship uses the lime-green `ai` sprite variant and its lives are shown bottom right. When the AI loses its 3 lives it is removed ("AI DOWN!"); the game ends only when the human loses. Coop scores go to their own leaderboard table (`endless:normal:coop`).
+### 2. AI Lab: Train Fast (Headless)
+Background NEAT training with no game rendering, started from the AI Lab after a confirmation dialog. Uses **multiprocessing** to evaluate genomes (and to validate the best ones) in parallel on `cpu_count - 1` worker processes; the population size is forced to **200** (`HEADLESS_POP_SIZE`). The game window shows a 640x360 summary screen drawn with the UI kit (phase and progress, validation record, how the record plays, population fitness trend, species, fitness chart) and the detailed dashboard opens in the browser (see Training Dashboard); neat-python's `StdOutReporter` also prints per-generation statistics to the console. `D` reopens the dashboard; `ESC` or closing the window interrupts training (saving a checkpoint) and returns to the AI Lab. The trainer is still blocking, but it no longer draws or reads events itself: it receives a `TrainerUI` (`src/scenes/training.py`) with `poll()` and `present(view_model)`.
+
+### 3. AI Lab: Train Watch (Visual)
+Same NEAT training, but genomes are evaluated serially in the main process with live rendering of each genome playing (the game renderer at 640x360: City background, sprites, effects, HUD; plus top and bottom bars with generation, genome, run, record and score). Only 1 frame out of 4 is drawn (`TRAIN_RENDER_SKIP = 4`) and there is no frame-rate cap. Each genome plays the same episodes as in headless mode (same seeds, same fitness). The population size comes from the NEAT config (150 in `ai/neat_config.txt`, also when resuming a headless checkpoint: its first generation still evaluates the restored population). The end-of-generation validation runs in the main process without rendering, with a progress screen.
+
+The AI Lab also shows the status of the saved genome (from `ai/best_genome_meta.json`: record fitness, generation, average score and survival, save time, number of your recorded runs), *Watch AI Play* (a demo run played by the trained genome, or by the hand-written threshold policy when there is none: no training, no leaderboard), *Open Dashboard* and *How It Works* (a one-page explanation).
+
+### 4. Co-op with AI
+Human and a trained AI agent play **simultaneously** on the same screen (Endless setup, or *Play Co-op with AI* in the AI Lab). Requires a saved `ai/best_genome.pkl` from prior training (otherwise the entry is disabled and explains why). If the file exists but cannot be used (corrupted pickle, or a genome for another observation version or incompatible with `ai/neat_config.txt`), the error is printed to the console and the game starts without the AI ship, showing "NO COMPATIBLE AI GENOME - PLAYING SOLO" for 5 seconds. With observation version 3 there is no trained genome yet (the version 2 one is archived in `ai/archive_obs2/`), so Coop is greyed out until the AI is trained again. Both ships share the game world and the score; each ship has its own lives, upgrades, missiles and bombs, and power-ups go to whichever ship picks them up. The AI ship uses the lime-green `ai` sprite variant and its lives and shield are shown under the player's in the top-left corner. When the AI loses its 3 lives it is removed (an "ALLY DOWN" toast); the game ends only when the human loses. Coop scores go to their own leaderboard table (`endless:normal:coop`).
 
 The AI ship is the second ship of the same simulation core (`World`) used for training, so it plays by exactly the rules it was trained on:
 - each step the network sees the state at the end of the previous step; then both ships (human first) move, shoot and use missile/bomb before enemies, asteroids and bullets move;
@@ -137,20 +149,24 @@ Chargers lock onto and Gunners aim at the nearest ship still in play at the mome
 
 ### Player Controls
 
-| Key | Action |
-|-----|--------|
 | Keyboard | Gamepad | Action |
 |----------|---------|--------|
 | Arrow keys / `WASD` | Left stick / D-pad | Move (4 directions) |
 | `SPACE` / `Z` (hold) | `A` / right trigger (hold) | Shoot |
 | `M` / `X` | `X` / `RB` | Fire missile (one per press) |
 | `B` / `C` | `B` / `LB` | Detonate bomb (one per press) |
-| `P` / `ESC` | Start | Pause; in pause `P` resumes and `ESC` returns to the menu |
+| `P` / `ESC` | Start | Pause menu (`P`, `ESC` or Start again resume) |
 | `F11` | | Toggle fullscreen |
 
-Input goes through `InputManager` (`src/input.py`): abstract actions (`MOVE_*`, `FIRE`, `MISSILE`, `BOMB`, `PAUSE` and `UI_*`), keyboard defaults rebindable with `bind`, game controllers through `pygame._sdl2.controller` with a fallback to `pygame.joystick`. `game_actions()` returns the action dict of a ship (with opposite directions held, down and right win).
+Input goes through `InputManager` (`src/input.py`): abstract actions (`MOVE_*`, `FIRE`, `MISSILE`, `BOMB`, `PAUSE` and `UI_*`), game controllers through `pygame._sdl2.controller` with a fallback to `pygame.joystick`. `game_actions()` returns the action dict of a ship (with opposite directions held, down and right win). Options > Controls rebinds the primary key of every game action and the gamepad buttons of fire, missile and bomb: press confirm on a row, then the new key or button (`ESC` cancels). A key already used by another action is swapped with it; the menu keys (`ENTER`, `ESC`, `BACKSPACE`, `F11`) are reserved, `ESC` always pauses and Start is always pause on the gamepad. *Reset controls to default* restores the table. The HUD and How to Play show the glyphs of the active bindings (keyboard or gamepad, whichever was used last).
 
-After game over: type a name (max 10 characters, `BACKSPACE` to delete), `ENTER` to save it (non-empty name) to the Top 10 leaderboard, then `ENTER` again to restart (`ESC` returns to the menu).
+### Options and settings
+
+Options has five tabs: **Audio** (master, music and effects volume), **Video** (fullscreen, window scale auto/1x-4x, vsync, applied after a restart, screen shake, reduced flashes, bloom), **Controls** (above), **Gameplay** (record my runs for the AI) and **Data** (reset the leaderboards or all settings, both with confirmation). Changes apply at once and are saved to `settings.json` in the user data folder (the repository root from source, `%LOCALAPPDATA%\YellowStar` from the executable): versioned, written atomically, tolerant of missing or invalid values (they fall back to the defaults; an unreadable file is renamed to `settings.json.bak`).
+
+### HUD
+
+Top left: lives and shield segments (in co-op the AI panel below). Top center: level with a progress bar towards the next one (the same slot will hold the boss bar). Top right: 7-digit score with dimmed leading zeros and the high score. Bottom left: missiles and bombs with the key glyph. Bottom right: the four upgrades with 10 level pips. A pickup label rises next to the ship, a red vignette pulses on the last life (steady with reduced flashes), toasts report "ALLY DOWN".
 
 Each simulation step is a `World.step` (the same one `GameEnv` uses): movement first, then shot, missile and bomb (missile/bomb presses are collected once per rendered frame and applied at the next step), then the rest of the world moves. Human missiles and bombs follow the presses (one per press, no minimum interval). **Pause** and **hit-stop** (5 steps frozen when the human ship loses a life) simply do not call `World.step`: every game timer is in simulation ticks, so they stay frozen.
 
@@ -452,7 +468,7 @@ This acts as a **soft behavioral prior** — once the bonus is active, genomes t
 
 The page polls `live.js` every 3 s and reloads `data.js` only when its stamp changes. The history is kept in `ai/training_history.jsonl` (one JSON line per generation, appended, committed like the other training state), so the dashboard also shows previous sessions; if a generation appears twice (resume from an older checkpoint) the last line wins. Each line holds: generation, fitness version, session, duration, episode cap, population fitness summary (mean, median, 10th/90th percentile, min, max, sd), game statistics averaged over the population and over the top 10% by fitness (score, survival seconds, level, lives lost, kills per weapon, missiles collected/fired, bombs used, power-ups, idle %, accuracy), mean fitness components, the generation's best genome, the best of the selection stage (mean, sd and game statistics on the validation seeds), the confirmation played in the generation if any (same fields, on the confirmation seeds), the record and the record's game statistics, species (count, threshold, max stagnation, size per species) and network size (mean/max nodes and enabled connections).
 
-Sections: status bar (live phase and progress), a plain-language verdict (record improvements, population trend, how the record plays, behavior warnings, species, speed), six indicator cards with sparklines, progress (record, best of the selection stage and confirmations, population fitness with rolling mean and 10–90% band, the record's per-seed confirmation fitness), gameplay (score, survival, level, kills per weapon), behavior (idle time, accuracy, lives lost, missiles, bombs, power-ups), fitness breakdown (record vs population mean, and the main components over time), species (stacked sizes and table with stagnation), networks and timing, the last generation's top 10, and a glossary with the training parameters. Trend badges compare the mean of the last 15 generations with the previous 15 and report "stable" when the difference is within the generation-to-generation noise (|z| < 2); the verdict and the trends use only the current `FITNESS_VERSION`, and charts mark version changes and resumed sessions with dashed lines. The range selector (last 50, last 200, all generations) and the theme (auto, light, dark) are stored in the browser's `localStorage`.
+Sections: status bar (live phase and progress), a plain-language verdict (record improvements, population trend, how the record plays, behavior warnings, species, speed), six indicator cards with sparklines, progress (record, best of the selection stage and confirmations, population fitness with rolling mean and 10–90% band, the record's per-seed confirmation fitness), gameplay (score, survival, level, kills per weapon), behavior (idle time, accuracy, lives lost, missiles, bombs, power-ups), fitness breakdown (record vs population mean, and the main components over time), species (stacked sizes and table with stagnation), networks and timing, the last generation's top 10, and a glossary with the training parameters. Trend badges compare the mean of the last 15 generations with the previous 15 and report "stable" when the difference is within the generation-to-generation noise (|z| < 2); the verdict and the trends use only the current `FITNESS_VERSION`, and charts mark version changes and resumed sessions with dashed lines. The range selector (last 50, last 200, all generations) and the theme (auto, light, dark) are stored in the browser's `localStorage`. The page is in English (`lang="en"`): the fitness components keep their Italian label and description in `FITNESS_COMPONENTS`, and the page shows English ones by component key (`COMPONENTS_EN`, weights translated word by word), falling back to the trainer text for a key it does not know.
 
 ### NEAT Hyperparameters
 
@@ -510,11 +526,12 @@ Checkpoints are saved every 10 generations by `_RollingCheckpointer` (the first 
 
 ```
 Yellow-Star/
-├── main.py                  # Entry point — initializes Pygame, runs menu loop
+├── main.py                  # Entry point — initializes Pygame, runs the App (--shots, --selftest)
 ├── settings.py              # All game constants and configuration values
 ├── requirements.txt         # Python dependencies
 ├── run.bat                  # Windows launcher (activates venv + runs main.py)
 ├── scores.json              # Leaderboards (schema 2, generated, not versioned)
+├── settings.json            # User settings (generated, not versioned)
 ├── generate_enemies.py      # Utility: procedurally generates 16 enemy sprites (overwrites the PNGs)
 ├── CLAUDE.md                # Guidance for Claude Code (commands, architecture notes)
 ├── dashboard/
@@ -538,7 +555,13 @@ Yellow-Star/
 │   ├── display.py           # 640x360 SCALED + vsync display, F11 fullscreen
 │   ├── input.py             # InputManager: keyboard + gamepad -> abstract actions
 │   ├── audio.py             # AudioManager: pre-generated SFX and music, buses, ducking
-│   ├── game.py              # Playable game on World: input, listeners, pause, hit-stop, HUD
+│   ├── app.py               # App (one loop, one event.get, one flip), Scene, SceneManager
+│   ├── scenes/              # Title, menu, endless setup, gameplay, pause, results,
+│   │                        # leaderboards, options, info pages, AI Lab, training, tour
+│   ├── ui/                  # UI kit: theme, text, layout (8 px grid), widgets, hud.py
+│   ├── strings.py           # Every UI string (English)
+│   ├── user_settings.py     # settings.json: versioned, atomic, tolerant defaults
+│   ├── game.py              # Game session on World (no own loop): input, listeners, pause, hit-stop
 │   ├── player.py            # Player rect, movement, shooting, shield/bomb logic
 │   ├── enemy.py             # Compatibility re-export of src/sim/enemies.py
 │   ├── bullet.py            # Player bullet rect
@@ -548,13 +571,12 @@ Yellow-Star/
 │   ├── explosion.py         # Old procedural explosion (unused since the renderer effects)
 │   ├── powerup.py           # 4 power-up types (Engine, Weapon, Shield, Bomb)
 │   ├── upgrades.py          # UpgradeManager — 4 tracks × 5 levels
-│   ├── menu.py              # Provisional main menu (640x360, bitmap font)
 │   ├── parallax.py          # Old biome parallax background (unused in game)
 │   ├── scores.py            # Leaderboards, schema 2 with migration
 │   ├── sounds.py            # GameAudio: simulation events -> sound effects
 │   ├── ship_sprites.py      # Old player ship sprites (unused)
 │   ├── game_env.py          # GameEnv — training wrapper on World, per-step reward
-│   ├── neat_trainer.py      # NeatTrainer — evolution loop, multiprocessing, summary screen
+│   ├── neat_trainer.py      # NeatTrainer — evolution loop, multiprocessing (I/O via TrainerUI)
 │   ├── training_dashboard.py  # History and live state for the HTML dashboard
 │   └── human_recorder.py    # Records sessions (seed + inputs) and replays them
 │
@@ -650,11 +672,11 @@ Enemy archetypes, the director and the difficulty table are module constants of 
 - the background is the neon City biome (`src/gfx/city.py`, 5 layers, own RNG); shield bubble, bomb field and the dark veil of pause and game over are pre-rendered, so drawing a frame allocates no surfaces. A full game frame takes about 1.7 ms on average (2.7 ms p95) on the development machine;
 - the HUD uses the bitmap fonts of the atlas (`src/gfx/bitmap_font.py`): score and hi-score, level (the rank), upgrade levels, lives, shield, missiles and bombs, AI lives in Coop.
 
-`python main.py --shots DIR` plays a real game headless with the threshold policy and saves PNG screenshots (menu, game at 5 s and 20 s, an explosion, pause, game over) at 1x and 2x.
+`python main.py --shots DIR` runs the App headless (dummy video driver, silent audio, settings in memory, user data redirected to a temporary folder) and saves a PNG of every scene at 1x and 2x: title, attract mode, menu, quit dialog, endless setup, gameplay (solo, action, last life, co-op, ally down), pause, options over the pause, results, name entry, leaderboard, leaderboards, the five options tabs, how to play, credits, AI Lab (with and without a genome), how it works, the training confirmation, and the three training screens (stats, watch, validation). It then walks the scene graph with synthetic actions (`src/scenes/tour.py`, also run by the tests): every scene must be reachable and leavable.
 
 ### Audio
 
-Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, with a `manifest.json` and automatic analysis). `AudioManager` (`src/audio.py`) plays them with 24 channels (8 reserved), master/music/sfx buses, per-sound voice limits, stereo pan by x position and music ducking on strong events; it falls back to a silent backend when the mixer cannot open. `GameAudio` (`src/sounds.py`) is the listener of the simulation events: shots of the human ship (per weapon tier when `shoot_t1`..`shoot_t6` exist, otherwise `shoot`), explosions of bullet and missile kills, missile, bomb, pickups, level up, shield hit/break, life lost, game over. The `title` theme plays in the menu and in game for now; pause suspends all audio.
+Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, with a `manifest.json` and automatic analysis). `AudioManager` (`src/audio.py`) plays them with 24 channels (8 reserved), master/music/sfx buses, per-sound voice limits, stereo pan by x position and music ducking on strong events; it falls back to a silent backend when the mixer cannot open. `GameAudio` (`src/sounds.py`) is the listener of the simulation events: shots of the human ship (per weapon tier when `shoot_t1`..`shoot_t6` exist, otherwise `shoot`), explosions of bullet and missile kills, missile, bomb, pickups, level up, shield hit/break, life lost, game over. Each scene declares its music: `title` on the Title screen and in game, `menu` in the menus (the two stems of the same group crossfade in time), silence during training; pause suspends all audio. Volumes come from Options > Audio.
 
 ### Legacy assets
 
