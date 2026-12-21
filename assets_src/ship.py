@@ -11,9 +11,11 @@ toni non emissivi scuriti di uno (luce dall'alto). Da un tier all'altro:
 - i cannoni seguono i colpi dell'arma (1, 2, 3, 5, 5, 7 canne);
 - i motori passano da 1 a 3 e le fiamme crescono (fuoco, fuoco caldo,
   plasma);
-- dal tier 3 la spina dorsale e' un filo di energia, dal tier 5 compaiono
-  le finiture d'oro, il tier 6 ha piastre d'oro e una corona animata
-  agganciata dietro lo scafo (`ship_aura_t6`).
+- dal tier 3 la spina dorsale e' un filo di energia; il tier 5 ("Lancer")
+  cambia sagoma: doppia ala a freccia in tandem tra due gondole
+  d'estremita' con i motori esterni, deriva a freccia in coda e finiture
+  d'oro; il tier 6 ha piastre d'oro e una corona animata agganciata dietro
+  lo scafo (`ship_aura_t6`).
 
 Frame: 0 = in piano, 1 = sale (ala alta in scorcio, ventre schiarito),
 2 = scende. Varianti automatiche: `:ai` (ciano -> lime) e `:flash`.
@@ -231,22 +233,48 @@ def _tier4(s):
         s.px(x, 10, "cy3")                                                 # luci d'ala
 
 
+def _pod(s, x0, x1, u_c, size, gun_to):
+    """Gondola d'estremita' d'ala (tier 5): fuso lungo con fascia d'oro,
+    motore caldo in coda e canna in punta."""
+    for x in range(x0, x1 + 1):
+        nose = x > x1 - 4
+        for u in (u_c - 1, u_c, u_c + 1):
+            if nose and u != u_c and x > x1 - 2:
+                continue
+            c = "n6" if u == u_c + 1 else ("n4" if u == u_c else "n2")
+            s.px(x, u, c)
+    for x in range(x0 + 4, x1 - 5):
+        s.px(x, u_c, "ye3" if x % 4 == 0 else "ye2")                       # fascia d'oro
+    s.px(x1 - 4, u_c, "cy3")                                               # sensore
+    s.px(x0, u_c - 1, "or3")
+    s.px(x0, u_c, "or3")
+    s.px(x0, u_c + 1, "or3")
+    s.px(x0 + 1, u_c, "n1")
+    s.engines.append((x0, u_c, size))
+    _gun(s, x1 - 1, gun_to, u_c)
+
+
 def _tier5(s):
-    # tre ali con finiture d'oro, gondole lunghe, motori caldi
-    _wing(s, [(6, 4), (15, 4), (7, 12), (3, 12)], edge=("ye3", "ye2"))
-    _wing(s, [(16, 4), (43, 4), (25, 14), (15, 14)], panel=CY, edge=("cy3", "ye3"))
-    _wing(s, [(43, 4), (51, 4), (45, 9), (42, 9)], edge=("ye3", "ye2"))
-    _engine(s, 3, 16, 7, "l", r=1)
-    _gun(s, 20, 31, 13)
-    _gun(s, 34, 47, 8)
-    _engine(s, 6, 12, 0, "l", r=2)
-    _fuselage(s, 9, 58, 4, 13, spine="cy3")
-    for x in range(14, 42):
+    # "Lancer": doppia ala a freccia in tandem tra due gondole d'estremita'
+    # con i motori esterni, deriva a freccia in coda al posto del motore
+    # centrale, prua lunga con canopy d'oro (5 canne: prua, ali, gondole)
+    _wing(s, [(9, 4), (21, 4), (14, 12), (8, 12)], panel=CY, edge=("ye3", "ye2"))   # ala posteriore
+    _wing(s, [(25, 4), (44, 4), (33, 11), (24, 11)], panel=CY, edge=("cy3", "ye3"))  # ala anteriore
+    _pod(s, 6, 36, 12, "l", 44)
+    _gun(s, 36, 47, 7)
+    _fuselage(s, 9, 58, 4, 14, spine="cy3")
+    # deriva a freccia oltre la coda (sull'asse)
+    for x, top in ((3, 0), (4, 1), (5, 1), (6, 2), (7, 2), (8, 3), (9, 3), (10, 3), (11, 3)):
+        for u in range(top + 1):
+            s.px(x, u, "n4" if u == top else "n3")
+    for x in range(3, 12):
+        s.px(x, 0, "ye3" if x % 3 == 0 else "ye2")                         # bordo d'uscita
+    for x in range(22, 40):
         s.px(x, 3, "ye2")                                                  # filo d'oro
-    _canopy(s, 39, 49, gold=True)
+    _canopy(s, 41, 50, gold=True)
     _nose_muzzle(s, 58)
-    for x in range(19, 37, 3):
-        s.px(x, 11, "cy3")
+    for x in (16, 30, 34):
+        s.px(x, 9, "cy3")                                                  # luci d'ala
 
 
 def _tier6(s):

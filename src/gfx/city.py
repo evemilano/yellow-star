@@ -5,8 +5,8 @@ lontano, skyline medio con finestre e cartelloni, palazzi vicini con insegne
 verticali, sopraelevata in primo piano con lampioni. Usa solo la meta' scura
 della palette (`palette.BACKGROUND`): i toni emissivi restano al primo piano.
 
-Regole di costruzione (come i biomi di src/parallax.py, che puo' costruirlo
-in un thread):
+Regole di costruzione (come gli altri biomi, src/gfx/biomes/base.py, di cui
+usa le primitive: il gestore src/parallax.py lo costruisce in un thread):
 - solo il proprio `random.Random(seed)`, mai il `random` globale;
 - nessuna `convert()` in `build()`: la fa `prepare()` nel thread principale;
 - sfumature e aloni con dithering a pattern (matrice di Bayer 4x4 in strisce
@@ -35,88 +35,15 @@ import random
 import pygame
 
 from src import palette as pal
-
-W = 1280
-H = 360
-KEY = (255, 0, 255)  # colorkey: fuori palette per costruzione
+from src.gfx.biomes.base import H, KEY, W, Layer, Patterns as _Patterns  # noqa: F401
+from src.gfx.biomes.base import keyed as _keyed, wrapped as _wrapped
 
 C = pal.COLORS
-
-_BAYER4 = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
-
-
-class _Patterns:
-    """Strisce 1280x4 col pattern di Bayer per (colore, livello 0-16)."""
-
-    def __init__(self):
-        self._tiles = {}
-        self._strips = {}
-
-    def strip(self, rgb, level):
-        k = (rgb, level)
-        s = self._strips.get(k)
-        if s is None:
-            tile = pygame.Surface((4, 4))
-            tile.fill(KEY)
-            for y in range(4):
-                for x in range(4):
-                    if _BAYER4[y][x] < level:
-                        tile.set_at((x, y), rgb)
-            s = pygame.Surface((W, 4))
-            for x in range(0, W, 4):
-                s.blit(tile, (x, 0))
-            s.set_colorkey(KEY)
-            self._strips[k] = s
-        return s
-
-    def fill(self, surf, rect, rgb, density):
-        """Riempie `rect` di `rgb` con densita' 0..1 (pattern allineato a 4 px)."""
-        level = max(0, min(16, int(round(density * 16))))
-        if level == 0:
-            return
-        rect = pygame.Rect(rect)
-        if level == 16:
-            surf.fill(rgb, rect)
-            return
-        s = self.strip(rgb, level)
-        old = surf.get_clip()
-        surf.set_clip(rect.clip(old))
-        y0 = rect.top - rect.top % 4
-        for y in range(y0, rect.bottom, 4):
-            surf.blit(s, (0, y))
-        surf.set_clip(old)
-
-
-def _keyed(surf):
-    """Copia convertita con colorkey (blit veloci) di una surface animata."""
-    out = surf.convert()
-    out.set_colorkey(KEY, pygame.RLEACCEL)
-    return out
-
-
-def _wrapped(rect):
-    """Il rect e, se sborda a destra, la sua copia a x - W."""
-    r = pygame.Rect(rect)
-    out = [r]
-    if r.right > W:
-        out.append(r.move(-W, 0))
-    if r.left < 0:
-        out.append(r.move(W, 0))
-    return out
-
-
-class Layer:
-    __slots__ = ("surface", "y", "speed", "opaque")
-
-    def __init__(self, surface, y, speed, opaque=False):
-        self.surface = surface
-        self.y = y
-        self.speed = speed
-        self.opaque = opaque
 
 
 class CityBiome:
     name = "city"
+    title = "NEON CITY"
 
     def __init__(self, seed=0):
         self.seed = seed
@@ -492,6 +419,10 @@ class CityBiome:
             y = rng.randint(28, 112)               # nel layer medio (top 120)
             self.cars.append((right if v > 0 else left, rng.randrange(W), y, v))
 
+    def layer_surfaces(self):
+        """(etichetta, surface, ha colorkey) dei layer (per il lint)."""
+        return [(f"layer {i}", L.surface, not L.opaque) for i, L in enumerate(self.layers)]
+
     def anim_surfaces(self):
         """Surface degli elementi animati (per il lint dei colori)."""
         out = [c[0] for c in self.cars]
@@ -576,11 +507,11 @@ class CityBiome:
             if i == 2 or i == 3:
                 self._draw_anim(target, i, x, y, tick, tw)
 
-    def render_full(self):
+    def render_full(self, tick=0):
         """Tutta la tile 1280x360 composta (anteprima e lint)."""
         out = pygame.Surface((W, H))
         for i, L in enumerate(self.layers):
             out.blit(L.surface, (0, L.y))
             if i == 2 or i == 3:
-                self._draw_anim(out, i, 0, L.y, 0, W)
+                self._draw_anim(out, i, 0, L.y, tick, W)
         return out

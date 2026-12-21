@@ -47,7 +47,7 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 - **Training Dashboard**: An HTML page (opened in the browser when training starts) with the full training history: validation record, population trends, gameplay and behavior metrics, fitness breakdown, species, network complexity, explanations of every metric; plus a summary screen in the game window
 - **640x360 pixel art**: Logical resolution scaled by whole multiples (`pygame.SCALED` + vsync: x2 at 720p, x3 at 1080p), `F11` for fullscreen; a single renderer with a sprite atlas, bloom, screen shake, flash and particles (`src/gfx/`)
 - **Pre-generated Audio**: Sound effects and music are files in `assets/audio/` synthesized by `tools/audio/`, played by an `AudioManager` with voice limits, pan and ducking, driven by simulation events
-- **Neon City background**: 5-layer procedural City biome (`src/gfx/city.py`); the old biome parallax (`src/parallax.py`) is kept but no longer used in game
+- **Neon biomes**: 7 procedural night biomes with 5 parallax layers each (Neon City, Sunset Grid desert, Magenta Tide sea, Glowing Jungle, Violet Peaks mountains, Aurora Ice arctic, Deep Space) in `src/gfx/biomes/` and `src/gfx/city.py`; `src/parallax.py` rotates them with a crossfade in Endless (the next one is prebuilt in a thread) or keeps one fixed
 - **Keyboard and gamepad**: Abstract input actions (`src/input.py`), pause (`P` / `ESC` / Start)
 - **Upgrade System**: 4 upgrade categories (Engine, Weapon, Shield, Bomb) with 10 levels each
 - **5 Enemy Archetypes**: Drone, Gunner, Striker, Sniper and Spreader, one per shooting behavior (the final archetype set comes with the endless rules rework)
@@ -515,7 +515,7 @@ Yellow-Star/
 │   │   └── obs.py           # build_observation — the 28-value network input
 │   ├── ai/
 │   │   └── controller.py    # decode_actions, NetworkController, threshold_policy
-│   ├── gfx/                 # Renderer, atlas, bitmap font, bloom, fx, City biome,
+│   ├── gfx/                 # Renderer, atlas, bitmap font, bloom, fx, biomes/, City biome,
 │   │                        # view.py (WorldView: world + events -> frame), placeholder.py
 │   ├── dims.py              # Fixed hitboxes per entity kind (logical px)
 │   ├── display.py           # 640x360 SCALED + vsync display, F11 fullscreen
@@ -533,7 +533,7 @@ Yellow-Star/
 │   ├── upgrades.py          # UpgradeManager — 4 categories × 10 levels
 │   ├── level.py             # LevelManager — score thresholds, difficulty scaling
 │   ├── menu.py              # Provisional main menu (640x360, bitmap font)
-│   ├── parallax.py          # Old biome parallax background (unused in game)
+│   ├── parallax.py          # Background manager: biome rotation, crossfade, prebuild
 │   ├── scores.py            # Leaderboards, schema 2 with migration
 │   ├── sounds.py            # GameAudio: simulation events -> sound effects
 │   ├── ship_sprites.py      # Old player ship sprites (unused)
@@ -633,7 +633,7 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 - `Renderer` (`src/gfx/renderer.py`) takes items `(kind, rect, variant, frame)` and centres each sprite of the atlas (`assets/gfx/sprites.png`, built by `tools/build_assets.py`) on the entity's hitbox; emissive pixels go to a second buffer that the bloom (1/4 resolution) adds back as a glow. Kinds without a sprite yet are drawn with palette placeholders (`src/gfx/placeholder.py`: dark fill and emissive outline, built once per kind and size);
 - the player ship sprite follows the weapon tier (`ship_t1`..`ship_t6` when present in the atlas), banks with the vertical movement, uses the `ai` variant for the Coop ship and a white `flash` variant right after a hit;
 - explosions are renderer effects triggered by `enemy_killed` / `asteroid_destroyed` / `game_over` events (the `explosion_m` sprite plus particles), not simulation sprites; shake, flash and particles (`src/gfx/fx.py`) have their own RNG and can be switched off (`WorldView(bloom=..., shake=..., flash=..., particles=...)`);
-- the background is the neon City biome (`src/gfx/city.py`, 5 layers, own RNG); shield bubble, bomb field and the dark veil of pause and game over are pre-rendered, so drawing a frame allocates no surfaces. A full game frame takes about 1.7 ms on average (2.7 ms p95) on the development machine;
+- the background is the biome manager (`src/parallax.py`: 7 neon biomes of 5 layers, own RNG each, rotated every 60 s with a 3 s crossfade or fixed by a `biome_change` event); shield bubble, bomb field and the dark veil of pause and game over are pre-rendered, so drawing a frame allocates no surfaces. A full game frame takes about 1.7 ms on average (2.7 ms p95) on the development machine;
 - the HUD uses the bitmap fonts of the atlas (`src/gfx/bitmap_font.py`): score and hi-score, level, upgrade levels, lives, shield, missiles and bombs, AI lives in Coop.
 
 `python main.py --shots DIR` plays a real game headless with the threshold policy and saves PNG screenshots (menu, game at 5 s and 20 s, an explosion, pause, game over) at 1x and 2x.
@@ -644,7 +644,7 @@ Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, wi
 
 ### Legacy assets
 
-`src/parallax.py` (6 procedural surface biomes + space, prebuilt in a thread and crossfaded), `src/explosion.py`, `src/ship_sprites.py`, `generate_enemies.py` and `assets/images/` belong to the previous renderer: they are no longer used by the game and will be removed once all the new sprite families exist.
+`src/explosion.py`, `src/ship_sprites.py`, `generate_enemies.py` and `assets/images/` belong to the previous renderer: they are no longer used by the game and will be removed once all the new sprite families exist.
 
 ---
 
