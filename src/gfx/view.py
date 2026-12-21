@@ -29,7 +29,11 @@ from src.gfx.renderer import Renderer
 
 C = pal.COLORS
 
-SCROLL_SPEED = 1.5          # px per passo del primo piano dello sfondo
+# Archetipi provvisori del nucleo (src/dims.py) -> sprite dell'atlas (A2).
+# Solo grafica: M3 ridefinisce gli archetipi e questa tabella sparisce.
+ENEMY_SPRITE = {"striker": "diver", "sniper": "gunner", "spreader": "bulwark"}
+
+SCROLL_SPEED = 1.5         # px per passo del primo piano dello sfondo
 EXPLOSION_TICKS = 30        # durata di explosion_m (10 frame a 20 fps)
 HIT_FLASH_TICKS = 8         # variante 'flash' della nave dopo un colpo
 SHIELD_RADIUS = 16
@@ -203,14 +207,12 @@ class WorldView:
         out = []
         app = out.append
         for a in world.asteroids:
-            app((a.kind, a.rect, a.variant, None))
+            # l'atlas ha 3 forme per taglia (asteroid_m0..2), ruotate a tick
+            app((f"{a.kind}{a.variant % 3}", a.rect, None, None))
         for p in world.powerups:
-            if p.kind == "pickup_missile":
-                app(("pickup_power", p.rect, "missile", None))
-            else:
-                app((p.kind, p.rect, None, None))
+            app((p.kind, p.rect, None, None))
         for e in world.enemies:
-            app((e.kind, e.rect, None if e.kind == "drone" else e.variant, None))
+            app((ENEMY_SPRITE.get(e.kind, e.kind), e.rect, None, None))
         tick = self.tick
         for ship in world.ships:
             for m in ship.missiles:

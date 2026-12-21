@@ -271,6 +271,9 @@ def test_view_draws_placeholders_for_missing_kinds():
     view.draw(target, world, overlay=lambda s: view.draw_hud(s, world, 1234))
     kinds = {k for k, _r, _v, _f in view.items(world)}
     assert any(k.startswith("ship_t") for k in kinds)
-    for kind in ("gunner", "asteroid_m", "missile", "pickup_weapon"):
-        spr = view.renderer.sprite(kind, None, pygame.Rect(0, 0, 20, 16))
-        assert spr.frames[0].get_size() == (24, 20)
+    # dopo A2 ogni kind disegnato dalla scena ha uno sprite nell'atlas
+    atlas = view.renderer.atlas.sprites
+    assert all(k in atlas for k in kinds), sorted(k for k in kinds if k not in atlas)
+    # un kind senza sprite ripiega sul segnaposto dimensionato sulla hitbox
+    spr = view.renderer.sprite("kind_inesistente", None, pygame.Rect(0, 0, 20, 16))
+    assert spr.frames[0].get_size() == (24, 20)
