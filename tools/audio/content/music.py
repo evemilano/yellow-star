@@ -4,6 +4,14 @@ Il tema principale di Yellow Star (`THEME_HOOK`, battute 1-4 del brano
 "title") e' scritto a parte perche' verra' riusato negli altri brani e negli
 stinger: arpeggio ascendente La-Do-Mi tenuto, discesa Re-Do, risposta su Do
 maggiore che ricade sul Sol. Tonalita' La minore naturale, 100 BPM.
+
+Forma del brano "title" (periodo a domanda e risposta, poi sezione B):
+- battute 1-4, antecedente: il tema, chiude sospeso sul Sol (Am F C G);
+- battute 5-8, conseguente: stesso inizio, sale al Si5 (punto piu' alto della
+  sezione A) e chiude sul La tonica con la cadenza eolia Am F G Am; la
+  battuta 8 ricalca il ritmo della 4 (Re-Si-Sol -> Do-Si-La);
+- battute 9-16, sezione B: sviluppo sugli accordi, chiude di nuovo sul Sol
+  per ripartire dal tema al giro successivo.
 """
 
 from tools.audio.synth.score import Score, Track
@@ -32,14 +40,15 @@ def _bass(octave_jump_steps=(6, 14), accent_steps=(0, 8)):
 
 
 def title_score() -> Score:
-    progression = ["Am", "F", "C", "G", "Am", "F", "C", "G",
+    progression = ["Am", "F", "C", "G", "Am", "F", "G", "Am",
                    "F", "G", "Em", "Am", "F", "G", "Am", "G"]
     p = {
-        # lead: tema, ripresa con finale che sale, sezione B, ritorno
+        # lead: tema (domanda), conseguente che sale e chiude sulla tonica
+        # (risposta), sezione B, ritorno
         "hook1": THEME_HOOK[0], "hook2": THEME_HOOK[1],
         "hook3": THEME_HOOK[2], "hook4": THEME_HOOK[3],
-        "hook7": [(0, 2, "E5"), (2, 2, "G5"), (4, 4, "A5"), (8, 4, "G5"), (12, 4, "E5")],
-        "hook8": [(0, 8, "D5"), (8, 4, "B4"), (12, 2, "C5"), (14, 2, "D5")],
+        "hook7": [(0, 2, "D5"), (2, 2, "G5"), (4, 4, "B5"), (8, 4, "G5"), (12, 4, "D5")],
+        "hook8": [(0, 6, "C5"), (6, 2, "B4"), (8, 8, "A4")],
         "b9": [(0, 6, "F5"), (6, 2, "E5"), (8, 4, "C5"), (12, 4, "A4")],
         "b10": [(0, 6, "D5"), (6, 2, "B4"), (8, 4, "D5"), (12, 4, "G5")],
         "b11": [(0, 6, "E5"), (6, 2, "G5"), (8, 4, "B5"), (12, 4, "G5")],

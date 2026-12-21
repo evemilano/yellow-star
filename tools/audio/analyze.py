@@ -10,7 +10,9 @@ Controlli (falliscono il comando e i test):
   salto d'energia tra fine e inizio);
 - effetti: attacco entro 5 ms, primo campione silenzioso, coda sotto -60 dBFS.
 
-Metriche solo informative: energia per bande e centroide spettrale.
+Metriche solo informative: energia per bande, centroide spettrale e loudness
+momentanea K-weighted (`momentary_lufs`, usata dai test per la gerarchia tra
+effetti, per esempio sparo sotto l'esplosione).
 
 Con `--png DIR` salva per ogni file un PNG con forma d'onda e spettrogramma
 (disegnati con numpy e pygame, senza matplotlib).
@@ -72,6 +74,43 @@ def windowed_rms(mono: np.ndarray, sr: int, win_s: float, hop_s: float) -> np.nd
     return np.sqrt((c[starts + w] - c[starts]) / w)
 
 
+def k_weight(mono: np.ndarray, sr: int) -> np.ndarray:
+    """Filtro K di ITU-R BS.1770 (scaffale +4 dB sugli acuti e passa-alto a 38 Hz).
+
+    Coefficienti ricavati per `sr` dai prototipi del filtro, come pyloudnorm.
+    """
+    from scipy.signal import lfilter
+    # scaffale alto
+    g, q, fc = 3.99984385397, 0.7071752369554193, 1681.9744509555319
+    a_ = 10 ** (g / 40)
+    w0 = 2 * np.pi * fc / sr
+    al = np.sin(w0) / (2 * q)
+    c = np.cos(w0)
+    sa = 2 * np.sqrt(a_) * al
+    b1 = [a_ * ((a_ + 1) + (a_ - 1) * c + sa), -2 * a_ * ((a_ - 1) + (a_ + 1) * c),
+          a_ * ((a_ + 1) + (a_ - 1) * c - sa)]
+    a1 = [(a_ + 1) - (a_ - 1) * c + sa, 2 * ((a_ - 1) - (a_ + 1) * c),
+          (a_ + 1) - (a_ - 1) * c - sa]
+    # passa-alto
+    q, fc = 0.5003270373253953, 38.13547087613982
+    w0 = 2 * np.pi * fc / sr
+    al = np.sin(w0) / (2 * q)
+    c = np.cos(w0)
+    b2 = [(1 + c) / 2, -(1 + c), (1 + c) / 2]
+    a2 = [1 + al, -2 * c, 1 - al]
+    return lfilter(b2, a2, lfilter(b1, a1, mono))
+
+
+def momentary_lufs(mono: np.ndarray, sr: int) -> float:
+    """Loudness momentanea massima (finestra 400 ms, K-weighting), in LUFS.
+
+    A differenza dell'RMS pesa le frequenze come l'orecchio: confronta effetti
+    con spettri diversi (sparo tutto in banda media, esplosione nel sub).
+    """
+    rms = windowed_rms(k_weight(mono, sr), sr, 0.4, 0.01).max()
+    return float(-0.691 + 20 * np.log10(max(rms, 1e-12)))
+
+
 def spectrum_metrics(mono: np.ndarray, sr: int) -> dict:
     nfft = 4096
     if len(mono) < nfft:
@@ -99,6 +138,7 @@ def analyze_signal(x: np.ndarray, sr: int, category: str, bpm: float | None = No
     m["clipped"] = int((np.abs(x) >= CLIP_LEVEL).sum())
     m["rms_db"] = round(_db(float(np.sqrt(np.mean(x ** 2)))), 2)
     m["short_term_db"] = round(_db(float(windowed_rms(mono, sr, 0.05, 0.01).max())), 2)
+    m["momentary_lufs"] = round(momentary_lufs(mono, sr), 2)
     dc = np.abs(x.mean(axis=0)).max() if x.ndim == 2 else abs(x.mean())
     m["dc"] = float(f"{dc:.2e}")
     m["duration_s"] = round(len(x) / sr, 4)

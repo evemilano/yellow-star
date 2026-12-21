@@ -49,7 +49,9 @@ _SHOOT = [  # (f_start, f_end, sweep_tau, duty, seed)
 def shoot(variant: int) -> np.ndarray:
     """Laser: pulse stretto con pitch che crolla, click iniziale, coda corta."""
     f0, f1, tau, duty, seed = _SHOOT[variant]
-    n = samples(0.32)
+    # 0.24 s con fade finale di 60 ms: l'inviluppo e' gia' a -50 dB; piu' lungo
+    # occuperebbe solo voci (4 colpi al secondo) con una coda che non si sente
+    n = samples(0.24)
     t = time_axis(n)
     f = f1 + (f0 - f1) * np.exp(-t / tau)
     body = pulse(f, n, duty) * 0.6 + saw(f * 1.5, n) * 0.25 * np.exp(-t / 0.02)
@@ -57,7 +59,7 @@ def shoot(variant: int) -> np.ndarray:
     env = np.exp(-t / 0.042) * np.clip(t / 0.0006, 0, 1)
     gen = rng("shoot", seed)
     click = highpass(gen.uniform(-1, 1, n), 4000.0) * np.exp(-t / 0.002) * 0.5
-    return drive(body * env + click, 1.5)
+    return fade(drive(body * env + click, 1.5), fade_out=0.06)
 
 
 _EXPL = [  # (durata, thump_hi, thump_lo, filter_tau, seed)
@@ -107,7 +109,9 @@ def bomb() -> np.ndarray:
     t = time_axis(n)
     gen = rng("bomb")
     crack = highpass(gen.uniform(-1, 1, n), 2000.0) * np.exp(-t / 0.012)
-    f = glide(t, [(0.0, 90.0), (0.08, 55.0), (1.2, 26.0), (2.8, 24.0)])
+    # caduta fermata a 40 Hz: sotto i 30 Hz la coda non la riproduce quasi
+    # nessun impianto e consumava il margine di livello (81% dell'energia < 60 Hz)
+    f = glide(t, [(0.0, 90.0), (0.08, 60.0), (1.2, 42.0), (2.8, 40.0)])
     sub = np.sin(2 * np.pi * phase(f, n)[0]) * np.exp(-t / 0.55) * np.clip(t / 0.002, 0, 1)
     wall = lowpass_tv(gen.uniform(-1, 1, n), 120.0 + 5000.0 * np.exp(-t / 0.18), q=1.1)
     wall *= np.exp(-t / 0.45) * np.clip(t / 0.003, 0, 1)

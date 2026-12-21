@@ -96,6 +96,45 @@ def test_title_score_lints_clean():
     assert errors == []
 
 
+def _effective_lufs(manifest, event):
+    """Loudness K-weighted piu' alta tra le varianti, col volume di SOUND_DEFS."""
+    import math
+    best = -200.0
+    for rel, e in manifest["files"].items():
+        if e.get("event") == event and e["kind"] == "sfx":
+            x, sr = analyze.read_audio(os.path.join(AUDIO_DIR, rel))
+            best = max(best, analyze.momentary_lufs(x, sr))
+    return best + 20 * math.log10(audio.SOUND_DEFS[event].volume)
+
+
+def test_shoot_below_explosion(manifest):
+    """Lo sparo (4 al secondo) resta sotto e piu' corto dell'esplosione."""
+    shoot = _effective_lufs(manifest, "shoot")
+    expl = _effective_lufs(manifest, "explosion")
+    assert shoot <= expl - 6.0, (shoot, expl)
+    files = manifest["files"]
+    longest_shot = max(e["duration_s"] for e in files.values() if e.get("event") == "shoot")
+    shortest_expl = min(e["duration_s"] for e in files.values() if e.get("event") == "explosion")
+    assert longest_shot < shortest_expl / 3
+
+
+def test_title_theme_is_a_period():
+    """Domanda e risposta: la frase 1-4 chiude sospesa, la 5-8 sulla tonica."""
+    from tools.audio.content.music import THEME_HOOK, title_score
+    from tools.audio.synth.score import resolve_note
+    s = title_score()
+    lead = next(t for t in s.tracks if t.name == "lead")
+
+    def last_note(bar):
+        ev = max(s.patterns[lead.bars[bar]], key=lambda e: e[0])
+        return resolve_note(ev[2], s.progression[bar], lead.octave) % 12
+
+    assert [s.patterns[lead.bars[b]] for b in range(4)] == THEME_HOOK
+    assert lead.bars[4:6] == lead.bars[0:2]          # il conseguente riparte dal tema
+    assert s.progression[3] == "G" and last_note(3) == 7      # antecedente: sul Sol
+    assert s.progression[7] == "Am" and last_note(7) == 9     # conseguente: sul La
+
+
 def test_lint_catches_errors():
     from tools.audio.content.music import title_score
     from tools.audio.synth.score import lint
@@ -161,6 +200,22 @@ def test_burst_of_200_events_respects_voice_limits(enabled):
     # la musica e' sopravvissuta alla raffica
     assert am.music_track == "title"
     assert am.deck_gains()["title"] == pytest.approx(1.0)
+
+
+def test_priority_voice_in_pool_is_not_stolen(monkeypatch):
+    """Un effetto prioritario finito nel pool generico non lo ruba la raffica."""
+    monkeypatch.setattr(audio.SOUND_DEFS["explosion"], "max_instances", 40)
+    monkeypatch.setattr(audio.SOUND_DEFS["explosion"], "min_interval_ms", 0)
+    am, clock = _manager()
+    for ev in ("bomb", "player_hit", "level_up", "shield_break"):  # 4 su 3 riservati
+        am.play(ev)
+        clock.t += 1
+    overflow = next(v for v in am._voices if v.channel >= audio.RESERVED)
+    for _ in range(40):
+        am.play("explosion")
+        clock.t += 1
+    assert overflow in am._voices
+    assert am.active() == audio.NUM_CHANNELS - len(audio.MUSIC_DECKS) - 1  # niente stinger
 
 
 def test_min_interval_and_variants():

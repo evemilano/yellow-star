@@ -18,9 +18,9 @@
    "excluded_stems": [
     "drums"
    ],
-   "peak_dbfs": -3.19,
+   "peak_dbfs": -3.07,
    "rms_dbfs": -18.0,
-   "pcm_sha256": "374e00b1263d55068096f1b124ff862ef0b61074bf6c2bba14134e53586a12a7"
+   "pcm_sha256": "935abfbbf4486e42215101966dd1eb96d6f84ebcd7a3ffcfb2d09c96b6d9c5c5"
   },
   "music/title.ogg": {
    "kind": "music",
@@ -36,9 +36,9 @@
    "beats_per_bar": 4,
    "key": "A minor",
    "excluded_stems": [],
-   "peak_dbfs": -2.63,
+   "peak_dbfs": -2.96,
    "rms_dbfs": -18.0,
-   "pcm_sha256": "8157bdbab62b001c5ffb8d7f6bcc8fe0f071298be07acb998dcb55e3fe6a4eb8"
+   "pcm_sha256": "5410dfdfda63c60a57d049214c6f572c2f9ba386aae76dd4a94b6fa049acf22a"
   },
   "sfx/bomb.wav": {
    "kind": "sfx",
@@ -46,11 +46,11 @@
    "event": "bomb",
    "seed": "sfx/bomb",
    "channels": 1,
-   "samples": 123528,
-   "duration_s": 2.8011,
-   "peak_dbfs": -7.11,
-   "rms_dbfs": -20.73,
-   "pcm_sha256": "26600df587c70b4babda5de53116490a62edc624a9da4f524c74a3b9b37acc07"
+   "samples": 123462,
+   "duration_s": 2.7996,
+   "peak_dbfs": -7.28,
+   "rms_dbfs": -20.48,
+   "pcm_sha256": "52ade2f49e7e15993c647f28a1b52e25ddfc07b7b7b641efcbf04dd48d6d06b5"
   },
   "sfx/explosion_1.wav": {
    "kind": "sfx",
@@ -178,11 +178,11 @@
    "event": "shoot",
    "seed": "sfx/shoot_1",
    "channels": 1,
-   "samples": 14112,
-   "duration_s": 0.32,
+   "samples": 10584,
+   "duration_s": 0.24,
    "peak_dbfs": -5.03,
-   "rms_dbfs": -20.43,
-   "pcm_sha256": "af7e6d4a63e093a4767bef7a61df92545a325f9ca0dd71a6416dfd9bb3105530"
+   "rms_dbfs": -19.18,
+   "pcm_sha256": "f07476b0a7508d09d37ed048ca5ef686c5e64821821fa70ffc903beac0e58980"
   },
   "sfx/shoot_2.wav": {
    "kind": "sfx",
@@ -190,11 +190,11 @@
    "event": "shoot",
    "seed": "sfx/shoot_2",
    "channels": 1,
-   "samples": 14112,
-   "duration_s": 0.32,
+   "samples": 10564,
+   "duration_s": 0.2395,
    "peak_dbfs": -5.82,
-   "rms_dbfs": -20.45,
-   "pcm_sha256": "97682fedb562ea9bc9844a28cc2523ff15d91d228b420abc06bc4fd13be85a8d"
+   "rms_dbfs": -19.19,
+   "pcm_sha256": "7df6ecfa09ddc39a7735581d9b207dbaaeca92cc1ffe5f38d73452b63a7e37bb"
   },
   "sfx/shoot_3.wav": {
    "kind": "sfx",
@@ -202,11 +202,11 @@
    "event": "shoot",
    "seed": "sfx/shoot_3",
    "channels": 1,
-   "samples": 14112,
-   "duration_s": 0.32,
+   "samples": 10584,
+   "duration_s": 0.24,
    "peak_dbfs": -4.49,
-   "rms_dbfs": -20.41,
-   "pcm_sha256": "3813b849f8d40547dc6afaa565a46685a0a26a9bbeed495671d8f28ee03b239f"
+   "rms_dbfs": -19.16,
+   "pcm_sha256": "ed5bbfa2515a42ebb24ee39c09e8fb56dae0893c098035194439b9b4e41957c1"
   }
  },
  "generator": "tools/audio/build_audio.py"

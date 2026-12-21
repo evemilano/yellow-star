@@ -84,8 +84,12 @@ class SoundDef:
 
 # Regole per evento. I volumi bilanciano effetti normalizzati tutti alla stessa
 # loudness: lo sparo e' il suono piu' frequente e deve restare sotto il resto.
+# Lo sparo e' tutto nella banda media, dove l'orecchio e' piu' sensibile,
+# l'esplosione ha meta' dell'energia sotto i 60 Hz: a pari RMS lo sparo si
+# sente di piu'. 0.28 lo tiene ~6 LU (K-weighting) sotto l'esplosione
+# (test_shoot_below_explosion).
 SOUND_DEFS = {
-    "shoot": SoundDef(volume=0.38, max_instances=3, min_interval_ms=45),
+    "shoot": SoundDef(volume=0.28, max_instances=3, min_interval_ms=45),
     "explosion": SoundDef(volume=0.62, max_instances=4, min_interval_ms=30),
     "missile": SoundDef(volume=0.55, max_instances=3, min_interval_ms=60),
     "powerup": SoundDef(volume=0.7, max_instances=2, min_interval_ms=80, pan=False),
@@ -410,8 +414,13 @@ class AudioManager:
                 if channel is None and rule.priority:
                     channel = self._free_channel(range(RESERVED, NUM_CHANNELS))
                 if channel is None:
-                    # pool pieno: si ruba la voce generica piu' vecchia
+                    # pool pieno: si ruba la voce generica piu' vecchia, ma
+                    # non un effetto prioritario finito nel pool perche' i
+                    # canali riservati erano occupati (a meno che siano tutti tali)
                     generic = [v for v in self._voices if v.channel >= RESERVED]
+                    normal = [v for v in generic
+                              if not SOUND_DEFS.get(v.event, DEFAULT_DEF).priority]
+                    generic = normal or generic
                     if not generic:
                         self.stats["dropped"] += 1
                         return None
