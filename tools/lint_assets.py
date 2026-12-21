@@ -111,22 +111,61 @@ def lint_defs(errors, defs=None):
                                   f"opachi {bb}")
 
 
-def lint_city(errors, seed=0):
+BIOME_MEAN_LUMA = 0.12
+BIOME_BRIGHT_LUMA = 0.35
+BIOME_BRIGHT_FRACTION = 0.02
+
+
+def _luma_stats(surf):
+    """(luma media, frazione di pixel oltre BIOME_BRIGHT_LUMA) di una surface."""
+    import pygame
+
+    raw = pygame.image.tobytes(surf, "RGB")
+    try:
+        import numpy as np
+    except ImportError:
+        n = len(raw) // 3
+        tot = bright = 0.0
+        for i in range(0, len(raw), 3):
+            v = (0.299 * raw[i] + 0.587 * raw[i + 1] + 0.114 * raw[i + 2]) / 255
+            tot += v
+            bright += v > BIOME_BRIGHT_LUMA
+        return tot / n, bright / n
+    a = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.float32) / 255
+    luma = a @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    return float(luma.mean()), float((luma > BIOME_BRIGHT_LUMA).mean())
+
+
+def lint_biome(errors, biome):
+    """Colori e luminanza di un bioma costruito (non preparato)."""
     from src import palette as pal
-    from src.gfx.city import KEY, CityBiome
+    from src.gfx.biomes.base import KEY
 
     allowed = {pal.COLORS[n] for n in pal.BACKGROUND}
-    city = CityBiome(seed).build()
-    surfaces = [(f"layer {i}", L.surface, not L.opaque) for i, L in enumerate(city.layers)]
-    surfaces += [(f"animazione {i}", s, True) for i, s in enumerate(city.anim_surfaces())]
+    name = biome.name
+    surfaces = list(biome.layer_surfaces())
+    surfaces += [(f"animazione {i}", s, True) for i, s in enumerate(biome.anim_surfaces())]
     for label, surf, keyed in surfaces:
         for r, g, b, _a in _surface_colors(surf):
             if (r, g, b) == KEY and keyed:
                 continue
             if (r, g, b) not in allowed:
-                name = pal.RGB_TO_NAME.get((r, g, b), "fuori palette")
-                errors.append(f"city {label}: colore #{r:02x}{g:02x}{b:02x} ({name}) "
+                cname = pal.RGB_TO_NAME.get((r, g, b), "fuori palette")
+                errors.append(f"{name} {label}: colore #{r:02x}{g:02x}{b:02x} ({cname}) "
                               "non ammesso negli sfondi")
+    mean, bright = _luma_stats(biome.render_full(tick=50))
+    if mean > BIOME_MEAN_LUMA:
+        errors.append(f"{name}: luma media {mean:.3f} oltre {BIOME_MEAN_LUMA}")
+    if bright > BIOME_BRIGHT_FRACTION:
+        errors.append(f"{name}: {bright:.1%} di pixel oltre il {BIOME_BRIGHT_LUMA:.0%} di luma "
+                      f"(massimo {BIOME_BRIGHT_FRACTION:.0%})")
+
+
+def lint_biomes(errors, seed=0):
+    from src.gfx import biomes
+
+    for name in biomes.NAMES:
+        lint_biome(errors, biomes.make(name, seed).build())
 
 
 def lint_fresh(errors):
@@ -144,7 +183,7 @@ def run_lint():
     lint_fresh(errors)
     lint_atlas(errors)
     lint_defs(errors)
-    lint_city(errors)
+    lint_biomes(errors)
     return errors
 
 

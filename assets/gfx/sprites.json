@@ -4441,16 +4441,12 @@
   "ship_t5": {
    "anchors": {
     "flame0": [
-     3,
-     8
+     6,
+     3
     ],
     "flame0b": [
-     3,
-     23
-    ],
-    "flame1": [
      6,
-     15
+     28
     ]
    },
    "attach": [
@@ -4461,11 +4457,6 @@
     },
     {
      "anchor": "flame0b",
-     "behind": true,
-     "sprite": "ship_flame_l"
-    },
-    {
-     "anchor": "flame1",
      "behind": true,
      "sprite": "ship_flame_l"
     }
@@ -4503,16 +4494,12 @@
   "ship_t5:ai": {
    "anchors": {
     "flame0": [
-     3,
-     8
+     6,
+     3
     ],
     "flame0b": [
-     3,
-     23
-    ],
-    "flame1": [
      6,
-     15
+     28
     ]
    },
    "attach": [
@@ -4523,11 +4510,6 @@
     },
     {
      "anchor": "flame0b",
-     "behind": true,
-     "sprite": "ship_flame_l"
-    },
-    {
-     "anchor": "flame1",
      "behind": true,
      "sprite": "ship_flame_l"
     }
@@ -4565,16 +4547,12 @@
   "ship_t5:flash": {
    "anchors": {
     "flame0": [
-     3,
-     8
+     6,
+     3
     ],
     "flame0b": [
-     3,
-     23
-    ],
-    "flame1": [
      6,
-     15
+     28
     ]
    },
    "attach": [
@@ -4585,11 +4563,6 @@
     },
     {
      "anchor": "flame0b",
-     "behind": true,
-     "sprite": "ship_flame_l"
-    },
-    {
-     "anchor": "flame1",
      "behind": true,
      "sprite": "ship_flame_l"
     }

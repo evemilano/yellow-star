@@ -9,10 +9,14 @@
   particelle, shake e flash;
 - `step(world)` avanza effetti e sfondo di un passo di simulazione: con la
   pausa e l'hit-stop non viene chiamato e tutto resta fermo;
-- `draw(target, world, overlay)` disegna sfondo City, entita', scudi e campi,
+- `draw(target, world, overlay)` disegna sfondo, entita', scudi e campi,
   particelle, bloom e HUD (in `overlay`; l'HUD e' src/ui/hud.py).
 
-Effetti, sfondo e particelle hanno RNG propri (Fx, CityBiome): accenderli o
+Lo sfondo e' il gestore dei 7 biomi neon (src/parallax.py): in rotazione col
+timer di ripiego, oppure fisso (`biome=`); segue l'evento `biome_change`
+quando la simulazione lo emette (`on_biome_change`, `set_biome`).
+
+Effetti, sfondo e particelle hanno RNG propri (Fx, biomi): accenderli o
 spegnerli non cambia la simulazione. Niente allocazioni per frame: scudo,
 campo della bomba, velo del game over e icone sono pre-renderizzati, la nave
 AI usa la variante `ai` dell'atlas invece di una tinta calcolata.
@@ -59,17 +63,18 @@ class WorldView:
     """Renderer, effetti e HUD di un World (vedi docstring del modulo)."""
 
     def __init__(self, atlas=None, bloom=True, shake=True, flash=True,
-                 particles=True, background=True, seed=0):
+                 particles=True, background=True, seed=0, biome=None):
         self.atlas = atlas or default_atlas()
         self.renderer = Renderer(self.atlas, bloom=bloom)
         self.fx = Fx(seed)
         self.fx.shake_enabled = shake
         self.fx.flash_enabled = flash
         self.particles = particles
-        self.city = None
+        # Sfondo: biomi in rotazione (biome=None) o fisso su un bioma
+        self.background = None
         if background:
-            from src.gfx.city import CityBiome
-            self.city = CityBiome(seed).build().prepare()
+            from src.parallax import BiomeBackground
+            self.background = BiomeBackground(seed, biome=biome)
         self.small = BitmapFont(self.atlas, "small")
         self.big = BitmapFont(self.atlas, "display")
         self.ship_kinds = {t: (f"ship_t{t}" if f"ship_t{t}" in self.atlas else "ship_t1")
@@ -202,6 +207,25 @@ class WorldView:
             elif etype == 'level_up':
                 fx.flash("ye3", frames=10, strength=0.25)
 
+    # ── sfondo ──
+
+    def set_biome(self, name, fade=True):
+        """Porta lo sfondo sul bioma `name` (dissolvenza) e lo tiene fisso."""
+        if self.background is not None:
+            self.background.fixed(name, fade=fade)
+
+    def on_biome_change(self, events):
+        """Eventi `biome_change` del passo (data['biome']): dal primo in poi lo
+        sfondo segue la simulazione (fisso) e il timer di ripiego si spegne."""
+        for etype, _x, _y, _ship, data in events:
+            if etype == 'biome_change':
+                biome = data['biome']
+                if isinstance(biome, int):
+                    # la simulazione da' l'indice del bioma (director.BIOME_COUNT)
+                    from src.gfx import biomes
+                    biome = biomes.NAMES[biome % len(biomes.NAMES)]
+                self.set_biome(biome)
+
     def idle_step(self):
         """Avanza solo gli effetti gia' in corso, a mondo fermo (game over):
         esplosioni e particelle finiscono, lo sfondo resta fermo."""
@@ -212,6 +236,9 @@ class WorldView:
         """Avanza effetti e sfondo di un passo (dopo World.step)."""
         self.tick += 1
         self.on_events(world.events, self.tick)
+        if self.background is not None:
+            self.on_biome_change(world.events)
+            self.background.update()
         self.scroll += SCROLL_SPEED
         if self.particles:
             fx = self.fx
@@ -302,7 +329,7 @@ class WorldView:
     def draw(self, target, world, overlay=None):
         """Frame completo del mondo su `target` (surface logica 640x360)."""
         self._world = world
-        self.renderer.draw(target, self.items(world), background=self.city,
+        self.renderer.draw(target, self.items(world), background=self.background,
                            scroll=self.scroll, fx=self.fx, tick=self.tick,
                            overlay=overlay, extra=self._draw_extra)
 
