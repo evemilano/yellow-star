@@ -13,18 +13,18 @@ from settings import (
 from src.bullet import Bullet
 from src.dims import SHIP, MUZZLE_DX, MISSILE_DX
 from src.missile import Missile
-from src.upgrades import UpgradeManager
+from src.upgrades import UpgradeManager, MAX_UPGRADE_LEVEL
 
 _SCREEN_RECT = pygame.Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
 
 
 def weapon_tier(level: int) -> int:
-    """Tier estetico dell'arma (1-6) dal livello weapon (0-10).
+    """Tier estetico dell'arma (1-6) dal livello weapon (0-5): 1 + livello.
 
-    lv0 -> 1, lv1-2 -> 2, lv3-4 -> 3, lv5-6 -> 4, lv7-8 -> 5, lv9-10 -> 6.
-    Lo usano renderer (sprite della nave, proiettili) e audio (sparo).
+    Lo usano renderer (sprite della nave ship_t1..t6, proiettili) e audio
+    (shoot_t1..t6). Uguale a assets_src/archetypes.py tier_for_weapon.
     """
-    return 1 + min(5, (level + 1) // 2)
+    return 1 + max(0, min(MAX_UPGRADE_LEVEL, level))
 
 
 class Player(pygame.sprite.Sprite):
@@ -117,15 +117,20 @@ class Player(pygame.sprite.Sprite):
         self.bombs -= 1
         return True
 
-    def collect_powerup(self, ptype: str):
-        """Raccoglie un power-up e aggiorna i livelli."""
-        self.upgrades.upgrade(ptype)
+    def collect_powerup(self, ptype: str) -> bool:
+        """Raccoglie un power-up e aggiorna i livelli.
+
+        Ritorna False se la traccia era gia' al massimo (il World da' punti
+        al posto del livello); scudo e bomba si ricaricano di 1 comunque.
+        """
+        upgraded = self.upgrades.upgrade(ptype)
         if ptype == "shield":
-            # Rigenera scudo al massimo del nuovo livello
-            self.shield_hp = self.upgrades.shield_max
+            # Un punto scudo in piu' (fino al massimo del livello)
+            self.shield_hp = min(self.shield_hp + 1, self.upgrades.shield_max)
         elif ptype == "bomb":
             # Aggiunge 1 bomba (fino al max)
             self.bombs = min(self.bombs + 1, self.upgrades.max_bombs)
+        return upgraded
 
     def hit(self, now: int) -> bool:
         """Chiamato quando il giocatore viene colpito.

@@ -7,19 +7,24 @@ from src.dims import ENEMY_BULLET
 
 
 class EnemyBullet(pygame.sprite.Sprite):
-    """Proiettile nemico: si muove in linea retta con l'angolo di sparo."""
+    """Proiettile nemico: si muove in linea retta con l'angolo di sparo.
+
+    `speed` (px per passo) la decide il World: base per difficolta' e rank,
+    con il tetto di velocita' del director.
+    """
 
     kind = "bullet_enemy"
 
-    def __init__(self, x: int, y: int, angle_deg: float = 180.0):
+    def __init__(self, x: int, y: int, angle_deg: float = 180.0,
+                 speed: float = ENEMY_BULLET_SPEED):
         super().__init__()
         self.rect = pygame.Rect(0, 0, *ENEMY_BULLET)
         self.rect.center = (x, y)
         self.variant = None
 
         rad = math.radians(angle_deg)
-        self.vx = math.cos(rad) * ENEMY_BULLET_SPEED
-        self.vy = math.sin(rad) * ENEMY_BULLET_SPEED
+        self.vx = math.cos(rad) * speed
+        self.vy = math.sin(rad) * speed
         # Resto sub-pixel su entrambi gli assi: il colpo segue davvero
         # l'angolo e la velocità (vx, vy)
         self._sub_x = 0.0

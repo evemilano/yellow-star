@@ -39,13 +39,15 @@ def _ship_attr(name, ship_name=None):
 class GameEnv:
     """Ambiente di gioco steppabile per AI (una nave del World)."""
 
-    def __init__(self, render=False, screen=None, fx=True):
+    def __init__(self, render=False, screen=None, fx=True, difficulty="normal"):
         self.render_mode = render
         self.screen = screen
 
         # Con il render il World raccoglie gli eventi per effetti ed
         # esplosioni; senza, emit e' un no-op
-        self.world = World(n_ships=1, listen=render)
+        # Il training usa Normal; le altre difficolta' servono agli strumenti
+        # (tools/balance_report.py)
+        self.world = World(n_ships=1, listen=render, difficulty=difficulty)
         self._ship = self.world.ships[0]
 
         # Stessi oggetti del World, come attributi d'istanza: il golden
@@ -71,9 +73,6 @@ class GameEnv:
     score = _world_attr('score')
     done = _world_attr('done')
     bomb_freeze_until = _world_attr('bomb_freeze_until')
-    last_enemy_spawn = _world_attr('last_enemy_spawn')
-    last_asteroid_spawn = _world_attr('last_asteroid_spawn')
-    last_powerup_spawn = _world_attr('last_powerup_spawn')
 
     # Stato e statistiche della nave (fitness: _compute_fitness)
     bomb_field_until = _ship_attr('bomb_field_until')
@@ -83,6 +82,8 @@ class GameEnv:
     enemies_killed = _ship_attr('enemies_killed')
     missile_kills = _ship_attr('missile_kills')
     bomb_kills = _ship_attr('bomb_kills')
+    ram_kills = _ship_attr('ram_kills')
+    asteroids_destroyed = _ship_attr('asteroids_destroyed')
     shield_hits = _ship_attr('shield_hits')
     shield_breaks = _ship_attr('shield_breaks')
     idle_frames = _ship_attr('idle_frames')

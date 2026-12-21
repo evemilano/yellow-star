@@ -7,6 +7,7 @@ coop) e HumanRecorder. `src/game_env.py` riesporta questi nomi.
 import heapq
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, PLAYER_LIVES
 from src.missile import MissilePowerUp
+from src.upgrades import MAX_UPGRADE_LEVEL
 
 
 def _nearest_n(sprites, px, py, n):
@@ -84,13 +85,14 @@ def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
         asteroids: sprite Group di asteroidi
         enemy_bullets: sprite Group di proiettili nemici
         powerups: sprite Group di power-up (potenziamenti e missili)
-        level_manager: LevelManager con .level
+        level_manager: il director del World (.level = rank dell'Endless)
         now_ms: tempo corrente in millisecondi (tempo virtuale del World)
 
     Posizioni normalizzate sulle dimensioni logiche (SCREEN_WIDTH x
     SCREEN_HEIGHT, 640x360). Layout (OBS_VERSION 3, uguale alla 2):
       [0..11]  nave: x, y, vite, scudo/max, invincibile, missili/3, bombe/3,
-               livello/20, cooldown dello sparo, livelli arma, motore, scudo /10
+               rank/20, cooldown dello sparo, livelli arma, motore, scudo /5
+               (rules v3: tracce a 5 livelli)
       [12..18] pericolo nelle 7 corsie dall'alto (-3) al basso (+3), corsia
                della nave al centro: vicinanza 0-1 di nemici, asteroidi e
                proiettili nemici davanti (_lane_danger)
@@ -120,9 +122,9 @@ def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
         min(player.bombs, 3) / 3.0,
         min(level_manager.level, LEVEL_OBS_CAP) / LEVEL_OBS_CAP,
         shoot_cooldown,
-        levels["weapon"] / 10.0,
-        levels["engine"] / 10.0,
-        levels["shield"] / 10.0,
+        levels["weapon"] / MAX_UPGRADE_LEVEL,
+        levels["engine"] / MAX_UPGRADE_LEVEL,
+        levels["shield"] / MAX_UPGRADE_LEVEL,
     ]
 
     threats = [s.rect for s in enemies]

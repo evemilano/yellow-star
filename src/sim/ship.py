@@ -16,7 +16,7 @@ class Ship:
     """Una nave della simulazione.
 
     Possiede il Player, i propri proiettili e missili, il campo protettivo
-    della bomba lv10 (`bomb_field_until`, in frame) e i contatori statistici
+    della bomba lv5 (`bomb_field_until`, in tick) e i contatori statistici
     letti dalla fitness (`_compute_fitness`) e dal reward di GameEnv.
 
     `pulse_inputs` dice come leggere missile e bomba:
@@ -42,10 +42,10 @@ class Ship:
         self.missiles = pygame.sprite.Group()
         self.reset()
 
-    def reset(self):
-        """Stato di inizio partita (stessa sequenza del vecchio GameEnv.reset)."""
+    def reset(self, lives=PLAYER_LIVES):
+        """Stato di inizio partita; `lives` dalla difficolta' del World."""
         p = self.player
-        p.lives = PLAYER_LIVES
+        p.lives = lives
         p.missiles = 0
         p.invincible = False
         p.invincible_timer = 0
@@ -79,6 +79,8 @@ class Ship:
         self.enemies_killed = 0       # a proiettile
         self.missile_kills = 0        # nemici uccisi dai missili
         self.bomb_kills = 0           # nemici distrutti dalle bombe
+        self.ram_kills = 0            # nemici distrutti speronandoli
+        self.asteroids_destroyed = 0  # asteroidi distrutti (proiettili e bombe)
         self.shield_hits = 0
         self.shield_breaks = 0
         self.idle_frames = 0          # passi in cui il rect non si e' spostato
@@ -103,7 +105,8 @@ class Ship:
 
     @property
     def total_kills(self):
-        """Nemici uccisi con qualsiasi arma (proiettili, missili, bomba)."""
+        """Nemici uccisi con qualsiasi arma (proiettili, missili, bomba);
+        gli speronamenti non contano."""
         return self.enemies_killed + self.missile_kills + self.bomb_kills
 
     @property

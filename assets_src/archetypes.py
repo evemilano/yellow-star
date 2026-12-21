@@ -97,5 +97,8 @@ PLAYER = {"hitbox": (22, 10),
 
 
 def tier_for_weapon(level):
-    """Livello dell'arma (0-10) -> tier della nave (1-6): `ship_t<tier>`."""
-    return 6 if level >= 10 else 1 + max(0, level) // 2
+    """Livello dell'arma (0-5, rules v3) -> tier della nave (1-6): `ship_t<tier>`.
+
+    Uguale a src/player.py weapon_tier: un tier per livello.
+    """
+    return 1 + max(0, min(5, level))

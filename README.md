@@ -16,7 +16,9 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
   - [Obstacles](#obstacles)
   - [Power-ups & Upgrades](#power-ups--upgrades)
   - [Weapons](#weapons)
-  - [Level Progression](#level-progression)
+  - [Rank and Waves](#rank-and-waves)
+  - [Difficulty Levels](#difficulty-levels)
+  - [Balance](#balance)
 - [AI / Machine Learning System](#ai--machine-learning-system)
   - [Architecture Overview](#architecture-overview)
   - [Neural Network I/O](#neural-network-io)
@@ -49,9 +51,9 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 - **Pre-generated Audio**: Sound effects and music are files in `assets/audio/` synthesized by `tools/audio/`, played by an `AudioManager` with voice limits, pan and ducking, driven by simulation events
 - **Neon City background**: 5-layer procedural City biome (`src/gfx/city.py`); the old biome parallax (`src/parallax.py`) is kept but no longer used in game
 - **Keyboard and gamepad**: Abstract input actions (`src/input.py`), pause (`P` / `ESC` / Start)
-- **Upgrade System**: 4 upgrade categories (Engine, Weapon, Shield, Bomb) with 10 levels each
-- **5 Enemy Archetypes**: Drone, Gunner, Striker, Sniper and Spreader, one per shooting behavior (the final archetype set comes with the endless rules rework)
-- **Dynamic Difficulty**: Exponential scaling across 100 levels
+- **Upgrade System**: 4 upgrade tracks (Engine, Weapon, Shield, Bomb) with 5 visible levels each; the ship sprite follows the weapon level (6 tiers)
+- **6 Enemy Archetypes**: Drone, Weaver, Diver, Charger, Gunner and Bulwark, each with its own HP, movement and attack (telegraphed charges and aimed shots), plus an elite modifier
+- **Endless Director**: a rank that rises every 25 s, threat-budget waves in reusable formations, asteroid fields, Easy / Normal / Hard
 
 ---
 
@@ -122,11 +124,12 @@ Human and a trained AI agent play **simultaneously** on the same screen. Require
 
 The AI ship is the second ship of the same simulation core (`World`) used for training, so it plays by exactly the rules it was trained on:
 - each step the network sees the state at the end of the previous step; then both ships (human first) move, shoot and use missile/bomb before enemies, asteroids and bullets move;
-- then the bullets, missiles and pickups of both ships are resolved (human first), then the level-up check, then the collisions of both ships;
-- its bullets are absorbed by asteroids (with a spark), after the bullet-enemy check as for the human;
-- its bombs use its own bomb level: the spawn freeze (lv8+) applies to both ships, the lv10 protective field protects only the ship that dropped the bomb.
+- then the bullets, missiles and pickups of both ships are resolved (human first), then the extra-life check, then the collisions of both ships;
+- its bullets damage asteroids and are absorbed by them, after the bullet-enemy check as for the human;
+- its bombs use its own bomb level: the spawn freeze (lv3+) applies to both ships, the lv5 protective field protects only the ship that dropped the bomb;
+- a drop is weighted towards the lowest upgrade track of the ship that made the kill; extra lives go to every ship still in play.
 
-Aimed enemies target the nearest ship still in play at the moment they fire, so the human is also targeted less often when the AI is closer. Coop games are **not** recorded for imitation learning: the shared score includes the AI's kills and the allied ship does not exist in training.
+Chargers lock onto and Gunners aim at the nearest ship still in play at the moment they lock or aim, so the human is also targeted less often when the AI is closer. Coop games are **not** recorded for imitation learning: the shared score includes the AI's kills and the allied ship does not exist in training.
 
 ---
 
@@ -151,99 +154,109 @@ After game over: type a name (max 10 characters, `BACKSPACE` to delete), `ENTER`
 
 Each simulation step is a `World.step` (the same one `GameEnv` uses): movement first, then shot, missile and bomb (missile/bomb presses are collected once per rendered frame and applied at the next step), then the rest of the world moves. Human missiles and bombs follow the presses (one per press, no minimum interval). **Pause** and **hit-stop** (5 steps frozen when the human ship loses a life) simply do not call `World.step`: every game timer is in simulation ticks, so they stay frozen.
 
-All distances below are in logical pixels of the 640x360 screen (halved in December 2026 from the former 1280x740 window, rules version 2).
+All distances below are in logical pixels of the 640x360 screen (halved in December 2026 from the former 1280x740 window, rules version 2). The rules described here are the final Endless rules (rules version 3, `RULES_VERSION` in `src/sim/world.py`), the ones the AI is trained on (difficulty Normal).
 
-- **Speed**: Base 3 px/frame (at 60 FPS), +10% per engine level up to 2x (6 px/frame); fractional speeds are kept with sub-pixel movement, so every engine level is effective
+- **Speed**: Base 3 px/frame (at 60 FPS), +8% per engine level up to +40% (4.2 px/frame); fractional speeds are kept with sub-pixel movement, so every engine level is effective
 - **Hitbox**: fixed 22x10 px (`src/dims.py`), independent of the sprite and of the weapon level
-- **Health**: 3 lives + shield HP (0-5) from shield upgrades; the shield absorbs hits before lives
-- **Invincibility**: 2.0–4.5 seconds after any hit (shield or life): 2 s base, +0.5 s every 2 shield levels
+- **Health**: 3 lives on Normal (5 on Easy, 2 on Hard), at most 5 with extra lives, plus shield points (0-3) from shield upgrades; the shield absorbs hits before lives
+- **Invincibility**: 2.0–3.0 seconds after any hit (shield or life): 2 s base, +0.2 s per shield level
+- **Losing a life** clears every enemy bullet in flight and costs one weapon level (not on Easy); on Easy, a hit that would cost a life detonates a bomb instead, if the ship has one
+- **Extra lives** at 20,000, 50,000 and 100,000 points, then every 100,000 (cap 5 lives)
 
 ### Enemies
 
-Enemies spawn from the right edge and scroll left at 1.5-3 px/frame (level 1). The archetype (sprite `kind` and fixed hitbox from `src/dims.py`) follows the shooting behavior; four shooting behaviors unlock progressively:
+Six archetypes (`src/sim/enemies.py`; hitboxes in `src/dims.py`, the same as the sprite data in `assets_src/archetypes.py`, checked by a test). Speeds are at rank 1 and grow with the rank; fire delays are at Normal and rank 1:
 
-| Type | Archetype (hitbox) | Unlock Level | Base Fire Delay | Behavior |
-|------|-------------------|-------------|------------|----------|
-| None | **Drone** (18x14) | 1 | – | Does not shoot |
-| **Basic** | **Gunner** (22x16) | 3 | 2200 ms | Straight shot leftward |
-| **Fast** | **Striker** (20x12) | 4 | 1400 ms | Straight shot, high frequency |
-| **Aimed** | **Sniper** (22x14) | 6 | 2800 ms | Calculates angle to the player (in Coop: the nearest living ship at each shot) |
-| **Burst** | **Spreader** (26x20) | 10 | 3200 ms | 3-bullet spread (-12, 0, +12 degrees) |
+| Archetype (hitbox) | HP | Points | Threat cost | Movement | Attack |
+|---|---|---|---|---|---|
+| **Drone** (18x14) | 1 | 100 | 1 | Straight, 1.7 px/frame, in formation | None |
+| **Weaver** (20x14) | 1 | 150 | 2 | 1.2 px/frame on a sine wave (±26 px, 140-frame period) | Straight shot every 2.0 s |
+| **Diver** (22x8) | 1 | 150 | 2 | Diagonal, 2.0 px/frame forward and 1.2 px/frame across the lanes, bouncing off the top and bottom edges | None |
+| **Charger** (24x16) | 2 | 200 | 3 | Enters following the height of the nearest ship, stops at 72% of the width, keeps tracking for 20 frames, then a 0.5 s telegraph (locked height) and a 5 px/frame charge along its lane | The charge |
+| **Gunner** (22x20) | 3 | 300 | 4 | Enters, holds at 75% of the width, leaves after its shots | 3 aimed shots, each telegraphed 0.5 s (aim locked at the start of the telegraph), every 1.5 s |
+| **Bulwark** (38x30) | 6 | 500 | 7 | Slow, 0.55 px/frame | 3-bullet fan (-15, 0, +15 degrees) every 2.2 s; always drops a power-up |
 
-Only the Drone has a final sprite in the atlas so far; the other archetypes, asteroids, the missile and the upgrade pickups are drawn with clean palette placeholders (`src/gfx/placeholder.py`) until their sprites arrive.
+**Elite** modifier: HP x2, fire delays x0.7, double points, `:elite` sprite variant (orange); the elite Gunner fires 3 aimed bullets in a ±10 degree fan and one extra volley, the elite Bulwark a 5-bullet fan. Enemies fire only when fully on screen, the first shot is staggered by 0.4-1.2 s, and no enemy fires while 150 enemy bullets are in flight (`ENEMY_BULLET_CAP`).
 
-Fire delays are divided by the difficulty factor (`1.12 ^ (level - 1)`) with a floor of 600 ms. Enemies only fire once fully on screen, and the first shot is staggered by an extra 0.5-1.5 s.
+**Telegraphs** are events (`telegraph_start`, with the target point and the duration): the renderer blinks the enemy and draws a dotted red line to the target (Gunner) or along the lane (Charger). They last at least 0.5 s on every difficulty (1.5x on Easy).
 
-Shooter probability per enemy is a lookup table indexed by level (`ENEMY_SHOOTER_CHANCE`): 0% at levels 1-2, 5% at level 3, rising step by step to 62% at level 20 and staying there for higher levels. A shooter's type is picked uniformly among the unlocked types. Ramming an enemy destroys it (no points) and damages the player.
+**Damage** goes through a single function (`World.damage_enemy`): a bullet deals 1, a missile spends its 5 damage points on the enemies it crosses, a bomb and ramming kill outright. On a kill it awards the points (half when rammed, x2 for elites, x2 for bomb kills from bomb level 4), updates the per-weapon counter, rolls the drop and emits `enemy_killed` with its cause (`bullet`, `missile`, `bomb`, `ram`). A hit that does not kill emits `enemy_hit` and the enemy flashes. Ramming an enemy destroys it (half points, no drop) and damages the ship.
 
 ### Obstacles
 
-**Asteroids** draw a radius of 10-22 px at level 1, growing by 1 px per level up to 20-32 px (reached at level 11); the radius picks a size class with a fixed hitbox (`asteroid_s` 16x16 below 13 px, `asteroid_m` 24x24, `asteroid_l` 32x32 from 18 px, `asteroid_xl` 40x40 from 24 px). Speed starts at 1-2 px/frame and grows by +0.15 / +0.2 px/frame per level. Asteroids are indestructible except by bombs (bomb level 2+): bullets are absorbed with a spark, and colliding with an asteroid damages the player without destroying it.
+**Asteroids** are destructible and come in **fields** (hazard events), not one at a time: the first field at 15 s, then one every 28-40 s; a field lasts 5 s and drops an asteroid every 26 frames (one less per rank, down to 14), at 0.9-1.6 px/frame (scaled by the rank) with a slight vertical drift; waves planned during a field get half their budget.
+
+| Size (hitbox) | HP | Spawn weight |
+|---|---|---|
+| `asteroid_s` (10x10) | 2 | 45% |
+| `asteroid_m` (16x16) | 4 | 35% |
+| `asteroid_l` (26x26) | 8 | 20% |
+
+Asteroids absorb bullets (each bullet deals 1 damage and disappears), give 25 points when destroyed, and a large one splits into two small ones drifting apart. Missiles ignore them. A bomb always destroys every asteroid (25 points each, no split). Colliding with an asteroid damages the ship without destroying the asteroid.
 
 ### Power-ups & Upgrades
 
-Enemies destroyed by bullets or missiles have a **15% drop chance** for one of 4 power-up types (chosen uniformly). Kills by bomb or by ramming never drop power-ups. Power-ups (16x16 hitbox) drift left at 1 px/frame (clamped only vertically to the screen) and disappear when they leave the screen on the left, like missile pickups.
+Enemies destroyed by bullets or missiles have a **10% drop chance**, with a **pity** rule: the 12th kill in a row without a drop always drops one (`POWERUP_PITY_KILLS`). The Bulwark always drops (also when bombed); other bomb kills and rams never drop. The type is weighted towards the lowest track of the ship that made the kill: weight `base × (5 - level + 1)²`, with base 1 for engine, weapon and shield and 0.5 for bomb. Power-ups (12x12 hitbox) drift left at 1 px/frame (clamped only vertically) and disappear past the left edge. A power-up of a track already at level 5 (or a missile pickup with 5 missiles in stock) gives 250 points instead; shield and bomb pickups still add 1 shield point / 1 bomb.
 
-| Type | Color | Icon | Effect |
-|------|-------|------|--------|
-| **Engine** | Green | E | +10% speed per level (max 2x) |
-| **Weapon** | Orange | W | +1 bullet on even levels (max 5); fire delay -15% from level 1, -30% at level 10; raises the weapon tier (1-6: level 0, 1-2, 3-4, 5-6, 7-8, 9-10) that picks the ship sprite, the muzzle flash and the shot sound (`shoot_t1`..`shoot_t6` when present) |
-| **Shield** | Blue | S | +1 max shield HP every 2 levels (max 5), refills the shield, +invincibility duration |
-| **Bomb** | Purple | B | +1 bomb (capacity +1 every 2 levels, max 5), unlocks effects |
+| Type | Effect per level (0 → 5) |
+|------|--------|
+| **Engine** | Speed +8% per level (x1.40 at level 5) |
+| **Weapon** | Bullets per volley 1-2-2-3-3-4, fire delay 250-240-225-210-195-180 ms; the weapon tier (ship sprite `ship_t1`..`ship_t6`, muzzle flash, shot sound) is level + 1 |
+| **Shield** | Shield points 0-1-1-2-2-3 (a pickup adds 1 point), invincibility 2.0 s + 0.2 s per level |
+| **Bomb** | Bomb capacity 0-1-1-1-2-2 (a pickup adds 1 bomb); level 3: spawn freeze 1 s; level 4: double score on bomb kills; level 5: protective field 2 s |
 
-Each category has **10 upgrade levels**. Key milestones:
-
-**Weapon progression:**
-| Level | Bullets | Fire Delay |
-|-------|---------|-----------|
-| 0 | 1 | 250 ms |
-| 1 | 1 | 212 ms (-15%) |
-| 2 / 3 | 2 | 212 ms |
-| 4 / 5 | 3 | 212 ms |
-| 6 / 7 | 4 | 212 ms |
-| 8 / 9 | 5 | 212 ms |
-| 10 | 5 | 175 ms (-30%) |
-
-The fire-delay reduction is persistent: leveling up never slows the fire rate.
-
-**Bomb unlock chain:**
-| Level | Effect |
-|-------|--------|
-| 1+ | Destroys all enemies (100 pts each) and all enemy bullets |
-| 2+ | Also destroys asteroids |
-| 6+ | Double score on bomb kills (200 pts) |
-| 8+ | Freezes enemy and asteroid spawns for 1 second |
-| 10 | Protective field for 2 seconds (all collisions of the ship that dropped the bomb ignored) |
+The bullets of a volley are spread vertically (offsets 0 / ±5 / 0, ±9 / ±5, ±13 px), so more bullets mean more coverage more than more damage on one target.
 
 ### Weapons
 
-- **Bullets**: 6 px/frame, 10x4 hitbox, fired from `rect.right + MUZZLE_DX` (2 px), 1-5 per volley depending on weapon level (vertical offsets 0 / ±4 / 0,±6 / ±3,±8 / 0,±4,±9 px). Score: 100 pts/kill
-- **Missiles**: 14x6 hitbox, fly straight to the right at 7 px/frame and pierce through up to 5 enemies they touch (no homing). Score: 150 pts/kill, with explosion and drop chance, including the kills of the frame in which the missile is spent or leaves the screen. Ammo comes from floating missile pickups that spawn from the right edge every 8 s at level 1; the interval is multiplied by the difficulty factor and capped at 15 s (from level 7)
-- **Bombs**: Instant clear of every enemy currently alive and all enemy bullets (plus the unlocks above). Capacity scales with bomb upgrade level (max 5)
+- **Bullets**: 6 px/frame, 10x4 hitbox, fired from `rect.right + MUZZLE_DX` (2 px), 1 damage. Each bullet hits the first living enemy it touches, otherwise the first asteroid
+- **Missiles**: light homing and piercing (`src/missile.py`): 5 px/frame, turning at most 3 degrees per frame towards the nearest enemy ahead that it has not hit yet; 5 damage points in total, spent on the enemies it crosses (each takes what it needs, up to what is left), 4 s of life. Ammo comes from missile pickups that spawn from the right edge every 10 s (constant), at most 5 missiles in stock
+- **Bombs**: kill every enemy (points, x2 from bomb level 4), clear every enemy bullet and destroy every asteroid; bomb level 3+ freezes the director (waves and fields slide, missile pickups do not) for 1 s, level 5 gives the ship a 2 s protective field
 
-### Level Progression
+### Rank and Waves
 
-Score-based advancement with exponentially growing thresholds:
+The Endless content comes from `EndlessDirector` (`src/sim/director.py`). The **rank** starts at 1 and rises by one every **25 s** of game time (never from score). Up to rank 30 it scales (per rank above 1): enemy speed +3%, enemy fire rate +18%, enemy bullet speed +3.5% (2.8 px/frame at rank 1 on Normal), wave budget +3 threat points (5 at rank 1), wave interval -5 frames (130 at rank 1, at least 45), asteroid field density; beyond rank 30 only the **elite share** keeps growing (0 up to rank 2, then +3% per rank up to rank 30, +1% per rank after it, at most 90%). Every 2 ranks the director emits a `biome_change` event; every rank a `level_up` event (the HUD still says LEVEL).
 
-```
-increment(i)      = int(LEVEL_SCORE_BASE * LEVEL_SCORE_GROWTH ^ (i - 1))
-score_for(level)  = sum of increment(i) for i = 1 .. level - 1     # cumulative score
-```
+**Waves**: every interval the director spends the wave budget on up to 3 groups, 45 frames apart. Each group is one archetype among those unlocked (Drone, Weaver, Diver and Gunner from rank 1, Charger from rank 2, Bulwark from rank 3), drawn with weights that shift towards Gunners and Chargers as the rank grows, in a **formation** from `src/sim/patterns.py`: `line` (a vertical wall), `column` (single file in one lane), `vee`, `stagger` (zig-zag) and `pincer` (half from the top edge, half from the bottom, used by Divers). Formations are pure functions (count and height to spawn slots), reused by the campaign. The maximum group size grows with the rank (e.g. Gunners 2, +1 every 4 ranks).
 
-- Level 1 → 2: 500 points
-- Level 2 → 3: 1,200 points cumulative (level 4: 2,179; level 5: 3,550; level 10: 24,571; level 20: 745,777)
-- Difficulty factor per level: `f = 1.12 ^ (level - 1)`
+**Speed caps**: no threat moves faster than 4 px/frame (it takes at least 0.5 s to cover 120 px); the Charger's charge (capped at 6 px/frame) is always preceded by its 0.5 s telegraph.
 
-Difficulty affects:
-- Enemy spawn delay: `max(400ms, 1200ms / f)` (floor reached at level 11)
-- Asteroid spawn delay: `max(800ms, 2500ms / f)` (floor reached at level 12)
-- Missile pickup interval: `min(15000ms, 8000ms * f)`
-- Enemy fire delay: `max(600ms, base / f)`
-- Enemy speed: `1.5 + (level - 1) * 0.2` to `3 + (level - 1) * 0.25` px/frame
-- Asteroid speed and size: see [Obstacles](#obstacles)
-- Shooter probability: table lookup by level
+### Difficulty Levels
+
+`World(difficulty=...)` (`src/sim/difficulty.py`); training always uses Normal:
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| Starting lives | 5 | 3 | 2 |
+| Enemy bullet speed | x0.8 | x1 | x1.2 |
+| Enemy fire rate | x0.7 | x1 | x1.3 |
+| Telegraph duration | x1.5 | x1 (0.5 s) | x1 (never below 0.5 s) |
+| Auto-bomb on a lethal hit | yes | no | no |
+| Extra elite share | 0 | 0 | +15% |
+| Score multiplier | x0.5 | x1 | x1.5 |
+| -1 weapon level on death | no | yes | yes |
+
+### Balance
+
+`tools/balance_report.py` plays `GameEnv` on every difficulty with the three reference policies of the golden (random, always-shoot standing still, and the hand-written `threshold_policy` that dodges by lanes), 20 seeds each, episodes capped at 300 s. Targets on Normal: random 25-40 s, always-shoot 30-50 s, threshold 120-240 s on average, i.e. the game is beatable for a long time by a player that dodges. Final table (seeds 5000-5019):
+
+| difficulty | policy | mean s | median s | min-max s | reached 300 s | score | rank | kills |
+|---|---|---|---|---|---|---|---|---|
+| easy | random | 57.3 | 51.4 | 38-82 | 0/20 | 2819 | 2.8 | 40 |
+| easy | shoot | 55.6 | 48.8 | 29-120 | 0/20 | 2545 | 2.6 | 32 |
+| easy | threshold | 276.6 | 287.5 | 199-300 | 8/20 | 104875 | 11.7 | 740 |
+| normal | random | 31.6 | 31.4 | 12-60 | 0/20 | 2115 | 1.7 | 16 |
+| normal | shoot | 36.1 | 32.6 | 15-69 | 0/20 | 2196 | 2.0 | 15 |
+| normal | threshold | 208.8 | 225.8 | 33-300 | 4/20 | 136374 | 8.9 | 501 |
+| hard | random | 27.2 | 25.2 | 9-53 | 0/20 | 3200 | 1.6 | 15 |
+| hard | shoot | 26.5 | 23.4 | 9-58 | 0/20 | 2060 | 1.6 | 8 |
+| hard | threshold | 123.0 | 127.9 | 18-300 | 1/20 | 82858 | 5.3 | 216 |
+
+On 60 seeds Normal gives random 35.6 s, always-shoot 36.4 s and threshold 199.7 s. Without bombs the threshold policy averages ~137 s: bombs (rarer drops, capacity 2) are its panic button.
 
 ---
+
+## AI / Machine Learning System---
 
 ## AI / Machine Learning System
 
@@ -285,12 +298,12 @@ Difficulty affects:
 └──────────────────────────────────────────────────────────┘
 ```
 
-All game rules live in one simulation core, `World` (`src/sim/world.py`), with one `Ship` per ship (`src/sim/ship.py`: player, own bullets and missiles, bomb field, missile/bomb input state and statistics counters). `World.reset(seed)` starts a game, `World.step(actions)` advances one step with one action dict per ship. Time is an integer `tick` (`now_ms()` = `tick × 1000 / FPS` is passed to the entities, no global clock), randomness comes from the private `world.rng = random.Random(seed)` (the global `random` is never read or reseeded), and cosmetic variants come from spawn counters without consuming RNG. Entities are pure rectangles with a `kind` and a `variant` (`src/dims.py` holds the fixed hitboxes): the simulation loads no images. Each step fills `world.events` with `(type, x, y, ship, data)` tuples (`shot_fired`, `enemy_killed` with its cause, `ship_hit`, `shield_hit`/`shield_break`, `bomb_used`, `pickup_collected`, `level_up`, `game_over`, ...); with nobody listening (`listen=False`, headless training) `emit` is a no-op. Three users share it:
+All game rules live in one simulation core, `World` (`src/sim/world.py`, with the archetypes in `src/sim/enemies.py`, the director in `src/sim/director.py`, the formations in `src/sim/patterns.py` and the difficulty table in `src/sim/difficulty.py`), with one `Ship` per ship (`src/sim/ship.py`: player, own bullets and missiles, bomb field, missile/bomb input state and statistics counters). `World.reset(seed)` starts a game, `World.step(actions)` advances one step with one action dict per ship. Time is an integer `tick` (`now_ms()` = `tick × 1000 / FPS` is passed to the entities, no global clock), randomness comes from the private `world.rng = random.Random(seed)` (the global `random` is never read or reseeded), and cosmetic variants come from spawn counters without consuming RNG. Entities are pure rectangles with a `kind` and a `variant` (`src/dims.py` holds the fixed hitboxes): the simulation loads no images. Each step fills `world.events` with `(type, x, y, ship, data)` tuples (`shot_fired`, `enemy_hit`, `enemy_killed` with its cause, `telegraph_start`, `asteroid_hit`/`asteroid_destroyed`, `ship_hit`, `weapon_down`, `extra_life`, `shield_hit`/`shield_break`, `bomb_used`, `pickup_collected`, `level_up` (new rank), `biome_change`, `hazard_start`, `game_over`, ...); with nobody listening (`listen=False`, headless training) `emit` is a no-op. Three users share it:
 - `GameEnv` (`src/game_env.py`): a thin training wrapper around a one-ship `World` (`reset(seed)` / `step(actions) -> (obs, reward, done)`), adding only the per-step reward and, with `render=True`, the same renderer as the game (`WorldView`);
 - `Game` (`src/game.py`) single player: a one-ship `World` driven by `InputManager`;
 - `Game` coop: a two-ship `World`, the second ship driven by the network through `NetworkController` (`src/ai/controller.py`, the only decoder of the network outputs).
 
-Rendering, effects, audio, HUD, hit-stop and pause stay outside the core: `WorldView` (`src/gfx/view.py`) turns the entities into sprite items for `Renderer` (`src/gfx/renderer.py`: atlas sprites centred on the hitbox, emissive layer and bloom, palette placeholders for kinds without a sprite) and turns events into explosions, particles, shake and flash (with their own RNG); `GameAudio` (`src/sounds.py`) turns events into sound effects. A test checks that the state hash is identical with rendering, events, effects and bloom on or off. `tools/record_golden.py --check` replays 24 recorded episodes (8 seeds × 3 policies: random, always-shoot and the hand-written threshold policy) and checks the state hash every second of game time bit for bit, so a rule change cannot slip in unnoticed; another test replays episodes in separate processes and gets the same hashes.
+Rendering, effects, audio, HUD, hit-stop and pause stay outside the core: `WorldView` (`src/gfx/view.py`) turns the entities into sprite items for `Renderer` (`src/gfx/renderer.py`: atlas sprites centred on the hitbox, emissive layer and bloom, palette placeholders for kinds without a sprite) and turns events into explosions, particles, shake and flash (with their own RNG); `GameAudio` (`src/sounds.py`) turns events into sound effects. A test checks that the state hash is identical with rendering, events, effects and bloom on or off. `tools/record_golden.py --check` replays 24 recorded episodes (`tests/golden/golden_v3.json`, rules version 3) (8 seeds × 3 policies: random, always-shoot and the hand-written threshold policy) and checks the state hash every second of game time bit for bit, so a rule change cannot slip in unnoticed; another test replays episodes in separate processes and gets the same hashes.
 
 The simulation advances in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each `GameEnv.step()` is one step, while `Game.run()` accumulates real time and runs one step per elapsed `1000 / FPS` ms (at most 5 per rendered frame; after a stall the excess time is dropped, so the game slows down instead of letting entities jump through each other). Entities keep a sub-pixel remainder and move their rect by `round()`, so fractional speeds (enemies, asteroids, angled enemy bullets, engine upgrades) are not truncated: effective speeds match the declared values and are identical in play and in training. Game timers (spawns, cooldowns, invincibility) use the world's ticks everywhere.
 
@@ -300,13 +313,13 @@ The simulation advances in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each 
 
 | Group | Inputs | Description |
 |-------|--------|-------------|
-| Player state | 12 | Position (x, y), lives, shield HP / max, invincibility flag, missiles (capped at 3), bombs (capped at 3), level (capped at 20), shoot cooldown, weapon/engine/shield upgrade levels |
-| Lane danger | 7 | Horizontal bands `LANE_HEIGHT` (20 px) high, centred on the ship (lane 0) and 3 above / 3 below: proximity 0-1 (`1 - gap / (SCREEN_WIDTH / 2)`, 1 when already overlapping) of the closest enemy, asteroid or enemy bullet in the band that has not yet passed the ship; bands outside the screen read 1 (blocked). Enemies and asteroids move only horizontally, so a threat stays in its lane |
+| Player state | 12 | Position (x, y), lives, shield HP / max, invincibility flag, missiles (capped at 3), bombs (capped at 3), rank (capped at 20), shoot cooldown, weapon/engine/shield upgrade levels (/5) |
+| Lane danger | 7 | Horizontal bands `LANE_HEIGHT` (20 px) high, centred on the ship (lane 0) and 3 above / 3 below: proximity 0-1 (`1 - gap / (SCREEN_WIDTH / 2)`, 1 when already overlapping) of the closest enemy, asteroid or enemy bullet in the band that has not yet passed the ship; bands outside the screen read 1 (blocked). Weavers, Divers, aimed bullets and drifting asteroids cross the lanes (the time-to-impact lanes of the 36-input layout come with the AI rework) |
 | 2 nearest enemies | 4 | Relative dx, dy (aiming) |
 | Nearest upgrade power-up | 3 | Present flag, relative dx, dy (weapon/engine/shield drops only) |
 | Nearest missile pickup | 2 | Relative dx, dy |
 
-Version 1 (52 inputs: 3 nearest enemies, asteroids and bullets by distance with dx, dy, speed and size, one power-up of any kind) left "is something coming at me in my lane?" to the network: after ~800 generations the population still sat at the left edge, read a median of 6-14 inputs and collected ~1 power-up per game. A hand-written threshold policy that reads only the version 2 vector scores 8427 points and survives 171 s on average (24 fresh seeds, 12 power-ups per game), against 3482 points and 60 s for the best version 1 genome. Genomes, checkpoints and human sessions carry the observation version (`genome.obs_version`, the checkpoint config's `obs_version`, the session's `obs_version`): those of another version are ignored by the trainer and refused by Coop mode. The version 1 state was moved to `ai/archive_obs1/`, the version 2 state (checkpoints, `best_genome.pkl` and sidecar, history, human session) to `ai/archive_obs2/`. On the version 3 vector the same kind of threshold policy (`threshold_policy` in `src/ai/controller.py`) scores about 8000 points and mostly survives the 300 s cap.
+Version 1 (52 inputs: 3 nearest enemies, asteroids and bullets by distance with dx, dy, speed and size, one power-up of any kind) left "is something coming at me in my lane?" to the network: after ~800 generations the population still sat at the left edge, read a median of 6-14 inputs and collected ~1 power-up per game. A hand-written threshold policy that reads only the version 2 vector scores 8427 points and survives 171 s on average (24 fresh seeds, 12 power-ups per game), against 3482 points and 60 s for the best version 1 genome. Genomes, checkpoints and human sessions carry the observation version (`genome.obs_version`, the checkpoint config's `obs_version`, the session's `obs_version`): those of another version are ignored by the trainer and refused by Coop mode. The version 1 state was moved to `ai/archive_obs1/`, the version 2 state (checkpoints, `best_genome.pkl` and sidecar, history, human session) to `ai/archive_obs2/`. On the version 3 vector with the rules version 3 (Endless director, rank, archetypes), the same kind of threshold policy (`threshold_policy` in `src/ai/controller.py`) survives about 200 s on average on Normal (see Balance).
 
 **5 Outputs** (decoded by `decode_actions` in `src/ai/controller.py`, for training and for the Coop AI ship):
 
@@ -332,7 +345,7 @@ fitness = enemies_killed × 50          # bullet kills
         + dodges × 5                   # close passes survived (see below)
         + seconds × 1.5                # survival time
         - lives_lost × 200             # death penalty
-        + level² × 50                  # progression bonus
+        + level² × 50                  # progression bonus (level = rank, which rises every 25 s)
         + powerups_collected × 250     # POWERUP_WEIGHT (50 up to version 4)
         + missiles_collected × 30
         + total_upgrade_levels × 20
@@ -344,10 +357,10 @@ fitness = enemies_killed × 50          # bullet kills
         - shots_fired × 0.01
 ```
 
-`FITNESS_VERSION` (currently 8, provisional: the same formula on the 640x360 rules version 2 with near-misses at 30 px; version 6 is this formula with observation version 2, version 7 raised the episode cap from 180 s to 300 s) identifies this formula together with the `GameEnv` rules and the validation suites; it must be incremented whenever any of them changes (see Checkpointing & Persistence).
+`FITNESS_VERSION` (currently 8, provisional: the same formula on the 640x360 rules with near-misses at 30 px, now on rules version 3, where `level` is the rank; version 6 is this formula with observation version 2, version 7 raised the episode cap from 180 s to 300 s) identifies this formula together with the `GameEnv` rules and the validation suites; it must be incremented whenever any of them changes (see Checkpointing & Persistence).
 
 How the counters are measured (per ship, in `World`; `GameEnv` exposes those of its ship):
-- **Kills**: `enemies_killed` counts bullet kills, `missile_kills` the kills of every missile (counted on the snapshot taken before `missiles.update()`, so the kills of the frame in which a missile is spent or leaves the screen are included), `bomb_kills` the enemies cleared by a bomb.
+- **Kills**: `enemies_killed` counts bullet kills, `missile_kills` missile kills, `bomb_kills` the enemies cleared by a bomb (all counted by `World.damage_enemy`); rammed enemies go to `ram_kills`, which the fitness does not use, and destroyed asteroids to `asteroids_destroyed`.
 - **Idle**: a frame is idle when the ship's rect did not change after the movement and the screen clamp, so holding a direction against an edge counts as idle.
 - **Power-up approach**: a net counter: `+1` for a frame in which the ship's own movement brings it closer to the nearest power-up, `-1` for a frame in which it moves it away, measured against the power-up's position before it drifts (power-ups drifting towards a still ship do not count). Oscillating near a power-up therefore earns nothing; the fitness uses the balance clipped at 0.
 - **Near-miss**: an enemy, asteroid or enemy bullet counts once, the first time its center comes within 30 px of the ship's center (the mark is a per-ship bit stored on the sprite).
@@ -362,7 +375,7 @@ Fitness is not clipped at 0. `shots_fired` counts volleys, `shots_hit` counts bu
 - Shot penalty: `-0.01` per volley fired
 - Shield: `-15` per shield hit, `-60` per shield break
 - Pickups: `+10` per upgrade power-up, `+5` per missile pickup, `+5` per upgrade level gained
-- Level up: `+level² × 5`
+- Rank up: `+rank² × 5`
 - Near-miss bonus: `+3.0` the first time an enemy, asteroid or enemy bullet comes within 30 px of the player
 - Power-up approach: `+0.1` per frame in which the ship moves closer to the nearest power-up, `-0.1` per frame in which it moves away
 
@@ -510,8 +523,12 @@ Yellow-Star/
 ├── src/
 │   ├── __init__.py
 │   ├── sim/
-│   │   ├── world.py         # World — the single simulation core (rules, N ships)
+│   │   ├── world.py         # World — the single simulation core (rules, damage, N ships)
 │   │   ├── ship.py          # Ship — per-ship state and statistics counters
+│   │   ├── enemies.py       # The 6 enemy archetypes (data and behaviors), elite modifier
+│   │   ├── director.py      # EndlessDirector — rank, waves, asteroid fields, missile pickups
+│   │   ├── patterns.py      # Reusable formations (line, column, vee, stagger, pincer)
+│   │   ├── difficulty.py    # Easy / Normal / Hard table
 │   │   └── obs.py           # build_observation — the 28-value network input
 │   ├── ai/
 │   │   └── controller.py    # decode_actions, NetworkController, threshold_policy
@@ -523,15 +540,14 @@ Yellow-Star/
 │   ├── audio.py             # AudioManager: pre-generated SFX and music, buses, ducking
 │   ├── game.py              # Playable game on World: input, listeners, pause, hit-stop, HUD
 │   ├── player.py            # Player rect, movement, shooting, shield/bomb logic
-│   ├── enemy.py             # Enemy rect, archetype, 4 shooting behaviors
+│   ├── enemy.py             # Compatibility re-export of src/sim/enemies.py
 │   ├── bullet.py            # Player bullet rect
 │   ├── enemy_bullet.py      # Enemy projectile with angle-based movement
-│   ├── missile.py           # Piercing missile + missile power-up collectible
-│   ├── asteroid.py          # Asteroid rect with size class
+│   ├── missile.py           # Homing piercing missile + missile pickup
+│   ├── asteroid.py          # Destructible asteroid (size, HP, drift)
 │   ├── explosion.py         # Old procedural explosion (unused since the renderer effects)
 │   ├── powerup.py           # 4 power-up types (Engine, Weapon, Shield, Bomb)
-│   ├── upgrades.py          # UpgradeManager — 4 categories × 10 levels
-│   ├── level.py             # LevelManager — score thresholds, difficulty scaling
+│   ├── upgrades.py          # UpgradeManager — 4 tracks × 5 levels
 │   ├── menu.py              # Provisional main menu (640x360, bitmap font)
 │   ├── parallax.py          # Old biome parallax background (unused in game)
 │   ├── scores.py            # Leaderboards, schema 2 with migration
@@ -577,47 +593,44 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 |----------|-------|-------------|
 | `PLAYER_SPEED` | 3 | Base movement speed (px/frame) |
 | `PLAYER_SHOOT_DELAY` | 250 | Base milliseconds between shots |
-| `PLAYER_LIVES` | 3 | Starting lives |
+| `PLAYER_LIVES` | 3 | Starting lives of a `Ship` (the World passes the difficulty's lives) |
 | `PLAYER_INVINCIBLE_TIME` | 2000 | Base post-hit invincibility (ms) |
+| `LIVES_CAP` | 5 | Maximum lives |
+| `EXTRA_LIFE_SCORES` / `EXTRA_LIFE_STEP` | (20000, 50000, 100000) / 100000 | Extra life thresholds |
 
-### Enemies
-
-| Constant | Value | Description |
-|----------|-------|-------------|
-| `ENEMY_SPEED_MIN / MAX` | 1.5 / 3 | Base speed range (px/frame) |
-| `ENEMY_SPAWN_DELAY` | 1200 | Base spawn interval (ms) |
-| `ENEMY_SHOOT_DELAY_*` | 1400-3200 | Base per-type fire rates (ms) |
-| `ENEMY_BURST_ANGLES` | (-12, 0, 12) | Burst spread (degrees) |
-| `ENEMY_SHOOTER_CHANCE` | 0.00 → 0.62 | Shooter probability per level (20 entries, last one reused) |
-| `ENEMY_SHOOTER_UNLOCK` | basic 3, fast 4, aimed 6, burst 10 | Unlock level per shooter type |
+Enemy archetypes, the director and the difficulty table are module constants of `src/sim/enemies.py` (`ARCHETYPES`, behaviors, `SPEED_CAP`), `src/sim/director.py` (`RANK_SECONDS`, `UNLOCK_RANK`, `WEIGHT`, wave budget and interval, elite share, hazard fields) and `src/sim/difficulty.py`.
 
 ### Projectiles & Weapons
 
 | Constant | Value | Description |
 |----------|-------|-------------|
 | `BULLET_SPEED` | 6 | Player bullet speed (px/frame) |
-| `ENEMY_BULLET_SPEED` | 3.5 | Enemy bullet speed (px/frame) |
-| `MISSILE_SPEED` | 7 | Missile speed (px/frame) |
-| `MISSILE_KILL_COUNT` | 5 | Max enemies destroyed per missile |
-| `MISSILE_POWERUP_SPAWN_DELAY` | 8000 | Base missile pickup interval (ms), capped at 15000 by `LevelManager` |
+| `ENEMY_BULLET_SPEED` | 2.8 | Enemy bullet speed at rank 1 on Normal (px/frame) |
+| `ENEMY_BULLET_CAP` | 150 | Maximum enemy bullets in flight |
+| `MISSILE_SPEED` | 5 | Missile speed (px/frame) |
+| `MISSILE_TURN_DEG` | 3.0 | Maximum missile turn per frame (degrees) |
+| `MISSILE_DAMAGE` | 5 | Total damage points of a missile |
+| `MISSILE_LIFETIME` | 240 | Missile life (frames) |
+| `MISSILE_POWERUP_INTERVAL` | 600 | Frames between two missile pickups (10 s) |
+| `MISSILE_CAP` | 5 | Missiles in stock at most |
 
-### Difficulty Scaling
+### Asteroids
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `LEVEL_SCORE_BASE` | 500 | Points for level 1 → 2 |
-| `LEVEL_SCORE_GROWTH` | 1.4 | Exponential multiplier of each successive threshold increment |
-| `LEVEL_DIFFICULTY_FACTOR` | 1.12 | Per-level difficulty multiplier |
-| `LEVEL_MAX` | 100 | Maximum reachable level |
+| `ASTEROID_HP` | s 2, m 4, l 8 | HP per size |
+| `ASTEROID_POINTS` | 25 | Points per destroyed asteroid |
 
 ### Power-ups
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `POWERUP_DROP_CHANCE` | 0.15 | 15% drop on enemy kill (bullet or missile) |
+| `POWERUP_DROP_CHANCE` | 0.10 | 10% drop on enemy kill (bullet or missile) |
+| `POWERUP_PITY_KILLS` | 12 | Guaranteed drop at the 12th kill in a row without one |
 | `POWERUP_SPEED` | 1 | Drift speed (px/frame); the power-up disappears past the left edge |
-| `BOMB_FREEZE_DURATION` | 1000 | Spawn freeze on bomb (ms) |
-| `BOMB_FIELD_DURATION` | 2000 | Protective field on lv10 bomb (ms) |
+| `MAXED_PICKUP_POINTS` | 250 | Points for a pickup of a maxed track |
+| `BOMB_FREEZE_DURATION` | 1000 | Spawn freeze on bomb, bomb level 3+ (ms) |
+| `BOMB_FIELD_DURATION` | 2000 | Protective field on bomb, bomb level 5 (ms) |
 
 ---
 
@@ -632,9 +645,10 @@ All game constants are defined in [settings.py](settings.py) (NEAT parameters ar
 `Game` and `GameEnv(render=True)` draw with the same `WorldView` (`src/gfx/view.py`) on a 640x360 surface:
 - `Renderer` (`src/gfx/renderer.py`) takes items `(kind, rect, variant, frame)` and centres each sprite of the atlas (`assets/gfx/sprites.png`, built by `tools/build_assets.py`) on the entity's hitbox; emissive pixels go to a second buffer that the bloom (1/4 resolution) adds back as a glow. Kinds without a sprite yet are drawn with palette placeholders (`src/gfx/placeholder.py`: dark fill and emissive outline, built once per kind and size);
 - the player ship sprite follows the weapon tier (`ship_t1`..`ship_t6` when present in the atlas), banks with the vertical movement, uses the `ai` variant for the Coop ship and a white `flash` variant right after a hit;
-- explosions are renderer effects triggered by `enemy_killed` / `asteroid_destroyed` / `game_over` events (the `explosion_m` sprite plus particles), not simulation sprites; shake, flash and particles (`src/gfx/fx.py`) have their own RNG and can be switched off (`WorldView(bloom=..., shake=..., flash=..., particles=...)`);
+- enemies use their archetype sprite (`drone` ... `bulwark`, `:elite` variant), asteroids `asteroid_<size><shape>`; an enemy or asteroid that takes a non-lethal hit shows the white `flash` variant for 4 frames, an enemy in its telegraph blinks with it, and `telegraph_start` draws a dotted red line to the target;
+- explosions are renderer effects triggered by `enemy_killed` / `asteroid_destroyed` / `game_over` events (`explosion_s` / `_m` / `_l` by target size, plus particles), not simulation sprites; shake, flash and particles (`src/gfx/fx.py`) have their own RNG and can be switched off (`WorldView(bloom=..., shake=..., flash=..., particles=...)`);
 - the background is the neon City biome (`src/gfx/city.py`, 5 layers, own RNG); shield bubble, bomb field and the dark veil of pause and game over are pre-rendered, so drawing a frame allocates no surfaces. A full game frame takes about 1.7 ms on average (2.7 ms p95) on the development machine;
-- the HUD uses the bitmap fonts of the atlas (`src/gfx/bitmap_font.py`): score and hi-score, level, upgrade levels, lives, shield, missiles and bombs, AI lives in Coop.
+- the HUD uses the bitmap fonts of the atlas (`src/gfx/bitmap_font.py`): score and hi-score, level (the rank), upgrade levels, lives, shield, missiles and bombs, AI lives in Coop.
 
 `python main.py --shots DIR` plays a real game headless with the threshold policy and saves PNG screenshots (menu, game at 5 s and 20 s, an explosion, pause, game over) at 1x and 2x.
 

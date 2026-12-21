@@ -34,55 +34,40 @@ PLAYER_INVINCIBLE_TIME = 2000  # ms di invincibilità dopo essere colpito
 # Proiettili
 BULLET_SPEED = 6
 
-# Nemici (astronavi): hitbox per archetipo in src/dims.py
-ENEMY_SPEED_MIN = 1.5
-ENEMY_SPEED_MAX = 3
-ENEMY_SPAWN_DELAY = 1200  # millisecondi tra uno spawn e l'altro
+# Nemici: archetipi, HP, punti e comportamenti in src/sim/enemies.py,
+# hitbox in src/dims.py, ondate e rank in src/sim/director.py
 
-# Asteroidi (ostacoli da schivare)
-ASTEROID_SPEED_MIN = 1
-ASTEROID_SPEED_MAX = 2
-ASTEROID_SIZE_MIN = 10   # raggio (px): sceglie la classe di taglia (src/dims.py)
-ASTEROID_SIZE_MAX = 22
-ASTEROID_SPAWN_DELAY = 2500  # millisecondi
+# Asteroidi: distruttibili, compaiono a "campi" (src/sim/director.py)
+ASTEROID_HP = {"s": 2, "m": 4, "l": 8}   # HP per taglia
+ASTEROID_POINTS = 25                     # punti per ogni asteroide distrutto
 
-# Missili bonus (power-up)
-MISSILE_SPEED = 7
-MISSILE_KILL_COUNT = 5          # numero di nemici distrutti per missile
-MISSILE_POWERUP_SPAWN_DELAY = 8000  # ms tra uno spawn e l'altro
-MISSILE_POWERUP_SPEED = 1      # velocità scorrimento del power-up
+# Missili (homing leggero, perforante)
+MISSILE_SPEED = 5               # px per passo
+MISSILE_TURN_DEG = 3.0          # virata massima per passo (gradi)
+MISSILE_DAMAGE = 5              # punti di danno totali, distribuiti sui nemici attraversati
+MISSILE_LIFETIME = 240          # passi di vita massima (4 s)
+MISSILE_POWERUP_INTERVAL = 600  # passi tra due pickup missili (10 s costanti)
+MISSILE_POWERUP_SPEED = 1      # velocità scorrimento del pickup
+MISSILE_CAP = 5                 # missili trasportabili al massimo
 AI_MISSILE_INTERVAL = 500      # ms minimi tra due missili dell'AI (output tenuto alto)
 
-# ── Livelli ──
-LEVEL_SCORE_BASE = 500         # punti per passare dal livello 1 al 2
-LEVEL_SCORE_GROWTH = 1.4       # moltiplicatore per ogni livello successivo
-LEVEL_DIFFICULTY_FACTOR = 1.12  # fattore di scala difficoltà per livello
-LEVEL_MAX = 100                  # livello massimo raggiungibile
-
 # ── Potenziamenti (drop dai nemici) ──
-POWERUP_DROP_CHANCE = 0.15      # 15% probabilità di drop
+POWERUP_DROP_CHANCE = 0.10      # 10% probabilità di drop per uccisione
+POWERUP_PITY_KILLS = 12         # drop garantito alla 12a uccisione a secco
 POWERUP_SPEED = 1               # velocità scorrimento del power-up
-BOMB_FREEZE_DURATION = 1000     # ms di freeze spawn dopo bomba (lv8+)
-BOMB_FIELD_DURATION = 2000      # ms di campo protettivo dopo bomba (lv10)
+MAXED_PICKUP_POINTS = 250       # punti di un potenziamento gia' al massimo
+BOMB_FREEZE_DURATION = 1000     # ms di freeze spawn dopo bomba (bomba lv3+)
+BOMB_FIELD_DURATION = 2000      # ms di campo protettivo dopo bomba (bomba lv5)
+
+# ── Vite ──
+LIVES_CAP = 5                   # vite massime (vita extra compresa)
+# Vita extra a queste soglie di punteggio, poi ogni EXTRA_LIFE_STEP punti
+EXTRA_LIFE_SCORES = (20000, 50000, 100000)
+EXTRA_LIFE_STEP = 100000
 
 # ── Proiettili nemici ──
-ENEMY_BULLET_SPEED = 3.5           # pixel/tick (si muove verso sinistra)
-ENEMY_SHOOT_DELAY_BASIC = 2200     # ms tra un colpo e l'altro
-ENEMY_SHOOT_DELAY_AIMED = 2800     # aimed: meno frequente, mira al player
-ENEMY_SHOOT_DELAY_BURST = 3200     # burst: 3 proiettili a ventaglio
-ENEMY_SHOOT_DELAY_FAST = 1400      # fast: molto frequente
-ENEMY_BURST_ANGLES = (-12, 0, 12)  # gradi offset per burst
-
-# Probabilità che un nemico sia shooter (indice = livello - 1)
-ENEMY_SHOOTER_CHANCE = [
-    0.00, 0.00, 0.05, 0.08, 0.10,  # lv 1-5
-    0.13, 0.16, 0.20, 0.24, 0.28,  # lv 6-10
-    0.32, 0.35, 0.38, 0.42, 0.45,  # lv 11-15
-    0.48, 0.52, 0.55, 0.58, 0.62,  # lv 16-20
-]
-
-# Livello di sblocco per ogni tipo di shooter
-ENEMY_SHOOTER_UNLOCK = {"basic": 3, "fast": 4, "aimed": 6, "burst": 10}
+ENEMY_BULLET_SPEED = 2.8           # pixel/passo a Normal, rank 1
+ENEMY_BULLET_CAP = 150             # tetto dei proiettili nemici in volo
 
 # ── Biomi dello sfondo (src/parallax.py, non piu' usato in gioco da M2) ──
 BIOME_DURATION = 60000        # ms di permanenza in uno scenario (1 minuto)

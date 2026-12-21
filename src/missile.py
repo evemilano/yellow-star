@@ -1,22 +1,26 @@
 """Missili del giocatore e pickup dei missili (solo rect, kind e variant)."""
 
+import math
 import pygame
 from settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT,
-    MISSILE_SPEED, MISSILE_KILL_COUNT,
+    MISSILE_SPEED, MISSILE_TURN_DEG, MISSILE_DAMAGE, MISSILE_LIFETIME,
     MISSILE_POWERUP_SPEED,
 )
 from src.dims import MISSILE, PICKUP
 
+_TURN = math.radians(MISSILE_TURN_DEG)
+_TWO_PI = 2 * math.pi
+# Margine fuori schermo oltre cui il missile sparisce
+_MARGIN = 24
+
 
 class MissilePowerUp(pygame.sprite.Sprite):
-    """Power-up raccoglibile che dà un missile al giocatore.
-
-    Entra da destra a una quota estratta con l'RNG del mondo e scorre a
-    sinistra; esce dallo schermo e sparisce.
-    """
+    """Pickup che da' un missile: entra da destra a una quota estratta con
+    l'RNG del mondo, scorre a sinistra ed esce dallo schermo."""
 
     kind = "pickup_missile"
+    ptype = "missile"
 
     def __init__(self, rng):
         super().__init__()
@@ -36,8 +40,16 @@ class MissilePowerUp(pygame.sprite.Sprite):
 
 
 class Missile(pygame.sprite.Sprite):
-    """Missile lanciato dal giocatore: vola verso destra e distrugge fino a
-    MISSILE_KILL_COUNT nemici che tocca."""
+    """Missile homing leggero e perforante.
+
+    Parte verso destra e a ogni passo vira al massimo di MISSILE_TURN_DEG
+    gradi verso il nemico piu' vicino davanti a se' che non ha ancora
+    colpito. Ha MISSILE_DAMAGE punti di danno in tutto: il World
+    (`World._missile_hits`) toglie a ogni nemico attraversato i punti che gli
+    servono (al massimo quelli rimasti) e lo segna in `hit`; con 0 punti il
+    missile sparisce. Sparisce anche fuori schermo o dopo MISSILE_LIFETIME
+    passi. Qui c'e' solo il movimento: collisioni e danni sono del World.
+    """
 
     kind = "missile"
 
@@ -45,33 +57,52 @@ class Missile(pygame.sprite.Sprite):
         super().__init__()
         self.rect = pygame.Rect(0, 0, *MISSILE)
         self.rect.center = (x, y)
+        self.fx = float(x)
+        self.fy = float(y)
+        self.heading = 0.0          # radianti, 0 = destra
         self.speed = MISSILE_SPEED
-        self._sub_x = 0.0  # resto sub-pixel del movimento (niente troncamento)
-        self.kills_left = MISSILE_KILL_COUNT
+        self.damage_left = MISSILE_DAMAGE
+        self.age = 0
         self.enemies = enemies
-        self.total_kills = 0
-        self.kill_positions: list[tuple[int, int, str]] = []
+        # Nemici gia' attraversati (non si colpiscono due volte)
+        self.hit = []
         self.variant = None
 
+    def _target(self):
+        """Nemico vivo piu' vicino davanti (dx > -8) e non ancora colpito."""
+        fx, fy = self.fx, self.fy
+        best = None
+        best_d = 0.0
+        hit = self.hit
+        for e in self.enemies:
+            cx, cy = e.rect.center
+            dx = cx - fx
+            if dx < -8 or e in hit:
+                continue
+            d = dx * dx + (cy - fy) ** 2
+            if best is None or d < best_d:
+                best, best_d = e, d
+        return best
+
     def update(self, dt: float):
-        mx = self._sub_x + self.speed * dt
-        step = round(mx)
-        self._sub_x = mx - step
-        self.rect.x += step
-
-        # Collisione con i nemici
-        if self.kills_left > 0:
-            hit_list = pygame.sprite.spritecollide(self, self.enemies, False)
-            for enemy in hit_list:
-                if self.kills_left <= 0:
-                    break
-                self.kill_positions.append((enemy.rect.centerx, enemy.rect.centery, enemy.kind))
-                enemy.kill()
-                self.kills_left -= 1
-                self.total_kills += 1
-
-        # Il missile esaurito o fuori schermo esce dal gruppo qui: il World
-        # legge total_kills/kill_positions da uno snapshot del gruppo preso
-        # prima di update(), così le kill di quest'ultimo passo contano comunque
-        if self.kills_left <= 0 or self.rect.left > SCREEN_WIDTH:
+        self.age += 1
+        target = self._target()
+        if target is not None:
+            cx, cy = target.rect.center
+            want = math.atan2(cy - self.fy, cx - self.fx)
+            diff = (want - self.heading + math.pi) % _TWO_PI - math.pi
+            turn = _TURN * dt
+            if diff > turn:
+                diff = turn
+            elif diff < -turn:
+                diff = -turn
+            self.heading += diff
+        step = self.speed * dt
+        self.fx += math.cos(self.heading) * step
+        self.fy += math.sin(self.heading) * step
+        self.rect.center = (round(self.fx), round(self.fy))
+        r = self.rect
+        if (self.age >= MISSILE_LIFETIME or r.left > SCREEN_WIDTH + _MARGIN
+                or r.right < -_MARGIN or r.bottom < -_MARGIN
+                or r.top > SCREEN_HEIGHT + _MARGIN):
             self.kill()

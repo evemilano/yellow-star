@@ -29,12 +29,18 @@ from src.gfx.renderer import Renderer
 
 C = pal.COLORS
 
-# Archetipi provvisori del nucleo (src/dims.py) -> sprite dell'atlas (A2).
-# Solo grafica: M3 ridefinisce gli archetipi e questa tabella sparisce.
-ENEMY_SPRITE = {"striker": "diver", "sniper": "gunner", "spreader": "bulwark"}
-
 SCROLL_SPEED = 1.5         # px per passo del primo piano dello sfondo
 EXPLOSION_TICKS = 30        # durata di explosion_m (10 frame a 20 fps)
+# Esplosione per taglia del bersaglio: kind -> sprite; animazione: sprite ->
+# (passi per frame, numero di frame)
+EXPLOSION_FOR = {
+    "drone": "explosion_s", "weaver": "explosion_s", "diver": "explosion_s",
+    "charger": "explosion_m", "gunner": "explosion_m", "bulwark": "explosion_l",
+    "asteroid_s": "explosion_s", "asteroid_m": "explosion_m", "asteroid_l": "explosion_m",
+}
+EXPLOSION_ANIM = {"explosion_s": (3, 8), "explosion_m": (3, 10), "explosion_l": (4, 14)}
+EXPLOSION_MAX_TICKS = max(f * n for f, n in EXPLOSION_ANIM.values())
+ENEMY_HIT_FLASH_TICKS = 4   # lampo di un nemico o asteroide colpito e vivo
 HIT_FLASH_TICKS = 8         # variante 'flash' della nave dopo un colpo
 SHIELD_RADIUS = 16
 FIELD_RADIUS = 40
@@ -97,7 +103,7 @@ class WorldView:
 
     def reset(self):
         """Nuova partita: niente esplosioni, particelle, shake o flash."""
-        self.explosions = []     # [x, y, tick di inizio]
+        self.explosions = []     # [x, y, tick di inizio, sprite]
         self.hit_flash = {}      # indice nave -> tick di fine
         self.scroll = 0.0
         self.tick = 0
@@ -114,14 +120,14 @@ class WorldView:
         for etype, x, y, ship, data in events:
             if etype == 'enemy_killed':
                 cause = data['cause']
-                self.explosions.append([x, y, tick])
+                self.explosions.append([x, y, tick, EXPLOSION_FOR.get(data['kind'], "explosion_m")])
                 if parts:
                     n = 10 if cause == 'bomb' else 18
                     fx.burst(x, y, n, ramp="or", speed=(0.6, 2.6))
                     fx.burst(x, y, 5, ramp="ye", speed=(0.3, 1.2), size=2)
                 fx.shake(0.35 if cause == 'ram' else 0.1)
             elif etype == 'asteroid_destroyed':
-                self.explosions.append([x, y, tick])
+                self.explosions.append([x, y, tick, EXPLOSION_FOR.get(data['kind'], "explosion_m")])
                 if parts:
                     fx.burst(x, y, 12, ramp="vi", speed=(0.5, 2.0))
             elif etype == 'asteroid_hit':
@@ -158,8 +164,32 @@ class WorldView:
                 fx.flash("rd3", frames=8, strength=0.45)
                 if parts:
                     fx.burst(x, y, 22, ramp="cy" if ship == 0 else "gr", speed=(0.8, 3.0))
+            elif etype == 'telegraph_start':
+                # Linea del telegraph: puntini rossi fermi dal nemico verso il
+                # bersaglio (Gunner) o lungo la corsia (Charger), per la durata
+                if parts:
+                    tx, ty = data['tx'], data['ty']
+                    life = max(6, data['ticks'])
+                    dx, dy = tx - x, ty - y
+                    n = max(4, min(24, int((dx * dx + dy * dy) ** 0.5) // 14))
+                    for i in range(1, n + 1):
+                        t = i / n
+                        fx.burst(x + dx * t, y + dy * t, 1, ramp="rd", speed=(0.0, 0.0), size=2,
+                                 life=(life, life), drag=1.0)
+            elif etype == 'enemy_hit':
+                if parts:
+                    fx.burst(x, y, 3, ramp="ye", speed=(0.3, 1.0), life=(4, 8))
+            elif etype == 'extra_life':
+                fx.flash("gr3", frames=8, strength=0.25)
+                if parts:
+                    fx.burst(x, y, 20, ramp="gr", speed=(0.6, 2.2), life=(10, 20))
+            elif etype == 'weapon_down':
+                if parts:
+                    fx.burst(x, y, 10, ramp="or", speed=(0.4, 1.4), life=(8, 14))
+            elif etype == 'hazard_start':
+                fx.flash("vi2", frames=6, strength=0.15)
             elif etype in ('ship_eliminated', 'game_over'):
-                self.explosions.append([x, y, tick])
+                self.explosions.append([x, y, tick, "explosion_l"])
                 fx.shake(1.0)
                 fx.flash("n7", frames=12, strength=0.5)
                 if parts:
@@ -197,23 +227,35 @@ class WorldView:
                         fx.trail(m.rect.left, m.rect.centery, ramp="or", vx=-0.8)
         self.fx.update()
         t = self.tick
-        if self.explosions and t - self.explosions[0][2] >= EXPLOSION_TICKS:
-            self.explosions = [e for e in self.explosions if t - e[2] < EXPLOSION_TICKS]
+        if self.explosions and t - self.explosions[0][2] >= EXPLOSION_MAX_TICKS:
+            self.explosions = [e for e in self.explosions if t - e[2] < EXPLOSION_MAX_TICKS]
 
     # ── scena ──
 
     def items(self, world):
-        """Item (kind, rect, variant, frame) della scena, dal fondo."""
+        """Item (kind, rect, variant, frame) della scena, dal fondo.
+
+        Kind della simulazione = chiavi dell'atlas: archetipi (`drone`...
+        `bulwark`, variante `elite`), asteroidi `asteroid_<taglia>` piu' la
+        forma (0-2), pickup `pickup_<tipo>`. Un nemico in telegraph lampeggia
+        (variante `flash` a passi alterni), un nemico o un asteroide appena
+        colpito mostra `flash` per ENEMY_HIT_FLASH_TICKS passi.
+        """
         out = []
         app = out.append
+        wtick = world.tick
+        tick = self.tick
         for a in world.asteroids:
-            # l'atlas ha 3 forme per taglia (asteroid_m0..2), ruotate a tick
-            app((f"{a.kind}{a.variant % 3}", a.rect, None, None))
+            # l'atlas ha 3 forme per taglia (asteroid_m0..2)
+            v = "flash" if wtick - a.hit_tick < ENEMY_HIT_FLASH_TICKS else None
+            app((f"{a.kind}{a.variant % 3}", a.rect, v, None))
         for p in world.powerups:
             app((p.kind, p.rect, None, None))
         for e in world.enemies:
-            app((ENEMY_SPRITE.get(e.kind, e.kind), e.rect, None, None))
-        tick = self.tick
+            v = e.variant
+            if wtick - e.hit_tick < ENEMY_HIT_FLASH_TICKS or (e.telegraphing and (tick // 4) % 2 == 0):
+                v = "flash"
+            app((e.kind, e.rect, v, None))
         for ship in world.ships:
             for m in ship.missiles:
                 app(("missile", m.rect, None, None))
@@ -230,10 +272,11 @@ class WorldView:
                 variant = "flash"
             frame = 1 if ship.last_vertical < 0 else (2 if ship.last_vertical > 0 else 0)
             app((self.ship_kinds[p.tier], p.rect, variant, frame))
-        for x, y, start in self.explosions:
+        for x, y, start, kind in self.explosions:
             age = tick - start
-            if 0 <= age < EXPLOSION_TICKS:
-                app(("explosion_m", (x, y, 0, 0), None, age // 3))
+            per, n = EXPLOSION_ANIM[kind]
+            if 0 <= age < per * n:
+                app((kind, (x, y, 0, 0), None, age // per))
         return out
 
     def _draw_extra(self, target, emissive, offset):

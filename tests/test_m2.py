@@ -64,15 +64,6 @@ def test_entities_have_no_images_and_headless_loads_none(monkeypatch):
     assert {"drone", "bullet_player"} <= seen
 
 
-def test_enemy_archetypes_and_asteroid_classes():
-    from src import dims
-    assert dims.enemy_archetype("none") == "drone"
-    assert dims.enemy_archetype("burst") == "spreader"
-    assert dims.asteroid_class(10)[0] == "asteroid_s"
-    assert dims.asteroid_class(20)[0] == "asteroid_l"
-    assert dims.asteroid_class(32) == ("asteroid_xl", (40, 40))
-
-
 # ── eventi ──
 
 def test_events_only_when_listening_and_cleared_each_step():

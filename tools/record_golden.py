@@ -1,9 +1,15 @@
-"""Golden della simulazione: rete di sicurezza del nucleo (formato 2, rules v2).
+"""Golden della simulazione: rete di sicurezza del nucleo (formato 3, rules v3).
 
 Gioca GameEnv su SEEDS x POLICIES e, ogni CADENCE passi, registra un hash
-dello stato: tick, score, vite perse, rect della nave e rect ordinati di
-tutti i gruppi di sprite, osservazione arrotondata a 6 decimali. A fine
-episodio salva anche i valori finali in chiaro.
+dello stato: tick, score, vite perse, rank, rect della nave, rect (con gli HP
+di nemici e asteroidi) ordinati di tutti i gruppi di sprite, osservazione
+arrotondata a 6 decimali. A fine episodio salva anche i valori finali in
+chiaro. Difficolta' Normal (quella del training).
+
+Storia: golden_v2.json (M2, rules v2) e' stato sostituito da golden_v3.json
+con le regole definitive dell'Endless (M3: archetipi con HP, director a
+rank, asteroidi a campi, missile homing, pity, vite extra, difficolta'):
+lo stesso seed da' un'altra partita, quindi RULES_VERSION 3 e nuovo file.
 
 Politiche (nessuna dipende da un genoma: con le regole v2 il genoma v2 non
 e' piu' compatibile e il golden v1 con il genoma congelato e' stato
@@ -39,9 +45,9 @@ if _ROOT not in sys.path:
 from tools._headless import init_headless  # noqa: E402
 
 GOLDEN_DIR = os.path.join(_ROOT, "tests", "golden")
-GOLDEN_PATH = os.path.join(GOLDEN_DIR, "golden_v2.json")
+GOLDEN_PATH = os.path.join(GOLDEN_DIR, "golden_v3.json")
 
-GOLDEN_FORMAT = 2
+GOLDEN_FORMAT = 3
 SEEDS = (1, 2, 3, 7, 42, 123, 2024, 99991)
 POLICIES = ("random", "shoot", "threshold")
 MAX_FRAMES = 18000     # 300 s a 60 FPS, il tetto degli episodi di training
@@ -68,10 +74,11 @@ def state_repr(env, obs):
         f"f={env.frame_count}",
         f"s={env.score}",
         f"l={env.lives_lost}",
+        f"r={env.level_manager.level}",
         f"p={tuple(env.player.rect)}",
     ]
     for name, group in _sprite_groups(env):
-        rects = sorted(tuple(s.rect) for s in group)
+        rects = sorted(tuple(s.rect) + (getattr(s, 'hp', 0),) for s in group)
         parts.append(f"{name}={rects}")
     parts.append(f"o={[round(float(v), 6) for v in obs]}")
     return "|".join(parts)
@@ -148,7 +155,7 @@ def run_episode(policy_name, seed, max_frames=MAX_FRAMES, cadence=CADENCE,
         'score': env.score,
         'lives_lost': env.lives_lost,
         'done': bool(done),
-        'level': env.level_manager.level,
+        'rank': env.level_manager.level,
         'enemies_killed': env.enemies_killed,
         'missile_kills': env.missile_kills,
         'bomb_kills': env.bomb_kills,
@@ -171,7 +178,7 @@ def run_all(max_frames=MAX_FRAMES, cadence=CADENCE, verbose=False):
             if verbose:
                 fin = ep['final']
                 print(f"  {policy_name:9s} seed {seed:6d}: {fin['frame_count']:5d} frame, "
-                      f"score {fin['score']:6d}, vite perse {fin['lives_lost']}, livello {fin['level']} "
+                      f"score {fin['score']:6d}, vite perse {fin['lives_lost']}, rank {fin['rank']} "
                       f"({time.perf_counter() - t0:.1f} s)")
             episodes.append(ep)
     return episodes
@@ -285,7 +292,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--record", action="store_true",
-                      help="registra (sovrascrive) tests/golden/golden_v2.json")
+                      help="registra (sovrascrive) tests/golden/golden_v3.json")
     mode.add_argument("--check", action="store_true",
                       help="confronta con il golden registrato")
     parser.add_argument("--golden", default=GOLDEN_PATH, help="percorso del golden")
