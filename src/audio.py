@@ -1,0 +1,593 @@
+"""AudioManager: effetti e musica pre-generati (assets/audio), bus e limiti di voce.
+
+Uso previsto (l'integrazione nel gioco arriva con lo shim di src/sounds.py):
+
+    from src import audio
+    audio.pre_init()          # prima di pygame.init()
+    pygame.init()
+    am = audio.AudioManager()
+    am.play_music("title")
+    am.play("shoot", x=ship.rect.centerx)
+    ...
+    am.update()               # una volta per frame: fade, ducking, pulizia voci
+
+Struttura:
+- 24 canali; i primi 8 riservati (`pygame.mixer.set_reserved`): 4 deck di
+  musica, 1 per gli stinger, 3 per gli effetti prioritari (colpo subito,
+  bomba, scudo rotto, level up) che non devono mai essere rubati dalla
+  raffica di spari ed esplosioni. Gli altri 16 sono il pool generico.
+- Bus: volume finale = master * bus (music o sfx) * volume del suono *
+  ducking (solo musica) * pan.
+- Limiti per suono: istanze contemporanee e intervallo minimo tra due
+  avvii; oltre il limite si ruba l'istanza piu' vecchia o si scarta.
+- Varianti: `shoot` e `explosion` scelgono a caso tra i file del manifest
+  senza ripetere la stessa due volte di fila.
+- Pan per posizione x sullo schermo (potenza costante, larghezza limitata).
+- Ducking: gli eventi forti abbassano la musica e la fanno risalire.
+- Musica in loop su Sound (non mixer.music): i brani dello stesso gruppo
+  (title e menu) partono insieme e il cambio e' una dissolvenza a tempo.
+- Backend nullo se il mixer non si apre (niente scheda audio, RDP): stessa
+  logica di limiti e ducking, nessun suono.
+
+Il modulo non dipende da settings.py ne' dalle entita' del gioco.
+"""
+
+import json
+import os
+import random
+
+import pygame
+
+from src.paths import resource_path
+
+FREQUENCY = 44100
+SIZE = -16
+CHANNELS = 2
+BUFFER = 512
+
+NUM_CHANNELS = 24
+RESERVED = 8
+MUSIC_DECKS = (0, 1, 2, 3)
+STINGER_CHANNEL = 4
+PRIORITY_CHANNELS = (5, 6, 7)
+
+DEFAULT_SCREEN_WIDTH = 640
+PAN_WIDTH = 0.7          # 1 = pan pieno ai bordi dello schermo
+MANIFEST_REL = ("assets", "audio", "manifest.json")
+
+
+def pre_init() -> None:
+    """Parametri del mixer: va chiamata prima di `pygame.init()`.
+
+    44.1 kHz, 16 bit, stereo, buffer di 512 campioni (~11.6 ms di latenza).
+    """
+    pygame.mixer.pre_init(FREQUENCY, SIZE, CHANNELS, BUFFER)
+
+
+class SoundDef:
+    """Regole di riproduzione di un evento sonoro."""
+
+    __slots__ = ("volume", "max_instances", "min_interval_ms", "steal", "priority",
+                 "duck_db", "duck_hold_ms", "pan")
+
+    def __init__(self, volume=1.0, max_instances=4, min_interval_ms=0, steal=True,
+                 priority=False, duck_db=0.0, duck_hold_ms=0, pan=True):
+        self.volume = volume
+        self.max_instances = max_instances
+        self.min_interval_ms = min_interval_ms
+        self.steal = steal              # oltre il limite: ruba la piu' vecchia
+        self.priority = priority        # usa i canali riservati prioritari
+        self.duck_db = duck_db          # abbassamento della musica (dB, <= 0)
+        self.duck_hold_ms = duck_hold_ms
+        self.pan = pan
+
+
+# Regole per evento. I volumi bilanciano effetti normalizzati tutti alla stessa
+# loudness: lo sparo e' il suono piu' frequente e deve restare sotto il resto.
+SOUND_DEFS = {
+    "shoot": SoundDef(volume=0.38, max_instances=3, min_interval_ms=45),
+    "explosion": SoundDef(volume=0.62, max_instances=4, min_interval_ms=30),
+    "missile": SoundDef(volume=0.55, max_instances=3, min_interval_ms=60),
+    "powerup": SoundDef(volume=0.7, max_instances=2, min_interval_ms=80, pan=False),
+    "shield_hit": SoundDef(volume=0.6, max_instances=2, min_interval_ms=60),
+    "shield_break": SoundDef(volume=0.8, max_instances=1, priority=True,
+                             duck_db=-4.0, duck_hold_ms=300, pan=False),
+    "player_hit": SoundDef(volume=0.85, max_instances=1, min_interval_ms=150, priority=True,
+                           duck_db=-6.0, duck_hold_ms=350, pan=False),
+    "bomb": SoundDef(volume=0.85, max_instances=1, min_interval_ms=200, priority=True,
+                     duck_db=-9.0, duck_hold_ms=900, pan=False),
+    "level_up": SoundDef(volume=0.75, max_instances=1, priority=True,
+                         duck_db=-5.0, duck_hold_ms=700, pan=False),
+    "game_over": SoundDef(volume=0.9, max_instances=1, steal=True,
+                          duck_db=-14.0, duck_hold_ms=3500, pan=False),
+}
+DEFAULT_DEF = SoundDef()
+STINGERS = {"game_over"}
+
+DUCK_ATTACK_MS = 60
+DUCK_RELEASE_MS = 700
+
+
+def _db_to_lin(db: float) -> float:
+    return 10.0 ** (db / 20.0)
+
+
+def pan_gains(pan: float) -> tuple[float, float]:
+    """Pan a potenza costante; al centro entrambi i canali valgono 1."""
+    import math
+    p = max(-1.0, min(1.0, pan))
+    theta = (p + 1.0) * math.pi / 4.0
+    g = math.sqrt(2.0)
+    return min(1.0, math.cos(theta) * g), min(1.0, math.sin(theta) * g)
+
+
+# ── Backend ────────────────────────────────────────────────
+
+class _NullChannel:
+    def __init__(self, index):
+        self.index = index
+
+    def play(self, sound, loops=0):
+        pass
+
+    def stop(self):
+        pass
+
+    def pause(self):
+        pass
+
+    def unpause(self):
+        pass
+
+    def set_volume(self, left, right=None):
+        pass
+
+
+class NullBackend:
+    """Nessun dispositivo audio: le chiamate non fanno niente."""
+
+    available = False
+
+    def __init__(self):
+        self._channels = [_NullChannel(i) for i in range(NUM_CHANNELS)]
+
+    def load(self, path):
+        return path
+
+    def channel(self, index):
+        return self._channels[index]
+
+    def find_channel(self):
+        return None  # il manager sceglie lui i canali liberi del pool
+
+    def stop_all(self):
+        pass
+
+    def pause_all(self):
+        pass
+
+    def resume_all(self):
+        pass
+
+
+class MixerBackend:
+    """pygame.mixer reale."""
+
+    available = True
+
+    def __init__(self):
+        init = pygame.mixer.get_init()
+        if init and init != (FREQUENCY, SIZE, CHANNELS):
+            # inizializzato altrove con altri parametri (pygame.init() senza
+            # pre_init): si riapre con quelli giusti
+            pygame.mixer.quit()
+            init = None
+        if not init:
+            pygame.mixer.init(FREQUENCY, SIZE, CHANNELS, BUFFER)
+        pygame.mixer.set_num_channels(NUM_CHANNELS)
+        pygame.mixer.set_reserved(RESERVED)
+        self._channels = [pygame.mixer.Channel(i) for i in range(NUM_CHANNELS)]
+
+    def load(self, path):
+        return pygame.mixer.Sound(path)
+
+    def channel(self, index):
+        return self._channels[index]
+
+    def find_channel(self):
+        return None
+
+    def stop_all(self):
+        pygame.mixer.stop()
+
+    def pause_all(self):
+        pygame.mixer.pause()
+
+    def resume_all(self):
+        pygame.mixer.unpause()
+
+
+def open_backend(enabled: bool = True):
+    """Mixer reale se si apre, altrimenti backend nullo."""
+    if not enabled:
+        return NullBackend()
+    try:
+        return MixerBackend()
+    except pygame.error:
+        return NullBackend()
+
+
+# ── Voci ───────────────────────────────────────────────────
+
+class _Voice:
+    __slots__ = ("event", "channel", "start", "end", "base_l", "base_r")
+
+    def __init__(self, event, channel, start, end, base_l, base_r):
+        self.event = event
+        self.channel = channel      # indice del canale
+        self.start = start
+        self.end = end
+        self.base_l = base_l
+        self.base_r = base_r
+
+
+class _Deck:
+    """Un deck di musica: un brano in loop su un canale riservato."""
+    __slots__ = ("track", "channel", "gain", "target", "rate", "stop_at_zero")
+
+    def __init__(self, track, channel):
+        self.track = track
+        self.channel = channel
+        self.gain = 0.0             # 0..1, dissolvenza
+        self.target = 0.0
+        self.rate = 0.0             # unita' di gain al ms
+        self.stop_at_zero = False
+
+
+class AudioManager:
+    """Riproduzione di effetti e musica con bus, limiti, pan e ducking.
+
+    `clock` e' una funzione che ritorna i millisecondi correnti (default
+    `pygame.time.get_ticks`): i test ne passano una finta per essere
+    deterministici. `backend` forza un backend (test o audio disattivato).
+    """
+
+    def __init__(self, manifest_path: str | None = None, clock=None, backend=None,
+                 enabled: bool = True, screen_width: int = DEFAULT_SCREEN_WIDTH,
+                 seed: int | None = None):
+        self.clock = clock or pygame.time.get_ticks
+        self.backend = backend if backend is not None else open_backend(enabled)
+        self.screen_width = screen_width
+        self._rng = random.Random(seed)
+        self.bus = {"master": 1.0, "music": 0.8, "sfx": 1.0}
+        self._events: dict[str, list[str]] = {}     # evento -> file (varianti)
+        self._music: dict[str, dict] = {}           # brano -> voce del manifest
+        self._sounds: dict[str, object] = {}        # file -> Sound
+        self._lengths: dict[str, int] = {}          # file -> durata in ms
+        self._last_variant: dict[str, str] = {}
+        self._last_start: dict[str, int] = {}
+        self._voices: list[_Voice] = []
+        self._decks: dict[int, _Deck] = {}
+        self._music_track: str | None = None
+        self._music_group: str | None = None
+        self._duck_db = 0.0          # livello attuale (<= 0)
+        self._duck_target = 0.0
+        self._duck_until = 0
+        self._last_update = None
+        self._paused = False
+        self._paused_at = 0
+        self.stats = {"played": 0, "dropped": 0, "stolen": 0, "throttled": 0}
+        self._load(manifest_path or resource_path(*MANIFEST_REL))
+
+    # ── caricamento ──
+
+    @property
+    def available(self) -> bool:
+        return self.backend.available
+
+    def _load(self, manifest_path: str) -> None:
+        try:
+            with open(manifest_path, encoding="utf-8") as f:
+                manifest = json.load(f)
+        except (OSError, ValueError):
+            manifest = {"files": {}}
+        base = os.path.dirname(manifest_path)
+        for rel, entry in manifest.get("files", {}).items():
+            path = os.path.join(base, *rel.split("/"))
+            try:
+                self._sounds[rel] = self.backend.load(path)
+            except (pygame.error, FileNotFoundError):
+                continue
+            self._lengths[rel] = int(round(entry.get("duration_s", 0.0) * 1000))
+            event = entry.get("event", rel)
+            if entry.get("kind") == "music":
+                self._music[event] = dict(entry, file=rel)
+            else:
+                self._events.setdefault(event, []).append(rel)
+        for files in self._events.values():
+            files.sort()
+
+    def events(self) -> list[str]:
+        return sorted(self._events)
+
+    def tracks(self) -> list[str]:
+        return sorted(self._music)
+
+    # ── volumi ──
+
+    def set_volume(self, bus: str, value: float) -> None:
+        """Volume di un bus ('master', 'music', 'sfx') tra 0 e 1."""
+        if bus not in self.bus:
+            raise KeyError(bus)
+        self.bus[bus] = max(0.0, min(1.0, float(value)))
+        self._apply_music_volume()
+        for v in self._voices:
+            self._apply_voice_volume(v)
+
+    def _sfx_gain(self) -> float:
+        return self.bus["master"] * self.bus["sfx"]
+
+    def _music_gain(self) -> float:
+        return self.bus["master"] * self.bus["music"] * _db_to_lin(self._duck_db)
+
+    def _apply_voice_volume(self, v: _Voice) -> None:
+        g = self._sfx_gain()
+        self.backend.channel(v.channel).set_volume(v.base_l * g, v.base_r * g)
+
+    def _apply_music_volume(self) -> None:
+        g = self._music_gain()
+        for d in self._decks.values():
+            self.backend.channel(d.channel).set_volume(d.gain * g, d.gain * g)
+
+    # ── effetti ──
+
+    def _pick_variant(self, event: str) -> str | None:
+        files = self._events.get(event)
+        if not files:
+            return None
+        if len(files) == 1:
+            return files[0]
+        last = self._last_variant.get(event)
+        choices = [f for f in files if f != last] or files
+        pick = self._rng.choice(choices)
+        self._last_variant[event] = pick
+        return pick
+
+    def _prune(self, now: int) -> None:
+        self._voices = [v for v in self._voices if v.end > now]
+
+    def active(self, event: str | None = None) -> int:
+        """Voci di effetti in corso (di un evento o in totale)."""
+        now = self.clock()
+        self._prune(now)
+        if event is None:
+            return len(self._voices)
+        return sum(1 for v in self._voices if v.event == event)
+
+    def _free_channel(self, candidates) -> int | None:
+        busy = {v.channel for v in self._voices}
+        for c in candidates:
+            if c not in busy:
+                return c
+        return None
+
+    def play(self, event: str, x: float | None = None, volume: float = 1.0):
+        """Suona un effetto; ritorna l'indice del canale o None se scartato.
+
+        `x` e' la posizione orizzontale in pixel logici (pan); None = centro.
+        """
+        now = self.clock()
+        if self._paused:
+            return None
+        rule = SOUND_DEFS.get(event, DEFAULT_DEF)
+        last = self._last_start.get(event)
+        if last is not None and now - last < rule.min_interval_ms:
+            self.stats["throttled"] += 1
+            return None
+        rel = self._pick_variant(event)
+        if rel is None:
+            return None
+        self._prune(now)
+        if event in STINGERS:
+            channel = STINGER_CHANNEL
+            for v in [v for v in self._voices if v.channel == channel]:
+                self._voices.remove(v)
+        else:
+            mine = [v for v in self._voices if v.event == event]
+            channel = None
+            if len(mine) >= rule.max_instances:
+                if not rule.steal:
+                    self.stats["dropped"] += 1
+                    return None
+                oldest = min(mine, key=lambda v: v.start)
+                self._voices.remove(oldest)
+                self.backend.channel(oldest.channel).stop()
+                channel = oldest.channel
+                self.stats["stolen"] += 1
+            if channel is None:
+                pool = PRIORITY_CHANNELS if rule.priority else range(RESERVED, NUM_CHANNELS)
+                channel = self._free_channel(pool)
+                if channel is None and rule.priority:
+                    channel = self._free_channel(range(RESERVED, NUM_CHANNELS))
+                if channel is None:
+                    # pool pieno: si ruba la voce generica piu' vecchia
+                    generic = [v for v in self._voices if v.channel >= RESERVED]
+                    if not generic:
+                        self.stats["dropped"] += 1
+                        return None
+                    oldest = min(generic, key=lambda v: v.start)
+                    self._voices.remove(oldest)
+                    self.backend.channel(oldest.channel).stop()
+                    channel = oldest.channel
+                    self.stats["stolen"] += 1
+        if rule.pan and x is not None and self.screen_width > 0:
+            pan = (2.0 * x / self.screen_width - 1.0) * PAN_WIDTH
+        else:
+            pan = 0.0
+        gl, gr = pan_gains(pan)
+        vol = rule.volume * volume
+        voice = _Voice(event, channel, now, now + max(1, self._lengths.get(rel, 0)),
+                       gl * vol, gr * vol)
+        ch = self.backend.channel(channel)
+        ch.play(self._sounds[rel])
+        self._apply_voice_volume(voice)
+        self._voices.append(voice)
+        self._last_start[event] = now
+        self.stats["played"] += 1
+        if rule.duck_db < 0:
+            self.duck(rule.duck_db, rule.duck_hold_ms)
+        return channel
+
+    # ── ducking ──
+
+    def duck(self, depth_db: float, hold_ms: int) -> None:
+        """Abbassa la musica di `depth_db` per almeno `hold_ms`, poi la rilascia.
+
+        Due ducking sovrapposti: vale il piu' profondo e la tenuta piu' lunga.
+        """
+        now = self.clock()
+        self._duck_target = min(self._duck_target if now < self._duck_until else 0.0, depth_db)
+        self._duck_until = max(self._duck_until, now + hold_ms)
+
+    @property
+    def duck_db(self) -> float:
+        return self._duck_db
+
+    # ── musica ──
+
+    def play_music(self, track: str, fade_ms: int = 1200) -> bool:
+        """Avvia un brano in loop con dissolvenza.
+
+        Se il brano e' nello stesso gruppo di quello che suona (title e menu),
+        i due sono gia' in parallelo a tempo e si dissolve solo il volume.
+        Altrimenti i deck in uso sfumano e il nuovo gruppo parte da capo.
+        """
+        entry = self._music.get(track)
+        if entry is None:
+            return False
+        if track == self._music_track:
+            return True
+        now = self.clock()
+        self._update_fades(now)
+        group = entry.get("group") or track
+        if group != self._music_group or not self._decks_for_group(group):
+            for d in self._decks.values():
+                self._fade(d, 0.0, fade_ms, stop=True)
+            members = sorted(t for t, e in self._music.items() if (e.get("group") or t) == group)
+            free = [c for c in MUSIC_DECKS if c not in self._decks]
+            if len(free) < len(members):
+                # deck esauriti (cambi rapidissimi): si chiude subito il vecchio
+                self._stop_all_decks()
+                free = list(MUSIC_DECKS)
+            for t, c in zip(members, free):
+                d = _Deck(t, c)
+                self._decks[c] = d
+                self.backend.channel(c).set_volume(0.0, 0.0)
+            # partono tutti nello stesso istante: restano a tempo
+            for d in self._decks_for_group(group):
+                self.backend.channel(d.channel).play(self._sounds[self._music[d.track]["file"]],
+                                                     loops=-1)
+            self._music_group = group
+        for d in self._decks_for_group(group):
+            self._fade(d, 1.0 if d.track == track else 0.0, fade_ms)
+        self._music_track = track
+        self._apply_music_volume()
+        return True
+
+    def _decks_for_group(self, group) -> list[_Deck]:
+        return [d for d in self._decks.values() if not d.stop_at_zero
+                and (self._music[d.track].get("group") or d.track) == group]
+
+    def _fade(self, d: _Deck, target: float, ms: int, stop: bool = False) -> None:
+        d.target = target
+        d.stop_at_zero = stop
+        if ms <= 0:
+            d.gain = target
+            d.rate = 0.0
+        else:
+            d.rate = 1.0 / ms
+
+    def stop_music(self, fade_ms: int = 800) -> None:
+        for d in self._decks.values():
+            self._fade(d, 0.0, fade_ms, stop=True)
+        self._music_track = None
+        self._music_group = None
+        if fade_ms <= 0:
+            self._update_fades(self.clock())
+
+    def _stop_all_decks(self) -> None:
+        for c in list(self._decks):
+            self.backend.channel(c).stop()
+        self._decks.clear()
+
+    @property
+    def music_track(self) -> str | None:
+        return self._music_track
+
+    def deck_gains(self) -> dict[str, float]:
+        return {d.track: d.gain for d in self._decks.values()}
+
+    # ── aggiornamento ──
+
+    def _update_fades(self, now: int) -> None:
+        last = self._last_update if self._last_update is not None else now
+        dt = max(0, now - last)
+        self._last_update = now
+        for c, d in list(self._decks.items()):
+            if d.gain < d.target:
+                d.gain = min(d.target, d.gain + d.rate * dt) if d.rate else d.target
+            elif d.gain > d.target:
+                d.gain = max(d.target, d.gain - d.rate * dt) if d.rate else d.target
+            if d.stop_at_zero and d.gain <= 0.0:
+                self.backend.channel(c).stop()
+                del self._decks[c]
+        # ducking: attacco e rilascio lineari in dB
+        target = self._duck_target if now < self._duck_until else 0.0
+        if now >= self._duck_until:
+            self._duck_target = 0.0
+        if self._duck_db > target:
+            step = dt * (abs(target) + 1.0) / DUCK_ATTACK_MS
+            self._duck_db = max(target, self._duck_db - step)
+        elif self._duck_db < target:
+            step = dt * 12.0 / DUCK_RELEASE_MS
+            self._duck_db = min(target, self._duck_db + step)
+
+    def update(self, now: int | None = None) -> None:
+        """Da chiamare una volta per frame: fade, ducking e voci finite."""
+        now = self.clock() if now is None else now
+        if self._paused:
+            return
+        self._update_fades(now)
+        self._prune(now)
+        self._apply_music_volume()
+
+    # ── controllo globale ──
+
+    def pause(self) -> None:
+        """Sospende tutto (menu di pausa); i fade e il ducking si fermano."""
+        if self._paused:
+            return
+        self._paused = True
+        self._paused_at = self.clock()
+        self.backend.pause_all()
+
+    def resume(self) -> None:
+        if not self._paused:
+            return
+        now = self.clock()
+        delta = now - self._paused_at
+        # le voci in pausa non avanzano: si sposta la loro fine prevista
+        for v in self._voices:
+            v.start += delta
+            v.end += delta
+        self._duck_until += delta
+        self._last_update = now
+        self._paused = False
+        self.backend.resume_all()
+
+    def stop_all(self) -> None:
+        self.backend.stop_all()
+        self._voices.clear()
+        self._decks.clear()
+        self._music_track = None
+        self._music_group = None
