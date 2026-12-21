@@ -1,0 +1,1517 @@
+{
+ "emissive": "sprites_e.png",
+ "fonts": {
+  "display": {
+   "advance": 7,
+   "cell": [
+    8,
+    8
+   ],
+   "first": 32,
+   "last": 126,
+   "line": 10,
+   "sprite": "font_8x8"
+  },
+  "small": {
+   "advance": 6,
+   "cell": [
+    5,
+    7
+   ],
+   "first": 32,
+   "last": 126,
+   "line": 9,
+   "sprite": "font_5x7"
+  }
+ },
+ "image": "sprites.png",
+ "size": [
+  512,
+  155
+ ],
+ "sprites": {
+  "bullet_enemy": {
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 10,
+   "frames": [
+    [
+     103,
+     113
+    ],
+    [
+     112,
+     113
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    4,
+    4
+   ],
+   "size": [
+    8,
+    8
+   ]
+  },
+  "bullet_player": {
+   "emissive": [
+    true
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     49,
+     147
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    8,
+    2
+   ],
+   "size": [
+    12,
+    6
+   ]
+  },
+  "drone": {
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 6,
+   "frames": [
+    [
+     246,
+     88
+    ],
+    [
+     271,
+     88
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    18,
+    14
+   ],
+   "size": [
+    24,
+    20
+   ]
+  },
+  "drone:elite": {
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 6,
+   "frames": [
+    [
+     296,
+     88
+    ],
+    [
+     321,
+     88
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    18,
+    14
+   ],
+   "size": [
+    24,
+    20
+   ]
+  },
+  "drone:flash": {
+   "emissive": [
+    false,
+    false
+   ],
+   "fps": 6,
+   "frames": [
+    [
+     346,
+     88
+    ],
+    [
+     371,
+     88
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    18,
+    14
+   ],
+   "size": [
+    24,
+    20
+   ]
+  },
+  "explosion_m": {
+   "emissive": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 20,
+   "frames": [
+    [
+     1,
+     1
+    ],
+    [
+     50,
+     1
+    ],
+    [
+     99,
+     1
+    ],
+    [
+     148,
+     1
+    ],
+    [
+     197,
+     1
+    ],
+    [
+     246,
+     1
+    ],
+    [
+     295,
+     1
+    ],
+    [
+     344,
+     1
+    ],
+    [
+     393,
+     1
+    ],
+    [
+     442,
+     1
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    48,
+    48
+   ]
+  },
+  "font_5x7": {
+   "emissive": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     499,
+     130
+    ],
+    [
+     505,
+     130
+    ],
+    [
+     1,
+     139
+    ],
+    [
+     7,
+     139
+    ],
+    [
+     13,
+     139
+    ],
+    [
+     19,
+     139
+    ],
+    [
+     25,
+     139
+    ],
+    [
+     31,
+     139
+    ],
+    [
+     37,
+     139
+    ],
+    [
+     43,
+     139
+    ],
+    [
+     49,
+     139
+    ],
+    [
+     55,
+     139
+    ],
+    [
+     61,
+     139
+    ],
+    [
+     67,
+     139
+    ],
+    [
+     73,
+     139
+    ],
+    [
+     79,
+     139
+    ],
+    [
+     85,
+     139
+    ],
+    [
+     91,
+     139
+    ],
+    [
+     97,
+     139
+    ],
+    [
+     103,
+     139
+    ],
+    [
+     109,
+     139
+    ],
+    [
+     115,
+     139
+    ],
+    [
+     121,
+     139
+    ],
+    [
+     127,
+     139
+    ],
+    [
+     133,
+     139
+    ],
+    [
+     139,
+     139
+    ],
+    [
+     145,
+     139
+    ],
+    [
+     151,
+     139
+    ],
+    [
+     157,
+     139
+    ],
+    [
+     163,
+     139
+    ],
+    [
+     169,
+     139
+    ],
+    [
+     175,
+     139
+    ],
+    [
+     181,
+     139
+    ],
+    [
+     187,
+     139
+    ],
+    [
+     193,
+     139
+    ],
+    [
+     199,
+     139
+    ],
+    [
+     205,
+     139
+    ],
+    [
+     211,
+     139
+    ],
+    [
+     217,
+     139
+    ],
+    [
+     223,
+     139
+    ],
+    [
+     229,
+     139
+    ],
+    [
+     235,
+     139
+    ],
+    [
+     241,
+     139
+    ],
+    [
+     247,
+     139
+    ],
+    [
+     253,
+     139
+    ],
+    [
+     259,
+     139
+    ],
+    [
+     265,
+     139
+    ],
+    [
+     271,
+     139
+    ],
+    [
+     277,
+     139
+    ],
+    [
+     283,
+     139
+    ],
+    [
+     289,
+     139
+    ],
+    [
+     295,
+     139
+    ],
+    [
+     301,
+     139
+    ],
+    [
+     307,
+     139
+    ],
+    [
+     313,
+     139
+    ],
+    [
+     319,
+     139
+    ],
+    [
+     325,
+     139
+    ],
+    [
+     331,
+     139
+    ],
+    [
+     337,
+     139
+    ],
+    [
+     343,
+     139
+    ],
+    [
+     349,
+     139
+    ],
+    [
+     355,
+     139
+    ],
+    [
+     361,
+     139
+    ],
+    [
+     367,
+     139
+    ],
+    [
+     373,
+     139
+    ],
+    [
+     379,
+     139
+    ],
+    [
+     385,
+     139
+    ],
+    [
+     391,
+     139
+    ],
+    [
+     397,
+     139
+    ],
+    [
+     403,
+     139
+    ],
+    [
+     409,
+     139
+    ],
+    [
+     415,
+     139
+    ],
+    [
+     421,
+     139
+    ],
+    [
+     427,
+     139
+    ],
+    [
+     433,
+     139
+    ],
+    [
+     439,
+     139
+    ],
+    [
+     445,
+     139
+    ],
+    [
+     451,
+     139
+    ],
+    [
+     457,
+     139
+    ],
+    [
+     463,
+     139
+    ],
+    [
+     469,
+     139
+    ],
+    [
+     475,
+     139
+    ],
+    [
+     481,
+     139
+    ],
+    [
+     487,
+     139
+    ],
+    [
+     493,
+     139
+    ],
+    [
+     499,
+     139
+    ],
+    [
+     505,
+     139
+    ],
+    [
+     1,
+     147
+    ],
+    [
+     7,
+     147
+    ],
+    [
+     13,
+     147
+    ],
+    [
+     19,
+     147
+    ],
+    [
+     25,
+     147
+    ],
+    [
+     31,
+     147
+    ],
+    [
+     37,
+     147
+    ],
+    [
+     43,
+     147
+    ]
+   ],
+   "group": "font",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    5,
+    7
+   ]
+  },
+  "font_8x8": {
+   "emissive": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     121,
+     113
+    ],
+    [
+     130,
+     113
+    ],
+    [
+     139,
+     113
+    ],
+    [
+     148,
+     113
+    ],
+    [
+     157,
+     113
+    ],
+    [
+     166,
+     113
+    ],
+    [
+     175,
+     113
+    ],
+    [
+     184,
+     113
+    ],
+    [
+     193,
+     113
+    ],
+    [
+     202,
+     113
+    ],
+    [
+     211,
+     113
+    ],
+    [
+     220,
+     113
+    ],
+    [
+     229,
+     113
+    ],
+    [
+     238,
+     113
+    ],
+    [
+     247,
+     113
+    ],
+    [
+     256,
+     113
+    ],
+    [
+     265,
+     113
+    ],
+    [
+     274,
+     113
+    ],
+    [
+     283,
+     113
+    ],
+    [
+     292,
+     113
+    ],
+    [
+     301,
+     113
+    ],
+    [
+     310,
+     113
+    ],
+    [
+     319,
+     113
+    ],
+    [
+     328,
+     113
+    ],
+    [
+     337,
+     113
+    ],
+    [
+     346,
+     113
+    ],
+    [
+     355,
+     113
+    ],
+    [
+     364,
+     113
+    ],
+    [
+     373,
+     113
+    ],
+    [
+     382,
+     113
+    ],
+    [
+     391,
+     113
+    ],
+    [
+     400,
+     113
+    ],
+    [
+     409,
+     113
+    ],
+    [
+     418,
+     113
+    ],
+    [
+     427,
+     113
+    ],
+    [
+     436,
+     113
+    ],
+    [
+     445,
+     113
+    ],
+    [
+     454,
+     113
+    ],
+    [
+     463,
+     113
+    ],
+    [
+     472,
+     113
+    ],
+    [
+     481,
+     113
+    ],
+    [
+     490,
+     113
+    ],
+    [
+     499,
+     113
+    ],
+    [
+     1,
+     130
+    ],
+    [
+     10,
+     130
+    ],
+    [
+     19,
+     130
+    ],
+    [
+     28,
+     130
+    ],
+    [
+     37,
+     130
+    ],
+    [
+     46,
+     130
+    ],
+    [
+     55,
+     130
+    ],
+    [
+     64,
+     130
+    ],
+    [
+     73,
+     130
+    ],
+    [
+     82,
+     130
+    ],
+    [
+     91,
+     130
+    ],
+    [
+     100,
+     130
+    ],
+    [
+     109,
+     130
+    ],
+    [
+     118,
+     130
+    ],
+    [
+     127,
+     130
+    ],
+    [
+     136,
+     130
+    ],
+    [
+     145,
+     130
+    ],
+    [
+     154,
+     130
+    ],
+    [
+     163,
+     130
+    ],
+    [
+     172,
+     130
+    ],
+    [
+     181,
+     130
+    ],
+    [
+     190,
+     130
+    ],
+    [
+     199,
+     130
+    ],
+    [
+     208,
+     130
+    ],
+    [
+     217,
+     130
+    ],
+    [
+     226,
+     130
+    ],
+    [
+     235,
+     130
+    ],
+    [
+     244,
+     130
+    ],
+    [
+     253,
+     130
+    ],
+    [
+     262,
+     130
+    ],
+    [
+     271,
+     130
+    ],
+    [
+     280,
+     130
+    ],
+    [
+     289,
+     130
+    ],
+    [
+     298,
+     130
+    ],
+    [
+     307,
+     130
+    ],
+    [
+     316,
+     130
+    ],
+    [
+     325,
+     130
+    ],
+    [
+     334,
+     130
+    ],
+    [
+     343,
+     130
+    ],
+    [
+     352,
+     130
+    ],
+    [
+     361,
+     130
+    ],
+    [
+     370,
+     130
+    ],
+    [
+     379,
+     130
+    ],
+    [
+     388,
+     130
+    ],
+    [
+     397,
+     130
+    ],
+    [
+     406,
+     130
+    ],
+    [
+     415,
+     130
+    ],
+    [
+     424,
+     130
+    ],
+    [
+     433,
+     130
+    ],
+    [
+     442,
+     130
+    ],
+    [
+     451,
+     130
+    ],
+    [
+     460,
+     130
+    ]
+   ],
+   "group": "font",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    8,
+    8
+   ]
+  },
+  "hud_life": {
+   "emissive": [
+    true
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     469,
+     130
+    ]
+   ],
+   "group": "ui",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    14,
+    7
+   ]
+  },
+  "hud_life:ai": {
+   "emissive": [
+    true
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     484,
+     130
+    ]
+   ],
+   "group": "ui",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    14,
+    7
+   ]
+  },
+  "logo": {
+   "emissive": [
+    false
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     1,
+     50
+    ]
+   ],
+   "group": "ui",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    289,
+    37
+   ]
+  },
+  "pickup_power": {
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     396,
+     88
+    ],
+    [
+     413,
+     88
+    ],
+    [
+     430,
+     88
+    ],
+    [
+     447,
+     88
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    12,
+    12
+   ],
+   "size": [
+    16,
+    16
+   ]
+  },
+  "pickup_power:missile": {
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     464,
+     88
+    ],
+    [
+     481,
+     88
+    ],
+    [
+     1,
+     113
+    ],
+    [
+     18,
+     113
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    12,
+    12
+   ],
+   "size": [
+    16,
+    16
+   ]
+  },
+  "ship_flame": {
+   "anchors": {
+    "origin": [
+     15,
+     4
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 15,
+   "frames": [
+    [
+     35,
+     113
+    ],
+    [
+     52,
+     113
+    ],
+    [
+     69,
+     113
+    ],
+    [
+     86,
+     113
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    16,
+    8
+   ]
+  },
+  "ship_t1": {
+   "anchors": {
+    "flame": [
+     5,
+     12
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame",
+     "behind": true,
+     "sprite": "ship_flame"
+    }
+   ],
+   "emissive": [
+    true,
+    true,
+    true
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     291,
+     50
+    ],
+    [
+     340,
+     50
+    ],
+    [
+     389,
+     50
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    22,
+    10
+   ],
+   "size": [
+    48,
+    24
+   ]
+  },
+  "ship_t1:ai": {
+   "anchors": {
+    "flame": [
+     5,
+     12
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame",
+     "behind": true,
+     "sprite": "ship_flame"
+    }
+   ],
+   "emissive": [
+    true,
+    true,
+    true
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     438,
+     50
+    ],
+    [
+     1,
+     88
+    ],
+    [
+     50,
+     88
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    22,
+    10
+   ],
+   "size": [
+    48,
+    24
+   ]
+  },
+  "ship_t1:flash": {
+   "anchors": {
+    "flame": [
+     5,
+     12
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame",
+     "behind": true,
+     "sprite": "ship_flame"
+    }
+   ],
+   "emissive": [
+    false,
+    false,
+    false
+   ],
+   "fps": 0.0,
+   "frames": [
+    [
+     99,
+     88
+    ],
+    [
+     148,
+     88
+    ],
+    [
+     197,
+     88
+    ]
+   ],
+   "group": "sprite",
+   "hitbox": [
+    22,
+    10
+   ],
+   "size": [
+    48,
+    24
+   ]
+  }
+ },
+ "version": 1
+}
