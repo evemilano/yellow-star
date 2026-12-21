@@ -1,7 +1,7 @@
 """Nave del giocatore: 6 tier, muso a destra, hitbox logica sempre 22x10.
 
-Il tier segue il livello dell'arma (`tier_for_weapon`): 1 = livello 0-1,
-2 = 2-3, 3 = 4-5, 4 = 6-7, 5 = 8-9, 6 = 10 ("STAR"). Cresce il canvas (da
+Il tier segue il livello dell'arma (`tier_for_weapon`, rules v3): un tier
+per livello, 1 = livello 0 ... 6 = livello 5 ("STAR"). Cresce il canvas (da
 48x24 a 64x32), non la hitbox: il renderer centra lo sprite sul rect.
 
 Ogni tier e' costruito a parti sulla meta' alta e specchiato in basso con i

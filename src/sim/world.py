@@ -1,67 +1,104 @@
 """Nucleo di simulazione unico: stato e passo del mondo per N navi.
 
 World contiene le regole di gioco (azioni delle navi, movimento delle
-entita', spawn, collisioni, power-up, bombe, livelli) e nient'altro: niente
-audio, HUD, sfondo, esplosioni o rendering. Lo usano GameEnv (training, una
-nave), Game single player (una nave umana) e Game coop (umano + rete).
+entita', danni, punti, power-up, bombe, vite) e nient'altro: niente audio,
+HUD, sfondo, esplosioni o rendering. Cosa compare e quando lo decide il
+director (`src/sim/director.py`, EndlessDirector per l'Endless); i
+comportamenti dei nemici sono in `src/sim/enemies.py`, la tabella delle
+difficolta' in `src/sim/difficulty.py`. Lo usano GameEnv (training, una nave,
+Normal), Game single player e Game coop.
 
-Tempo e caso espliciti (rules v2, M2):
+Tempo e caso espliciti:
 - `tick` intero, +1 a ogni step(); il tempo in ms che leggono cooldown,
-  invincibilita' e fire delay e' `now_ms()` = int(tick * 1000 / FPS) e le
-  entita' lo ricevono come argomento (nessun monkeypatch di
-  pygame.time.get_ticks, nessun orologio proprio);
+  invincibilita' e fuoco nemico e' `now_ms()` = int(tick * 1000 / FPS) e le
+  entita' lo ricevono come argomento (nessun orologio proprio);
 - `rng` = random.Random(seed) privato per tutto il caso della simulazione
-  (spawn, quote, velocita', tipo di shooter, drop): il `random` globale non
+  (ondate, quote, elite, campi di asteroidi, drop): il `random` globale non
   viene ne' letto ne' riseminato. Le varianti estetiche delle entita'
   arrivano da contatori di spawn e non consumano RNG.
+
+Regole dell'Endless (rules v3, M3):
+- danno unico: proiettile 1, missile homing perforante con MISSILE_DAMAGE (5)
+  punti in tutto, bomba e speronamento uccidono; ogni danno a un nemico passa
+  da `damage_enemy`, che alla morte assegna i punti (speronamento: meta',
+  senza drop; elite: doppi), aggiorna i contatori per arma, tira il drop ed
+  emette `enemy_killed` con la causa;
+- asteroidi distruttibili (HP 2/4/8), assorbono i proiettili, il grande si
+  divide in due piccoli, ASTEROID_POINTS (25) punti ciascuno; la bomba li
+  distrugge sempre (senza divisione);
+- drop dei potenziamenti POWERUP_DROP_CHANCE (10%) con pity: alla
+  POWERUP_PITY_KILLS-esima (12) uccisione a secco il drop e' garantito; il
+  Bulwark lascia sempre un drop. Tirano il drop solo le uccisioni a
+  proiettile e missile (la bomba solo il drop garantito del Bulwark); Il tipo e' pesato verso la traccia piu'
+  bassa della nave che ha ucciso (DROP_WEIGHT x (5 - livello + 1)^2, la bomba a
+  peso dimezzato); lo scudo raccolto ricarica 1 punto. Un potenziamento
+  gia' al massimo (o un missile oltre MISSILE_CAP) vale MAXED_PICKUP_POINTS;
+- vita extra alle soglie EXTRA_LIFE_SCORES e poi ogni EXTRA_LIFE_STEP punti,
+  fino a LIVES_CAP vite; alla vita persa -1 livello arma (non su Easy) e i
+  proiettili nemici in volo spariscono; su Easy il colpo che costerebbe una
+  vita consuma invece una bomba, se c'e'.
 
 Eventi: `events` e' la lista delle tuple (tipo, x, y, nave, dati) del passo,
 svuotata a inizio step(); `emit` e' un no-op finche' `listen` e' False
 (headless: training e golden non pagano niente). Audio, effetti, HUD e
-hit-stop sono listener fuori dal nucleo: accenderli non cambia la partita
-(test_listeners_do_not_change_hash). Tipi (EVENT_TYPES):
+hit-stop sono listener fuori dal nucleo: accenderli non cambia la partita.
+Tipi (EVENT_TYPES):
     shot_fired       muzzle, nave, {'tier', 'bullets'}
     missile_fired    muzzle, nave, None
-    bomb_used        centro nave, nave, {'kills'}
-    enemy_killed     centro nemico, nave o None, {'cause', 'kind'}; cause:
-                     'bullet', 'missile', 'bomb', 'ram' (speronamento)
+    bomb_used        centro nave, nave, {'kills', 'auto'}
+    enemy_hit        centro nemico, nave, {'kind', 'hp'} (colpito, vivo)
+    enemy_killed     centro nemico, nave o None, {'cause', 'kind', 'elite',
+                     'points'}; cause: 'bullet', 'missile', 'bomb', 'ram'
+    telegraph_start  centro nemico, None, {'kind', 'tx', 'ty', 'ticks'}:
+                     Charger (carica lungo la corsia) e Gunner (colpo mirato
+                     verso (tx, ty)) tra `ticks` passi
     asteroid_hit     punto d'impatto del proiettile, nave, {'kind'}
-    asteroid_destroyed centro, nave, {'kind'} (bomba lv2+)
+    asteroid_destroyed centro, nave, {'kind', 'cause'} ('bullet', 'bomb')
     shield_hit       centro nave, nave, {'hp'}
     shield_break     centro nave, nave, None
     ship_hit         centro nave, nave, {'lives', 'source'} (vita persa)
+    weapon_down      centro nave, nave, {'level'} (livello arma perso)
+    extra_life       centro nave, nave, {'lives'}
     ship_eliminated  centro nave, nave, None (nave secondaria senza vite)
-    pickup_collected centro pickup, nave, {'ptype', 'level'}
-    level_up         None, None, None, {'level'} (il rank dell'endless, M3)
+    pickup_collected centro pickup, nave, {'ptype', 'level', 'maxed'}
+    level_up         None, None, None, {'level', 'rank'} (nuovo rank)
+    biome_change     None, None, None, {'biome', 'rank'} (ogni 2 rank)
+    hazard_start     None, None, None, {'ticks'} (campo di asteroidi)
     game_over        centro nave 0, 0, {'score'}
 
 Ordine di un passo:
 1. per ogni nave attiva, in ordine di indice: movimento, invincibilita',
    sparo, missile, bomba (_apply_actions);
-2. update di proiettili e missili delle navi, nemici, asteroidi, power-up,
-   proiettili nemici, LevelManager;
-3. spawn di nemici, asteroidi e pickup missili;
-4. per ogni nave: proiettili contro nemici, punti dei missili, proiettili
-   contro asteroidi, raccolta power-up;
-5. level-up;
-6. per ogni nave: collisioni con nemici, asteroidi e proiettili nemici. Se la
-   nave 0 perde l'ultima vita il passo finisce li' (done); un'altra nave
-   viene eliminata (proiettili e missili svuotati) e il passo continua;
+2. update di proiettili e missili delle navi, nemici (movimento, telegraph,
+   fuoco), asteroidi, power-up, proiettili nemici;
+3. director: rank, pickup missili, campi di asteroidi, ondate (spawn);
+4. per ogni nave: proiettili contro nemici, missili contro nemici,
+   proiettili contro asteroidi, raccolta power-up;
+5. vite extra;
+6. per ogni nave: collisioni con nemici (speronamento), asteroidi e
+   proiettili nemici. Se la nave 0 perde l'ultima vita il passo finisce li'
+   (done); un'altra nave viene eliminata (armi svuotate) e il passo continua;
 7. near-miss per nave (anche nel passo del game over).
 """
 
 import random
 import pygame
 from settings import (
-    FPS,
-    POWERUP_DROP_CHANCE,
+    FPS, SCREEN_WIDTH,
+    POWERUP_DROP_CHANCE, POWERUP_PITY_KILLS, MAXED_PICKUP_POINTS,
     BOMB_FREEZE_DURATION, BOMB_FIELD_DURATION,
+    ASTEROID_POINTS, MISSILE_CAP, ENEMY_BULLET_CAP,
+    LIVES_CAP, EXTRA_LIFE_SCORES, EXTRA_LIFE_STEP,
 )
-from src.enemy import Enemy
 from src.asteroid import Asteroid
+from src.dims import ASTEROID
+from src.enemy_bullet import EnemyBullet
 from src.missile import MissilePowerUp
-from src.level import LevelManager
 from src.powerup import PowerUp
+from src.upgrades import CATEGORIES, DROP_WEIGHT, MAX_UPGRADE_LEVEL
+from src.sim.difficulty import get_difficulty
+from src.sim.director import EndlessDirector, _weighted
+from src.sim.enemies import Enemy
 from src.sim.obs import build_observation
 from src.sim.ship import Ship
 
@@ -71,21 +108,28 @@ MS_PER_FRAME = 1000.0 / FPS  # ~16.7 ms a 60 FPS
 # gli stessi input darebbe un'altra partita. Le sessioni umane v4 si
 # rigiocano solo con la stessa versione (src/human_recorder.py).
 # 1: M1 (1280x740, random globale, tempo con monkeypatch); 2: M2 (640x360,
-# costanti dimezzate, hitbox fisse, tick e RNG privato)
-RULES_VERSION = 2
+# costanti dimezzate, hitbox fisse, tick e RNG privato); 3: M3 (regole
+# definitive dell'Endless: archetipi con HP, director a rank, asteroidi
+# distruttibili a campi, missile homing, pity, vite extra, difficolta')
+RULES_VERSION = 3
 
 # Distanza (px logici, centro-centro) entro cui uno sprite conta come near-miss
 NEAR_MISS_DIST = 30
 _NEAR_MISS_D2 = NEAR_MISS_DIST * NEAR_MISS_DIST
 
-# Numero di varianti estetiche a rotazione (contatore di spawn)
-ENEMY_VARIANTS = 4
-ASTEROID_VARIANTS = 4
+# Forme degli asteroidi nell'atlas (variante estetica a rotazione)
+ASTEROID_VARIANTS = 3
+# Punti di un nemico elite rispetto al normale
+ELITE_POINTS_MULT = 2
+# Divisione dell'asteroide grande: due piccoli che si allontanano in verticale
+SPLIT_INTO = {"l": "s"}
+SPLIT_VY = 0.55
 
 EVENT_TYPES = (
-    'shot_fired', 'missile_fired', 'bomb_used', 'enemy_killed',
-    'asteroid_hit', 'asteroid_destroyed', 'shield_hit', 'shield_break',
-    'ship_hit', 'ship_eliminated', 'pickup_collected', 'level_up', 'game_over',
+    'shot_fired', 'missile_fired', 'bomb_used', 'enemy_hit', 'enemy_killed',
+    'telegraph_start', 'asteroid_hit', 'asteroid_destroyed', 'shield_hit',
+    'shield_break', 'ship_hit', 'weapon_down', 'extra_life', 'ship_eliminated',
+    'pickup_collected', 'level_up', 'biome_change', 'hazard_start', 'game_over',
 )
 
 # Azioni di una nave senza input (resta ferma; l'invincibilita' scorre)
@@ -94,6 +138,14 @@ _NO_ACTIONS = {}
 
 def _no_emit(event):
     """emit quando nessuno ascolta: niente lista, niente costo."""
+
+
+def extra_life_threshold(index):
+    """Punteggio della vita extra numero `index` (0, 1, ...)."""
+    n = len(EXTRA_LIFE_SCORES)
+    if index < n:
+        return EXTRA_LIFE_SCORES[index]
+    return EXTRA_LIFE_SCORES[-1] + (index - n + 1) * EXTRA_LIFE_STEP
 
 
 def groupcollide_fast(groupa, groupb, dokilla, dokillb):
@@ -139,16 +191,20 @@ class World:
             Default: tutte False
         seed: seed della prima partita (reset); None = casuale
         listen: True per raccogliere gli eventi in `events`
+        difficulty: 'easy', 'normal' (default, quella del training), 'hard'
+            o una Difficulty (src/sim/difficulty.py)
 
     La nave 0 e' la nave "primaria": quando perde l'ultima vita la partita
     finisce (done). Le altre vengono solo eliminate.
     """
 
-    def __init__(self, n_ships=1, pulse_inputs=None, seed=None, listen=False):
+    def __init__(self, n_ships=1, pulse_inputs=None, seed=None, listen=False,
+                 difficulty="normal"):
         if pulse_inputs is None:
             pulse_inputs = (False,) * n_ships
         if len(pulse_inputs) != n_ships:
             raise ValueError("pulse_inputs deve avere un valore per nave")
+        self.difficulty = get_difficulty(difficulty)
 
         # Gruppi di sprite condivisi (proiettili e missili sono per nave)
         self.enemies = pygame.sprite.Group()
@@ -157,10 +213,14 @@ class World:
         self.enemy_bullets = pygame.sprite.Group()
 
         self.ships = [Ship(i, pulse_inputs=pulse_inputs[i]) for i in range(n_ships)]
-        self.level_manager = LevelManager()
         self.rng = random.Random()
         self.events = []
         self.listen = listen
+        self.tick = 0
+        self.director = EndlessDirector(self)
+        # Compatibilita': HUD, trainer e strumenti leggono level_manager.level
+        # (il rank del director)
+        self.level_manager = self.director
         self.reset(seed)
 
     # ── Eventi ──
@@ -188,6 +248,10 @@ class World:
     def frame_count(self, value):
         self.tick = value
 
+    @property
+    def rank(self):
+        return self.director.rank
+
     def reset(self, seed=None):
         """Nuova partita con l'RNG privato riseminato da `seed`.
 
@@ -199,25 +263,26 @@ class World:
         self.seed = seed
         self.rng.seed(seed)
         for ship in self.ships:
-            ship.reset()
+            ship.reset(lives=self.difficulty.lives)
         self.enemies.empty()
         self.asteroids.empty()
         self.powerups.empty()
         self.enemy_bullets.empty()
-        self.level_manager.reset()
         self.tick = 0
         self.score = 0
-        # Bomba lv8: freeze degli spawn, globale (tick)
+        # Bomba lv3+: freeze degli spawn, globale (tick)
         self.bomb_freeze_until = 0
-        # Spawn timers (tick)
-        self.last_enemy_spawn = 0
-        self.last_asteroid_spawn = 0
-        self.last_powerup_spawn = 0
+        # Uccisioni consecutive senza drop (pity)
+        self.dry_kills = 0
+        # Vite extra gia' assegnate e soglia della prossima
+        self.extra_lives = 0
+        self.next_extra_life = extra_life_threshold(0)
         # Contatori di spawn: varianti estetiche senza consumare RNG
         self.enemies_spawned = 0
         self.asteroids_spawned = 0
         self.done = False
         self.events.clear()
+        self.director.reset()
 
     def now_ms(self):
         """Tempo virtuale in ms: tick * (1000 / FPS), troncato."""
@@ -228,13 +293,13 @@ class World:
         return build_observation(
             self.ships[index].player, self.enemies, self.asteroids,
             self.enemy_bullets, self.powerups,
-            self.level_manager, self.now_ms()
+            self.director, self.now_ms()
         )
 
     def aimed_target(self, x, y):
-        """Bersaglio dei nemici 'aimed': la nave non eliminata piu' vicina.
+        """Bersaglio dei nemici che mirano: la nave non eliminata piu' vicina.
 
-        Valutato a ogni sparo (non allo spawn); a parita' vince l'indice
+        Valutato a ogni mira (non allo spawn); a parita' vince l'indice
         minore. Con una sola nave e' sempre il suo Player.
         """
         best = None
@@ -257,6 +322,39 @@ class World:
         self.asteroids.empty()
         self.powerups.empty()
         self.enemy_bullets.empty()
+        self.director.pending.clear()
+
+    # ── Servizi per director ed entita' ──
+
+    def add_score(self, points):
+        """Aggiunge punti col moltiplicatore della difficolta'."""
+        mult = self.difficulty.score_mult
+        self.score += points if mult == 1.0 else int(points * mult + 0.5)
+
+    def spawn_enemy(self, kind, y, side=1, elite=False, x=None):
+        """Nuovo nemico dell'archetipo `kind` (parametri del rank attuale)."""
+        d = self.director
+        self.enemies.add(Enemy(
+            self, kind, y, self.now_ms(), self.rng, elite=elite, side=side,
+            speed_mult=d.speed_mult, fire_mult=d.fire_mult,
+            telegraph_mult=self.difficulty.telegraph, x=x,
+        ))
+        self.enemies_spawned += 1
+
+    def spawn_asteroid(self, size, x, y, vx, vy=0.0):
+        """Nuovo asteroide; x None = appena fuori dal bordo destro."""
+        if x is None:
+            x = SCREEN_WIDTH + ASTEROID[size][0]
+        self.asteroids.add(Asteroid(size, x, y, vx, vy,
+                                    variant=self.asteroids_spawned % ASTEROID_VARIANTS))
+        self.asteroids_spawned += 1
+
+    def enemy_fire(self, x, y, angle):
+        """Proiettile nemico, se sotto il tetto ENEMY_BULLET_CAP. True se sparato."""
+        if len(self.enemy_bullets) >= ENEMY_BULLET_CAP:
+            return False
+        self.enemy_bullets.add(EnemyBullet(x, y, angle, self.director.bullet_speed))
+        return True
 
     # ── Passo ──
 
@@ -381,21 +479,15 @@ class World:
         ship.prev_bomb = bomb
 
     def _update(self, dt, now):
-        """Movimento delle entita', spawn, punti e collisioni."""
-        lm = self.level_manager
+        """Movimento delle entita', spawn, danni, punti e collisioni."""
         ships = self.ships
-        rng = self.rng
 
         for ship in ships:
             ship.bullets.update(dt)
-        # Snapshot: un missile esaurito o uscito dallo schermo lascia il gruppo
-        # dentro update(), ma le kill del suo ultimo passo vanno contate
-        live_missiles = []
         for ship in ships:
-            live_missiles.append(ship.missiles.sprites())
             ship.missiles.update(dt)
         # Schivate: nemici e asteroidi che escono dallo schermo (l'unico modo
-        # di lasciare il gruppo dentro update(): missili, proiettili e bomba
+        # di lasciare il gruppo dentro update(): armi, bomba e speronamento
         # uccidono altrove) dopo un near-miss della nave senza averla colpita;
         # un asteroide che colpisce resta in gioco
         enemies_before = self.enemies.sprites()
@@ -420,56 +512,19 @@ class World:
                                 ship.dodges += 1
         self.powerups.update(dt)
         self.enemy_bullets.update(dt)
-        lm.update(dt, FPS)
 
-        frozen = self.tick < self.bomb_freeze_until
+        director = self.director
+        director.update(dt, FPS)
+        director.step(self.tick < self.bomb_freeze_until)
 
-        # Spawn nemici
-        enemy_delay_frames = lm.enemy_spawn_delay / MS_PER_FRAME
-        if not frozen and (self.tick - self.last_enemy_spawn) >= enemy_delay_frames:
-            self.last_enemy_spawn = self.tick
-            shoot_type, shoot_delay = lm.pick_shoot_config(rng)
-            self.enemies.add(Enemy(
-                rng, now,
-                speed_min=lm.enemy_speed_min,
-                speed_max=lm.enemy_speed_max,
-                shoot_type=shoot_type,
-                shoot_delay=shoot_delay,
-                enemy_bullets=self.enemy_bullets,
-                aim=self.aimed_target,
-                variant=self.enemies_spawned % ENEMY_VARIANTS,
-            ))
-            self.enemies_spawned += 1
+        # Danni, punti e raccolta, nave per nave
+        for ship in ships:
+            if not ship.eliminated:
+                self._score_ship(ship)
 
-        # Spawn asteroidi
-        asteroid_delay_frames = lm.asteroid_spawn_delay / MS_PER_FRAME
-        if not frozen and (self.tick - self.last_asteroid_spawn) >= asteroid_delay_frames:
-            self.last_asteroid_spawn = self.tick
-            self.asteroids.add(Asteroid(
-                rng,
-                speed_min=lm.asteroid_speed_min,
-                speed_max=lm.asteroid_speed_max,
-                size_min=lm.asteroid_size_min,
-                size_max=lm.asteroid_size_max,
-                variant=self.asteroids_spawned % ASTEROID_VARIANTS,
-            ))
-            self.asteroids_spawned += 1
-
-        # Spawn power-up missili
-        powerup_delay_frames = lm.powerup_spawn_delay / MS_PER_FRAME
-        if (self.tick - self.last_powerup_spawn) >= powerup_delay_frames:
-            self.last_powerup_spawn = self.tick
-            self.powerups.add(MissilePowerUp(rng))
-
-        # Punti, armi e raccolta, nave per nave
-        for ship, snapshot in zip(ships, live_missiles):
-            if ship.eliminated:
-                continue
-            self._score_ship(ship, snapshot)
-
-        # Level-up
-        if lm.check_levelup(self.score):
-            self.emit(('level_up', None, None, None, {'level': lm.level}))
+        # Vite extra
+        if self.score >= self.next_extra_life:
+            self._award_extra_lives()
 
         # Collisioni con le navi: la nave 0 che perde l'ultima vita chiude il
         # passo (niente altri danni)
@@ -479,56 +534,174 @@ class World:
             if not self._collide_ship(ship, now) and ship.index == 0:
                 return
 
-    def _score_ship(self, ship, live_missiles):
+    # ── Danni ──
+
+    def damage_enemy(self, enemy, amount, cause, ship=None, score_mult=1):
+        """Unica funzione di danno ai nemici. Ritorna True se lo uccide.
+
+        `cause`: 'bullet', 'missile', 'bomb' o 'ram'. Alla morte: punti
+        (x2 elite, x`score_mult` per la bomba lv4+, meta' allo
+        speronamento), contatore dell'arma sulla nave, drop (non allo
+        speronamento), evento enemy_killed.
+        """
+        if enemy.hp <= 0:
+            return False
+        enemy.hp -= amount
+        idx = ship.index if ship is not None else None
+        x, y = enemy.rect.center
+        if enemy.hp > 0:
+            enemy.hit_tick = self.tick
+            self.emit(('enemy_hit', x, y, idx, {'kind': enemy.kind, 'hp': enemy.hp}))
+            return False
+        enemy.kill()
+        points = enemy.points * (ELITE_POINTS_MULT if enemy.elite else 1) * score_mult
+        if cause == 'ram':
+            points //= 2
+        self.add_score(points)
+        if ship is not None:
+            if cause == 'bullet':
+                ship.enemies_killed += 1
+            elif cause == 'missile':
+                ship.missile_kills += 1
+            elif cause == 'bomb':
+                ship.bomb_kills += 1
+            else:
+                ship.ram_kills += 1
+        self.emit(('enemy_killed', x, y, idx,
+                   {'cause': cause, 'kind': enemy.kind, 'elite': enemy.elite,
+                    'points': points}))
+        # Drop solo dalle armi: la bomba non genera drop (tranne quello
+        # garantito del Bulwark), lo speronamento mai
+        if cause in ('bullet', 'missile') or (cause == 'bomb' and enemy.guaranteed_drop):
+            self._roll_drop(x, y, ship, enemy.guaranteed_drop)
+        return True
+
+    def damage_asteroid(self, asteroid, amount, ship, cause='bullet', at=None):
+        """Danno a un asteroide; alla distruzione punti ed eventuale divisione."""
+        if asteroid.hp <= 0:
+            return False
+        asteroid.hp -= amount
+        if asteroid.hp > 0:
+            asteroid.hit_tick = self.tick
+            x, y = at if at is not None else asteroid.rect.center
+            self.emit(('asteroid_hit', x, y, ship.index if ship is not None else None,
+                       {'kind': asteroid.kind}))
+            return False
+        self._destroy_asteroid(asteroid, ship, cause, split=(cause != 'bomb'))
+        return True
+
+    def _destroy_asteroid(self, asteroid, ship, cause, split=True):
+        asteroid.hp = 0
+        asteroid.kill()
+        self.add_score(ASTEROID_POINTS)
+        if ship is not None:
+            ship.asteroids_destroyed += 1
+        x, y = asteroid.rect.center
+        self.emit(('asteroid_destroyed', x, y, ship.index if ship is not None else None,
+                   {'kind': asteroid.kind, 'cause': cause}))
+        piece = SPLIT_INTO.get(asteroid.size) if split else None
+        if piece is not None:
+            for vy in (-SPLIT_VY, SPLIT_VY):
+                self.spawn_asteroid(piece, asteroid.fx, asteroid.fy + (6 if vy > 0 else -6),
+                                    asteroid.vx, asteroid.vy + vy)
+
+    def _roll_drop(self, x, y, ship, guaranteed=False):
+        """Drop di un potenziamento: 10%, pity a 12 uccisioni a secco, garantito."""
+        roll = self.rng.random()
+        if guaranteed or roll < POWERUP_DROP_CHANCE or self.dry_kills + 1 >= POWERUP_PITY_KILLS:
+            self.dry_kills = 0
+            self.powerups.add(PowerUp(x, y, self._pick_ptype(ship)))
+        else:
+            self.dry_kills += 1
+
+    def _pick_ptype(self, ship):
+        """Tipo del drop pesato verso la traccia piu' bassa di `ship`."""
+        levels = (ship if ship is not None else self.ships[0]).player.upgrades.levels
+        return _weighted(self.rng, [(c, DROP_WEIGHT[c] * (MAX_UPGRADE_LEVEL - levels[c] + 1) ** 2)
+                                    for c in CATEGORIES])
+
+    def _score_ship(self, ship):
         """Proiettili e missili di `ship` contro i bersagli, poi i pickup."""
         player = ship.player
         emit = self.emit
         idx = ship.index
 
-        # Collisioni proiettile-nemico
-        hits = groupcollide_fast(ship.bullets, self.enemies, True, True)
-        for bullet, enemies_hit in hits.items():
-            self.score += len(enemies_hit) * 100
-            ship.enemies_killed += len(enemies_hit)
-            ship.shots_hit += 1
-            for enemy in enemies_hit:
-                x, y = enemy.rect.center
-                emit(('enemy_killed', x, y, idx, {'cause': 'bullet', 'kind': enemy.kind}))
-                self._try_drop_powerup(x, y)
+        # Proiettili contro nemici: ogni proiettile colpisce il primo nemico
+        # vivo che tocca (ordine del gruppo) e sparisce
+        if ship.bullets and self.enemies:
+            enemies = self.enemies.sprites()
+            rects = [e.rect for e in enemies]
+            for bullet in ship.bullets.sprites():
+                for i in bullet.rect.collidelistall(rects):
+                    enemy = enemies[i]
+                    if enemy.hp > 0:
+                        bullet.kill()
+                        ship.shots_hit += 1
+                        self.damage_enemy(enemy, 1, 'bullet', ship)
+                        break
 
-        # Punti dai missili (anche quelli usciti dal gruppo in questo passo)
-        for missile in live_missiles:
-            if missile.total_kills > 0:
-                self.score += missile.total_kills * 150
-                ship.missile_kills += missile.total_kills
-                missile.total_kills = 0
-            for x, y, kind in missile.kill_positions:
-                emit(('enemy_killed', x, y, idx, {'cause': 'missile', 'kind': kind}))
-                self._try_drop_powerup(x, y)
-            missile.kill_positions.clear()
+        # Missili: perforanti, ogni nemico attraversato prende i punti che gli
+        # servono (al massimo quelli rimasti al missile)
+        if ship.missiles and self.enemies:
+            for missile in ship.missiles.sprites():
+                for enemy in pygame.sprite.spritecollide(missile, self.enemies, False):
+                    if enemy in missile.hit:
+                        continue
+                    dmg = min(missile.damage_left, enemy.hp)
+                    missile.damage_left -= dmg
+                    missile.hit.append(enemy)
+                    self.damage_enemy(enemy, dmg, 'missile', ship)
+                    if missile.damage_left <= 0:
+                        missile.kill()
+                        break
 
-        # Collisioni proiettile-asteroide (dopo quelle coi nemici: un
-        # proiettile su nemico e asteroide uccide il nemico)
-        ast_hits = groupcollide_fast(ship.bullets, self.asteroids, True, False)
-        for bullet, asts in ast_hits.items():
-            emit(('asteroid_hit', bullet.rect.right, bullet.rect.centery, idx,
-                  {'kind': asts[0].kind}))
+        # Proiettili contro asteroidi (dopo quelli coi nemici: un proiettile
+        # su nemico e asteroide colpisce il nemico); gli asteroidi li assorbono
+        if ship.bullets and self.asteroids:
+            asts = self.asteroids.sprites()
+            rects = [a.rect for a in asts]
+            for bullet in ship.bullets.sprites():
+                for i in bullet.rect.collidelistall(rects):
+                    ast = asts[i]
+                    if ast.hp > 0:
+                        bullet.kill()
+                        self.damage_asteroid(ast, 1, ship, 'bullet',
+                                             at=(bullet.rect.right, bullet.rect.centery))
+                        break
 
         # Raccolta power-up
-        collected = pygame.sprite.spritecollide(player, self.powerups, True)
-        for pu in collected:
-            if isinstance(pu, MissilePowerUp):
-                ship.missiles_collected += 1
-                player.missiles += 1
-                ship.step_pickups.append('missile')
-                emit(('pickup_collected', pu.rect.centerx, pu.rect.centery, idx,
-                      {'ptype': 'missile', 'level': player.missiles}))
-            elif isinstance(pu, PowerUp):
-                ship.powerups_collected += 1
-                player.collect_powerup(pu.ptype)
+        if self.powerups:
+            for pu in pygame.sprite.spritecollide(player, self.powerups, True):
+                maxed = False
+                if isinstance(pu, MissilePowerUp):
+                    ship.missiles_collected += 1
+                    if player.missiles < MISSILE_CAP:
+                        player.missiles += 1
+                    else:
+                        maxed = True
+                    level = player.missiles
+                else:
+                    ship.powerups_collected += 1
+                    maxed = not player.collect_powerup(pu.ptype)
+                    level = player.upgrades.levels[pu.ptype]
+                if maxed:
+                    self.add_score(MAXED_PICKUP_POINTS)
                 ship.step_pickups.append(pu.ptype)
                 emit(('pickup_collected', pu.rect.centerx, pu.rect.centery, idx,
-                      {'ptype': pu.ptype, 'level': player.upgrades.levels[pu.ptype]}))
+                      {'ptype': pu.ptype, 'level': level, 'maxed': maxed}))
+
+    def _award_extra_lives(self):
+        """Vite extra per ogni soglia superata, alle navi in gioco (tetto LIVES_CAP)."""
+        while self.score >= self.next_extra_life:
+            self.extra_lives += 1
+            self.next_extra_life = extra_life_threshold(self.extra_lives)
+            for ship in self.ships:
+                p = ship.player
+                if not ship.eliminated and p.lives < LIVES_CAP:
+                    p.lives += 1
+                    ship._prev_lives += 1
+                    self.emit(('extra_life', p.rect.centerx, p.rect.centery, ship.index,
+                               {'lives': p.lives}))
 
     def _collide_ship(self, ship, now):
         """Danni a `ship` da nemici, asteroidi e proiettili nemici.
@@ -536,21 +709,19 @@ class World:
         Ritorna False se la nave ha perso l'ultima vita in questo passo.
         """
         player = ship.player
-        # Campo protettivo bomba lv10: solo quello lanciato da questa nave
+        # Campo protettivo bomba lv5: solo quello lanciato da questa nave
         bomb_field_active = self.tick < ship.bomb_field_until
 
-        # Collisione nave-nemico
+        # Speronamento: il nemico muore (meta' punti, niente drop), la nave
+        # prende il colpo
         if not player.invincible and not bomb_field_active:
             hit_enemy = pygame.sprite.spritecollideany(player, self.enemies)
             if hit_enemy:
-                hit_enemy.kill()
-                x, y = hit_enemy.rect.center
-                self.emit(('enemy_killed', x, y, ship.index,
-                           {'cause': 'ram', 'kind': hit_enemy.kind}))
+                self.damage_enemy(hit_enemy, hit_enemy.hp, 'ram', ship)
                 if not self._take_hit(ship, now, 'enemy'):
                     return False
 
-        # Collisione nave-asteroide
+        # Collisione nave-asteroide (l'asteroide resta in gioco)
         if not player.invincible and not bomb_field_active:
             hit_ast = pygame.sprite.spritecollideany(player, self.asteroids)
             if hit_ast:
@@ -569,8 +740,17 @@ class World:
         return True
 
     def _take_hit(self, ship, now, source):
-        """Colpo alla nave, con conteggio scudo. Ritorna True se e' viva."""
+        """Colpo alla nave, con scudo e auto-bomba. Ritorna True se e' viva."""
         player = ship.player
+        diff = self.difficulty
+        if (diff.auto_bomb and player.shield_hp == 0 and player.bombs > 0
+                and not player.invincible):
+            # Easy: il colpo che costerebbe una vita fa scattare la bomba
+            self._use_bomb(ship, auto=True)
+            player.invincible = True
+            player.invincible_timer = now
+            player.blink_timer = 0
+            return True
         shield_before = player.shield_hp
         lives_before = player.lives
         alive = player.hit(now)
@@ -586,6 +766,12 @@ class World:
         if player.lives < lives_before:
             self.emit(('ship_hit', x, y, ship.index,
                        {'lives': max(0, player.lives), 'source': source}))
+            # Vita persa: i proiettili nemici in volo spariscono (niente
+            # catene di colpi a fine invincibilita' dallo stesso Gunner)
+            self.enemy_bullets.empty()
+            if alive and diff.weapon_loss and player.upgrades.downgrade('weapon'):
+                self.emit(('weapon_down', x, y, ship.index,
+                           {'level': player.upgrades.levels['weapon']}))
         if alive:
             return True
         ship.eliminated = True
@@ -623,17 +809,13 @@ class World:
                     sprite._near_mask = mask | bit
                     ship.near_misses += 1
 
-    def _try_drop_powerup(self, x, y):
-        rng = self.rng
-        if rng.random() < POWERUP_DROP_CHANCE:
-            self.powerups.add(PowerUp(x, y, rng=rng))
-
-    def _use_bomb(self, ship):
+    def _use_bomb(self, ship, auto=False):
         """Bomba di `ship`, con i suoi livelli bomba.
 
-        Distrugge nemici e proiettili nemici (e asteroidi da lv2); il freeze
-        degli spawn (lv8) vale per tutti, il campo protettivo (lv10) protegge
-        solo la nave che l'ha lanciata.
+        Distrugge nemici (damage_enemy, causa 'bomb'), proiettili nemici e
+        asteroidi (senza divisione); il freeze degli spawn (lv3+) vale per
+        tutti, il campo protettivo (lv5) protegge solo la nave che l'ha
+        lanciata. `auto`: auto-bomba di Easy.
         """
         player = ship.player
         if not player.use_bomb():
@@ -641,25 +823,16 @@ class World:
         ship.bombs_used += 1
         up = player.upgrades
         score_mult = 2 if up.bomb_double_score else 1
-        emit = self.emit
-        idx = ship.index
 
         kills = 0
         for enemy in list(self.enemies):
-            self.score += 100 * score_mult
-            ship.bomb_kills += 1
-            kills += 1
-            emit(('enemy_killed', enemy.rect.centerx, enemy.rect.centery, idx,
-                  {'cause': 'bomb', 'kind': enemy.kind}))
-            enemy.kill()
+            if self.damage_enemy(enemy, enemy.hp, 'bomb', ship, score_mult):
+                kills += 1
 
         self.enemy_bullets.empty()
 
-        if up.bomb_destroys_asteroids:
-            for ast in list(self.asteroids):
-                emit(('asteroid_destroyed', ast.rect.centerx, ast.rect.centery, idx,
-                      {'kind': ast.kind}))
-                ast.kill()
+        for ast in list(self.asteroids):
+            self._destroy_asteroid(ast, ship, 'bomb', split=False)
 
         if up.bomb_freeze_spawn:
             self.bomb_freeze_until = self.tick + int(BOMB_FREEZE_DURATION / MS_PER_FRAME)
@@ -668,4 +841,4 @@ class World:
             ship.bomb_field_until = self.tick + int(BOMB_FIELD_DURATION / MS_PER_FRAME)
 
         x, y = player.rect.center
-        emit(('bomb_used', x, y, idx, {'kills': kills}))
+        self.emit(('bomb_used', x, y, ship.index, {'kills': kills, 'auto': auto}))

@@ -41,10 +41,11 @@ def world_state_repr(world, obs, ship_index=0):
         f"f={world.tick}",
         f"s={world.score}",
         f"l={ship.lives_lost}",
+        f"r={world.director.rank}",
         f"p={tuple(ship.player.rect)}",
     ]
     for name in sorted(groups):
-        rects = sorted(tuple(s.rect) for s in groups[name])
+        rects = sorted(tuple(s.rect) + (getattr(s, 'hp', 0),) for s in groups[name])
         parts.append(f"{name}={rects}")
     parts.append(f"o={[round(float(v), 6) for v in obs]}")
     return "|".join(parts)

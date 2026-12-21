@@ -81,8 +81,10 @@ def test_nave_6_tier_stessa_hitbox(atlas):
     assert any(a["sprite"] == "ship_aura_t6" for a in atlas.get("ship_t6").attach)
     # piu' motori salendo di tier
     assert len(atlas.get("ship_t1").attach) < len(atlas.get("ship_t4").attach)
-    lv = [A.tier_for_weapon(n) for n in range(11)]
-    assert lv == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]
+    lv = [A.tier_for_weapon(n) for n in range(6)]
+    assert lv == [1, 2, 3, 4, 5, 6]
+    from src.player import weapon_tier
+    assert [weapon_tier(n) for n in range(6)] == lv
 
 
 def test_archetipi_nemici_e_oggetti(atlas):
