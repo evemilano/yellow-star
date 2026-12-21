@@ -173,7 +173,7 @@ Six archetypes (`src/sim/enemies.py`; hitboxes in `src/dims.py`, the same as the
 | **Weaver** (20x14) | 1 | 150 | 2 | 1.2 px/frame on a sine wave (±26 px, 140-frame period) | Straight shot every 2.0 s |
 | **Diver** (22x8) | 1 | 150 | 2 | Diagonal, 2.0 px/frame forward and 1.2 px/frame across the lanes, bouncing off the top and bottom edges | None |
 | **Charger** (24x16) | 2 | 200 | 3 | Enters following the height of the nearest ship, stops at 72% of the width, keeps tracking for 20 frames, then a 0.5 s telegraph (locked height) and a 5 px/frame charge along its lane | The charge |
-| **Gunner** (22x20) | 3 | 300 | 4 | Enters, holds at 75% of the width, leaves after its shots | 3 aimed shots, each telegraphed 0.5 s (aim locked at the start of the telegraph), every 1.5 s |
+| **Gunner** (22x20) | 3 | 300 | 4 | Enters, holds at 75% of the width (28 px further left for each Gunner already holding in the same lane, up to 4 times, so two Gunners never stack), leaves after its shots | 3 aimed shots, each telegraphed 0.5 s (aim locked at the start of the telegraph), every 1.5 s |
 | **Bulwark** (38x30) | 6 | 500 | 7 | Slow, 0.55 px/frame | 3-bullet fan (-15, 0, +15 degrees) every 2.2 s; always drops a power-up |
 
 **Elite** modifier: HP x2, fire delays x0.7, double points, `:elite` sprite variant (orange); the elite Gunner fires 3 aimed bullets in a ±10 degree fan and one extra volley, the elite Bulwark a 5-bullet fan. Enemies fire only when fully on screen, the first shot is staggered by 0.4-1.2 s, and no enemy fires while 150 enemy bullets are in flight (`ENEMY_BULLET_CAP`).
@@ -242,17 +242,17 @@ The Endless content comes from `EndlessDirector` (`src/sim/director.py`). The **
 
 | difficulty | policy | mean s | median s | min-max s | reached 300 s | score | rank | kills |
 |---|---|---|---|---|---|---|---|---|
-| easy | random | 57.3 | 51.4 | 38-82 | 0/20 | 2819 | 2.8 | 40 |
-| easy | shoot | 55.6 | 48.8 | 29-120 | 0/20 | 2545 | 2.6 | 32 |
-| easy | threshold | 276.6 | 287.5 | 199-300 | 8/20 | 104875 | 11.7 | 740 |
-| normal | random | 31.6 | 31.4 | 12-60 | 0/20 | 2115 | 1.7 | 16 |
+| easy | random | 57.4 | 51.4 | 38-82 | 0/20 | 2823 | 2.8 | 40 |
+| easy | shoot | 55.4 | 48.8 | 29-120 | 0/20 | 2532 | 2.6 | 32 |
+| easy | threshold | 250.3 | 273.3 | 107-300 | 4/20 | 91134 | 10.6 | 637 |
+| normal | random | 31.3 | 31.4 | 12-60 | 0/20 | 2100 | 1.7 | 16 |
 | normal | shoot | 36.1 | 32.6 | 15-69 | 0/20 | 2196 | 2.0 | 15 |
-| normal | threshold | 208.8 | 225.8 | 33-300 | 4/20 | 136374 | 8.9 | 501 |
-| hard | random | 27.2 | 25.2 | 9-53 | 0/20 | 3200 | 1.6 | 15 |
+| normal | threshold | 166.6 | 127.1 | 33-300 | 2/20 | 92208 | 7.2 | 356 |
+| hard | random | 27.3 | 25.2 | 9-53 | 0/20 | 3192 | 1.6 | 15 |
 | hard | shoot | 26.5 | 23.4 | 9-58 | 0/20 | 2060 | 1.6 | 8 |
-| hard | threshold | 123.0 | 127.9 | 18-300 | 1/20 | 82858 | 5.3 | 216 |
+| hard | threshold | 113.2 | 91.2 | 18-296 | 0/20 | 76959 | 5.0 | 196 |
 
-On 60 seeds Normal gives random 35.6 s, always-shoot 36.4 s and threshold 199.7 s. Without bombs the threshold policy averages ~137 s: bombs (rarer drops, capacity 2) are its panic button.
+On 60 seeds Normal gives random 35.2 s, always-shoot 36.3 s and threshold 188.8 s (9 of 60 reach 300 s). Without bombs the threshold policy averages ~137 s: bombs (rarer drops, capacity 2) are its panic button.
 
 ---
 

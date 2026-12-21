@@ -9,7 +9,7 @@ nell'atlas):
 | weaver | 1 | 150 | 2 | sinusoide | colpo dritto |
 | diver | 1 | 150 | 2 | diagonale, rimbalza sui bordi (attraversa le corsie) | nessuno |
 | charger | 2 | 200 | 3 | entra seguendo la quota, sosta, telegraph 0.5 s, carica | nessuno |
-| gunner | 3 | 300 | 4 | entra, sosta al 75% della larghezza, poi esce | mirato, telegrafato 0.5 s |
+| gunner | 3 | 300 | 4 | entra, sosta al 75% della larghezza (accanto agli altri Gunner della corsia), poi esce | mirato, telegrafato 0.5 s |
 | bulwark | 6 | 500 | 7 | lento | ventaglio da 3; drop garantito |
 
 Elite (`elite=True`): HP x2, fuoco x1/0.7 piu' rapido, variante `:elite`;
@@ -74,6 +74,8 @@ CHARGER_CHARGE_SPEED = 5.0     # px per passo durante la carica
 GUNNER_HOLD_X = 0.75           # sosta al 75% della larghezza
 GUNNER_SHOTS = 3               # colpi prima di andarsene (elite: +1)
 GUNNER_LEAVE_SPEED = 1.0
+GUNNER_HOLD_STEP = 28          # px tra due Gunner in sosta sulla stessa quota
+GUNNER_HOLD_SLOTS = 4          # spostamenti massimi a sinistra (fino a ~57% della larghezza)
 BULWARK_FAN = (-15, 0, 15)     # gradi attorno a 180
 BULWARK_FAN_ELITE = (-26, -13, 0, 13, 26)
 GUNNER_SPREAD_ELITE = (-10, 0, 10)   # colpo mirato dell'elite: tre a ventaglio
@@ -239,13 +241,38 @@ class Enemy(pygame.sprite.Sprite):
         else:
             self.fx -= self.charge_speed * dt
 
+    def _gunner_hold_x(self):
+        """Ascissa di sosta libera: piu' a sinistra se il posto e' occupato.
+
+        Due Gunner sulla stessa quota (formazione column, o ondate diverse)
+        si fermerebbero uno sopra l'altro e sembrerebbero uno solo: chi
+        arriva dopo si ferma accanto, GUNNER_HOLD_STEP px piu' a sinistra,
+        al massimo GUNNER_HOLD_SLOTS volte. Deterministico (ordine del gruppo).
+        """
+        w, h = self.rect.size
+        cy = self.fy
+        x = SCREEN_WIDTH * GUNNER_HOLD_X
+        others = [e for e in self.world.enemies
+                  if e is not self and e.kind == "gunner" and e.state == "hold"
+                  and abs(e.fy - cy) < h]
+        for _ in range(GUNNER_HOLD_SLOTS):
+            if not any(abs(e.fx - x) < w for e in others):
+                break
+            x -= GUNNER_HOLD_STEP
+        return x
+
     def _gunner(self, dt, now):
         state = self.state
         if state == "enter":
             self.fx -= self.speed * dt
             if self.fx <= self.hold_x:
-                self.fx = self.hold_x
-                self.state = "hold"
+                hold = self._gunner_hold_x()
+                if self.fx <= hold:
+                    self.fx = hold
+                    self.state = "hold"
+                else:
+                    # Posto occupato: prosegue fino a quello libero
+                    self.hold_x = hold
         elif state == "hold":
             if self.telegraph_until >= 0 and self.aim_point is not None and not self.telegraphing:
                 # Fine del telegraph: colpo sulla mira agganciata

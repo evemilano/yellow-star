@@ -45,7 +45,7 @@ class Missile(pygame.sprite.Sprite):
     Parte verso destra e a ogni passo vira al massimo di MISSILE_TURN_DEG
     gradi verso il nemico piu' vicino davanti a se' che non ha ancora
     colpito. Ha MISSILE_DAMAGE punti di danno in tutto: il World
-    (`World._missile_hits`) toglie a ogni nemico attraversato i punti che gli
+    (`World._score_ship`, con `World.damage_enemy`) toglie a ogni nemico attraversato i punti che gli
     servono (al massimo quelli rimasti) e lo segna in `hit`; con 0 punti il
     missile sparisce. Sparisce anche fuori schermo o dopo MISSILE_LIFETIME
     passi. Qui c'e' solo il movimento: collisioni e danni sono del World.

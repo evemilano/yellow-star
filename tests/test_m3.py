@@ -219,6 +219,24 @@ def test_gunner_holds_and_fires_telegraphed_aimed_shot():
     assert g.state == "leave" or not g.alive()
 
 
+def test_gunners_on_same_lane_do_not_stack():
+    """Due Gunner sulla stessa quota si fermano affiancati, non sovrapposti."""
+    from src.sim.enemies import GUNNER_HOLD_X, GUNNER_HOLD_STEP
+    world = quiet_world()
+    park_ship(world)
+    a = spawn(world, "gunner", y=120)
+    run(world, 20)
+    b = spawn(world, "gunner", y=120)
+    for _ in range(400):
+        world.step(({},))
+        if a.state == "hold" and b.state == "hold":
+            break
+    assert a.state == b.state == "hold"
+    assert a.fx == SCREEN_WIDTH * GUNNER_HOLD_X
+    assert b.fx == a.fx - GUNNER_HOLD_STEP
+    assert not a.rect.colliderect(b.rect)
+
+
 def test_bulwark_fan_and_guaranteed_drop():
     world = quiet_world()
     park_ship(world, y=12)
