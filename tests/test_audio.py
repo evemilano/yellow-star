@@ -145,11 +145,12 @@ def test_shot_tiers_below_explosions(manifest):
 
 
 def test_shot_tiers_crescendo(manifest):
-    """Dal t1 al t6 la loudness sale di poco, sempre; crescono bassi e bande occupate."""
+    """Dal t1 al t6 la loudness sale a gradini regolari; crescono bassi e bande occupate."""
     import numpy as np
     loud = [_effective_lufs(manifest, ev) for ev in SHOT_TIERS]
-    assert all(b >= a - 0.05 for a, b in zip(loud, loud[1:])), loud
-    assert 1.0 <= loud[-1] - loud[0] <= 4.0, loud
+    # ogni gradino sale di almeno 0.4 LU (0.17 tra t1 e t2 non si sentiva)
+    assert all(b >= a + 0.4 for a, b in zip(loud, loud[1:])), loud
+    assert 2.5 <= loud[-1] - loud[0] <= 4.0, loud
     low, rich = [], []
     for ev in SHOT_TIERS:
         lo, ri = [], []
@@ -378,6 +379,17 @@ def test_burst_of_six_explosions_does_not_clip(tmp_path):
         info = demos.render_explosions(path=str(tmp_path / f"b{seed}.wav"), seed=seed)
         assert info["clipped"] == 0, info
         assert max(info["burst_peaks_db"]) < 0.0, info
+
+
+def test_dense_mix_headroom():
+    """Momento piu' denso (6 esplosioni in 40 ms, bomba, due navi al t6, title):
+    il mixer di SDL non ha limiter, il picco resta sotto -1 dBFS. I seed sono
+    i peggiori su 100 (demos.render_stress)."""
+    from tools.audio import demos
+    for seed in (1071, 1019, 1048):
+        info = demos.render_stress(seed)
+        assert info["clipped"] == 0, (seed, info)
+        assert info["peak_db"] <= -1.0, (seed, info)
 
 
 def test_ducking_recovers():

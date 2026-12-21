@@ -17,7 +17,8 @@ Struttura:
   bomba, scudo rotto, level up) che non devono mai essere rubati dalla
   raffica di spari ed esplosioni. Gli altri 16 sono il pool generico.
 - Bus: volume finale = master * bus (music o sfx) * volume del suono *
-  ducking (solo musica) * pan.
+  ducking (solo musica) * pan * margine del mix (`MIX_HEADROOM_DB`, -3 dB:
+  SDL somma i canali senza limiter).
 - Limiti per suono: istanze contemporanee e intervallo minimo tra due
   avvii; oltre il limite si ruba l'istanza piu' vecchia o si scarta.
 - Varianti: gli eventi con piu' file (`shoot_t1`..`shoot_t6`, `shoot`,
@@ -93,22 +94,23 @@ class SoundDef:
 # dove l'orecchio e' piu' sensibile, l'esplosione ha il corpo sotto gli
 # 800 Hz: a pari RMS lo sparo si sente di piu'.
 # - shoot_t1..t6 (un evento per tier della nave, livelli arma 0-1, 2-3, 4-5,
-#   6-7, 8-9, 10): la loudness K-weighted sale di ~0.4 LU per tier (da
-#   -32.4 a -30.3 LUFS effettivi), cresce il carattere; anche il t6 resta
-#   almeno 6 LU sotto ogni esplosione (test_shot_tiers_below_explosions);
+#   6-7, 8-9, 10): la loudness K-weighted sale di ~0.6 LU per tier, a passi
+#   regolari (da -33.0 a -30.0 LUFS effettivi), e cresce il carattere; con
+#   0.17-0.40 LU tra t1 e t3 il gradino di livello non si sentiva. Anche il
+#   t6 resta almeno 6 LU sotto ogni esplosione (test_shot_tiers_below_explosions);
 # - shoot: alias del tier 1 (compatibilita');
 # - explosion_s/m/l: nemico, elite e asteroide, Bulwark e boss; explosion:
 #   varianti della media (compatibilita').
 _SHOT = dict(max_instances=3, min_interval_ms=45, family="shoot")
 _EXPL = dict(max_instances=4, min_interval_ms=30, family="explosion")
 SOUND_DEFS = {
-    "shoot": SoundDef(volume=0.17, **_SHOT),
-    "shoot_t1": SoundDef(volume=0.17, **_SHOT),
-    "shoot_t2": SoundDef(volume=0.19, **_SHOT),
-    "shoot_t3": SoundDef(volume=0.23, **_SHOT),
-    "shoot_t4": SoundDef(volume=0.21, **_SHOT),
-    "shoot_t5": SoundDef(volume=0.24, **_SHOT),
-    "shoot_t6": SoundDef(volume=0.28, **_SHOT),
+    "shoot": SoundDef(volume=0.158, **_SHOT),
+    "shoot_t1": SoundDef(volume=0.158, **_SHOT),
+    "shoot_t2": SoundDef(volume=0.185, **_SHOT),
+    "shoot_t3": SoundDef(volume=0.230, **_SHOT),
+    "shoot_t4": SoundDef(volume=0.211, **_SHOT),
+    "shoot_t5": SoundDef(volume=0.244, **_SHOT),
+    "shoot_t6": SoundDef(volume=0.289, **_SHOT),
     "explosion": SoundDef(volume=1.0, **_EXPL),
     "explosion_s": SoundDef(volume=0.9, **_EXPL),
     "explosion_m": SoundDef(volume=1.0, **_EXPL),
@@ -137,8 +139,9 @@ DUCK_RELEASE_MS = 700
 # Raffiche: ogni voce della stessa famiglia partita entro la finestra della
 # famiglia abbassa la nuova di STACK_GAIN. Sei esplosioni in 200 ms a volume
 # pieno sommavano a +2.4 dBFS (saturazione di SDL); con 0.6 e il ducking
-# di BURST_DUCK il caso peggiore su 16 raffiche col title sotto e' -0.5 dBFS
-# (tools/audio/demos.py).
+# di BURST_DUCK il caso peggiore su 16 raffiche col title sotto era -0.5 dBFS
+# prima del margine del mix (tools/audio/demos.py); con scenari piu' densi
+# saturava ancora, da qui MIX_HEADROOM_DB.
 # La finestra degli spari resta sotto l'intervallo del fuoco continuo (6
 # colpi al secondo = 167 ms): lo sparo singolo non si abbassa, due navi che
 # sparano insieme si'.
@@ -148,6 +151,14 @@ DEFAULT_STACK_WINDOW_MS = 150
 # dalla terza esplosione ravvicinata la musica fa spazio: con title sotto,
 # sei esplosioni in 200 ms arrivavano a 0 dBFS
 BURST_DUCK = {"explosion": (3, -4.0, 400)}   # famiglia -> (voci, dB, tenuta ms)
+# Margine del mix: il mixer di SDL somma i canali e satura a int16 senza
+# limiter. Gli effetti escono con il picco a -2.6/-2.9 dBFS e la musica a
+# -2.6: con guadagno pieno, su 100 scenari densi (6 esplosioni in 40-200 ms,
+# bomba, fuoco continuo di due navi t6, title sotto) il picco arrivava a
+# +1.7 dBFS (saturazione udibile proprio nelle raffiche). Il margine abbassa
+# tutto il mix allo stesso modo (gli equilibri non cambiano): il caso
+# peggiore scende a -1.3 dBFS (demos.render_stress, test_dense_mix_headroom).
+MIX_HEADROOM_DB = -3.0
 
 
 def stack_gain(recent: int) -> float:
@@ -381,10 +392,11 @@ class AudioManager:
             self._apply_voice_volume(v)
 
     def _sfx_gain(self) -> float:
-        return self.bus["master"] * self.bus["sfx"]
+        return self.bus["master"] * self.bus["sfx"] * _db_to_lin(MIX_HEADROOM_DB)
 
     def _music_gain(self) -> float:
-        return self.bus["master"] * self.bus["music"] * _db_to_lin(self._duck_db)
+        return (self.bus["master"] * self.bus["music"] * _db_to_lin(self._duck_db)
+                * _db_to_lin(MIX_HEADROOM_DB))
 
     def _apply_voice_volume(self, v: _Voice) -> None:
         g = self._sfx_gain()

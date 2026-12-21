@@ -241,6 +241,39 @@ def render_explosions(path: str | None = None, seed: int = 5) -> dict:
     return info
 
 
+STRESS_POOL = ("explosion_s", "explosion_m", "explosion_l", "explosion", "explosion_s",
+               "explosion_m")
+
+
+def render_stress(seed: int, span_s: float = 0.04, path: str | None = None) -> dict:
+    """Momento denso di gioco: 6 esplosioni in `span_s`, bomba, fuoco continuo
+    di due navi al t6 (coop) e title sotto. Ritorna il picco del mix.
+
+    Senza margine del mix (MIX_HEADROOM_DB) su 100 seed il picco arrivava a
+    +1.7 dBFS; con il margine il peggiore dei seed 1000-1099 e' il 1071
+    (-1.3 dBFS), poi 1019 (-2.2) e 1048 (-2.8).
+    """
+    rnd = np.random.default_rng(seed)
+    actions = [(0, lambda am: am.play_music("title", fade_ms=0))]
+    t = 1.0
+    offs = np.sort(rnd.uniform(0.0, span_s, len(STRESS_POOL)))
+    for off, ev in zip(offs, rnd.permutation(STRESS_POOL)):
+        x = float(rnd.uniform(40, 600))
+        actions.append((int((t + off) * 1000), lambda am, ev=str(ev), x=x: am.play(ev, x=x)))
+    bt = t + float(rnd.uniform(-0.1, 0.15))
+    actions.append((int(bt * 1000), lambda am: am.play("bomb")))
+    for k in range(12):
+        actions.append((int((0.5 + k / 6) * 1000), lambda am: am.play("shoot_t6", x=100)))
+        actions.append((int((0.52 + k / 6) * 1000), lambda am: am.play("shoot_t6", x=120)))
+    buf, am = simulate(actions, 3.0)
+    peak = float(np.abs(buf).max())
+    info = {"peak_db": round(20 * np.log10(max(peak, 1e-12)), 2),
+            "clipped": int((np.abs(buf) >= 1.0).sum())}
+    if path:
+        info.update(_finish(buf, path))
+    return info
+
+
 def main() -> int:
     for info in (render_shots(), render_explosions()):
         extra = info.get("burst_peaks_db") or info.get("tier_peaks_db")
