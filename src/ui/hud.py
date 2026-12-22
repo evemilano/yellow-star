@@ -8,8 +8,9 @@ assente). L'HUD non scrive mai nel World.
 
 Disposizione (640x360, griglia di 8 px):
 - alto sinistra: vite e scudo a segmenti; in coop sotto il pannello AI;
-- alto centro: livello (o rank) con barra di avanzamento; la stessa fascia
-  ospita la barra del boss quando c'e';
+- alto centro: livello (o rank, o STAGE n nella campagna) con barra di
+  avanzamento; la stessa fascia ospita la barra del boss quando c'e' (nome,
+  vita, tacche delle soglie di fase, ENRAGED lampeggiante);
 - alto destra: score a 7 cifre con gli zeri attenuati e record;
 - basso sinistra: missili e bombe con il glifo del tasto;
 - basso destra: i 4 potenziamenti con 10 pip di livello;
@@ -58,6 +59,7 @@ class BossHud:
     name: str
     fraction: float     # vita rimasta 0..1
     ticks: tuple = ()   # tacche delle fasi (frazioni)
+    enraged: bool = False
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,7 @@ class HudState:
     demo: bool = False
     tick: int = 0
     flashes: bool = True            # False con i flash ridotti (vignetta fissa)
+    stage: int | None = None        # numero dello stage (campagna)
     extra: dict = field(default_factory=dict)
 
 
@@ -113,9 +116,11 @@ def _boss_state(world):
     hp_max = getattr(boss, "hp_max", None) or getattr(boss, "max_hp", None)
     if not hp_max:
         return None
+    marks = getattr(boss, "phases", None) or getattr(boss, "phase_marks", ()) or ()
     return BossHud(str(getattr(boss, "name", "BOSS")).upper(),
                    max(0.0, min(1.0, hp / hp_max)),
-                   tuple(getattr(boss, "phase_marks", ()) or ()))
+                   tuple(m for m in marks if isinstance(m, (int, float))),
+                   bool(getattr(boss, "enraged", False)))
 
 
 def hud_state(world, hi_score=0, pickup=None, toast=None, recording=False, demo=False,
@@ -127,6 +132,11 @@ def hud_state(world, hi_score=0, pickup=None, toast=None, recording=False, demo=
     lm = world.level_manager
     level = getattr(lm, "level", 1)
     rank = getattr(world, "rank", None)
+    stage = None
+    progress = _level_progress(lm, world.score)
+    if getattr(world, "mode", "endless") == "campaign":
+        stage = getattr(lm, "number", level)
+        progress = getattr(lm, "progress", None)
     ally = None
     if len(world.ships) > 1:
         a = world.ships[1]
@@ -140,7 +150,7 @@ def hud_state(world, hi_score=0, pickup=None, toast=None, recording=False, demo=
         shield_max=up.shield_max,
         level=level,
         rank=int(rank) if isinstance(rank, (int, float)) else level,
-        progress=_level_progress(lm, world.score),
+        progress=progress,
         missiles=p.missiles,
         bombs=p.bombs,
         upgrades=tuple((k, up.levels.get(k, 0)) for k in UPGRADE_KEYS),
@@ -155,6 +165,7 @@ def hud_state(world, hi_score=0, pickup=None, toast=None, recording=False, demo=
         demo=demo,
         tick=world.tick,
         flashes=flashes,
+        stage=stage,
     )
 
 
@@ -232,10 +243,19 @@ class Hud:
             surface.fill(C["n2"], bar)
             surface.fill(C["mg3"], (bar.x, bar.y, int(bar.width * st.boss.fraction), bar.height))
             for t in st.boss.ticks:
-                surface.fill(theme.SHADOW, (bar.x + int(bar.width * t), bar.y, 1, bar.height))
+                tx = bar.x + int(bar.width * t)
+                surface.fill(theme.SHADOW, (tx, bar.y, 1, bar.height))
+                surface.fill(C["n7"], (tx, bar.y - 2, 1, 2))
+                surface.fill(C["n7"], (tx, bar.bottom, 1, 2))
+            if st.boss.enraged and (st.tick // 8) % 2 == 0:
+                T.draw(surface, (bar.right + 4, y0 + 7), S.HUD_ENRAGED, C["rd3"])
         else:
-            label = f"{S.HUD_LEVEL} {st.level}" if st.rank == st.level \
-                else f"{S.HUD_RANK} {st.rank}"
+            if st.stage is not None:
+                label = f"{S.HUD_STAGE} {st.stage}"
+            elif st.rank == st.level:
+                label = f"{S.HUD_LEVEL} {st.level}"
+            else:
+                label = f"{S.HUD_RANK} {st.rank}"
             T.draw(surface, (cx, y0), label, theme.ACCENT, "big", align="center")
             if st.progress is not None:
                 bw = L.g(12)

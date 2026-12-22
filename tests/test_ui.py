@@ -62,7 +62,8 @@ def test_italian_detector_catches_italian():
 @pytest.fixture
 def user_data(monkeypatch, tmp_path):
     """Classifiche, sessioni e genoma in tmp (nessun file dell'utente)."""
-    from src import human_recorder, neat_trainer, scores
+    from src import human_recorder, neat_trainer, save, scores
+    monkeypatch.setattr(save, "SAVE_FILE", str(tmp_path / "save.json"))
     monkeypatch.setattr(scores, "SCORES_FILE", str(tmp_path / "scores.json"))
     monkeypatch.setattr(scores, "SCORES_V1_BACKUP", str(tmp_path / "scores_v1.json"))
     monkeypatch.setattr(human_recorder, "SESSIONS_DIR", str(tmp_path / "human_sessions"))
@@ -98,6 +99,9 @@ EXPECTED_SCENES = {
     "HowToPlayScene", "CreditsScene", "OptionsScene", "AiLabScene", "HowItWorksScene",
     "WatchScene", "PauseScene", "EndlessSetupScene", "GameScene", "ResultsScene",
     "NameEntryScene", "LeaderboardScene",
+    # campagna (M6)
+    "CampaignSelectScene", "StageIntroScene", "CampaignGameScene", "StageClearScene",
+    "ContinueScene", "VictoryScene",
 }
 
 

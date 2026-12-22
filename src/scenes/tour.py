@@ -18,9 +18,11 @@ FRAME_MS = 1000 / 60
 
 
 def redirect_user_data(tmp):
-    """Classifiche, sessioni, genoma e dashboard in `tmp` (niente file utente)."""
-    from src import human_recorder, neat_trainer, scores
+    """Classifiche, sessioni, genoma, salvataggio della campagna in `tmp`
+    (niente file utente)."""
+    from src import human_recorder, neat_trainer, save, scores
     os.makedirs(tmp, exist_ok=True)
+    save.SAVE_FILE = os.path.join(tmp, "save.json")
     scores.SCORES_FILE = os.path.join(tmp, "scores.json")
     scores.SCORES_V1_BACKUP = os.path.join(tmp, "scores_v1.json")
     human_recorder.SESSIONS_DIR = os.path.join(tmp, "human_sessions")
@@ -104,6 +106,150 @@ def play_until_game_over(app, max_steps=60 * 900):
         app.tick(FRAME_MS)
 
 
+def reach_boss(game, max_steps=60 * 30):
+    """Salta al boss dello stage e avanza finche' combatte (ritorna il boss)."""
+    world = game.world
+    world.director.skip_to_boss()
+    for _ in range(max_steps):
+        boss = world.boss
+        if boss is not None and boss.state == "fight":
+            return boss
+        game._advance()
+    raise AssertionError("il boss non e' entrato")
+
+
+def finish_stage(app, max_steps=60 * 30):
+    """Partita della campagna in cima: boss distrutto, fino alla fine stage."""
+    scene = app.scenes.top
+    game = scene.game
+    drive(game, _idle)
+    if not game.stage_cleared and game.world.director.phase not in ("clear", "done"):
+        boss = reach_boss(game)
+        game.player.invincible = True
+        boss.defeat(game.world.ships[0])
+    for _ in range(max_steps):
+        if game.stage_cleared:
+            break
+        game.player.invincible = True
+        game.player.invincible_timer = game.world.now_ms()
+        game._advance()
+    assert game.stage_cleared, "lo stage non finisce dopo il boss"
+    for _ in range(400):
+        if app.scenes.top is not scene:
+            break
+        app.tick(FRAME_MS)
+
+
+def name_entry(app, name="ACE"):
+    expect(app, "NameEntryScene")
+    for ch in name:
+        press(app, inp.UIEvent(inp.TEXT, ch))
+    press(app, inp.PAUSE)
+
+
+def unlock_all_stages():
+    from src.save import CampaignSave, STAGE_COUNT
+    sv = CampaignSave.load()
+    sv.data["unlocked"] = STAGE_COUNT
+    sv.save()
+
+
+def campaign_tour(app):
+    """Campagna: selezione, intro, pausa, boss, fine stage, continue (si' e
+    no), risultati, classifica e, con tutti gli stage sbloccati, la vittoria."""
+    choose(app, "campaign")
+    expect(app, "CampaignSelectScene")
+    press(app, inp.UI_UP)
+    press(app, inp.UI_UP)               # difficolta'
+    press(app, inp.UI_RIGHT)
+    press(app, inp.UI_LEFT)
+    choose(app, "stage_2")              # bloccato: resta la selezione con un toast
+    expect(app, "CampaignSelectScene")
+    choose(app, "stage_1")
+    expect(app, "StageIntroScene")
+    settle(app, 20)
+    press(app, inp.UI_CONFIRM)
+    expect(app, "CampaignGameScene")
+    settle(app, 30)
+    assert app.scenes.top.game.world.mode == "campaign"
+    press(app, inp.PAUSE)
+    expect(app, "PauseScene")
+    press(app, inp.PAUSE)
+    expect(app, "CampaignGameScene")
+    finish_stage(app)
+    expect(app, "StageClearScene")
+    choose(app, "next")
+    expect(app, "StageIntroScene")
+    for _ in range(int(3000 / FRAME_MS)):   # l'intro parte da sola
+        app.tick(FRAME_MS)
+        if top(app) != "StageIntroScene":
+            break
+    expect(app, "CampaignGameScene")
+    assert app.scenes.top.game.stage.number == 2
+    play_until_game_over(app)
+    expect(app, "ContinueScene")
+    choose(app, "yes")
+    expect(app, "CampaignGameScene")
+    game = app.scenes.top.game
+    assert not game.game_over and game.score == 0
+    play_until_game_over(app)
+    expect(app, "ContinueScene")
+    choose(app, "no")
+    expect(app, "ResultsScene")
+    qualifies = app.scenes.top.qualifies
+    press(app, inp.UI_CONFIRM)
+    if qualifies:
+        name_entry(app)
+    expect(app, "LeaderboardScene")
+    choose(app, "again")
+    expect(app, "CampaignSelectScene")
+
+    # Ultimo stage: boss finale, vittoria, risultati
+    unlock_all_stages()
+    press(app, inp.UI_BACK)
+    expect(app, "MainMenuScene")
+    choose(app, "campaign")
+    choose(app, "stage_7")
+    press(app, inp.UI_CONFIRM)
+    expect(app, "CampaignGameScene")
+    finish_stage(app)
+    expect(app, "StageClearScene")
+    choose(app, "next")
+    expect(app, "VictoryScene")
+    settle(app, 30)
+    choose(app, "continue")
+    expect(app, "ResultsScene")
+    qualifies = app.scenes.top.qualifies
+    press(app, inp.UI_CONFIRM)
+    if qualifies:
+        name_entry(app)
+    expect(app, "LeaderboardScene")
+    choose(app, "menu")
+    expect(app, "MainMenuScene")
+
+    # Pausa nella campagna: restart dall'ultimo checkpoint e uscita al menu
+    choose(app, "campaign")
+    expect(app, "CampaignSelectScene")
+    choose(app, "stage_1")
+    press(app, inp.UI_CONFIRM)
+    expect(app, "CampaignGameScene")
+    settle(app, 30)
+    press(app, inp.PAUSE)
+    expect(app, "PauseScene")
+    choose(app, "restart")
+    expect(app, "ConfirmScene")
+    press(app, inp.UI_LEFT)
+    press(app, inp.UI_CONFIRM)
+    expect(app, "CampaignGameScene")
+    assert app.scenes.top.game.world.tick < 30
+    press(app, inp.PAUSE)
+    choose(app, "quit")
+    expect(app, "ConfirmScene")
+    press(app, inp.UI_LEFT)
+    press(app, inp.UI_CONFIRM)
+    expect(app, "MainMenuScene")
+
+
 def tour(app):
     """Giro completo del grafo delle scene (vedi docstring del modulo)."""
     from src.scenes.title import TitleScene
@@ -126,10 +272,8 @@ def tour(app):
     press(app, inp.UI_CONFIRM)
     expect(app, "MainMenuScene")
 
-    # Campaign disattivata: resta il menu con un toast
-    choose(app, "campaign")
-    expect(app, "MainMenuScene")
-    assert app.toasts.items, "nessun motivo per la voce disattivata"
+    # Campagna (M6)
+    campaign_tour(app)
 
     # Pagine semplici: entrano e tornano indietro
     for key, name in (("leaderboards", "LeaderboardsScene"), ("how_to_play", "HowToPlayScene"),

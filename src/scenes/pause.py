@@ -53,6 +53,9 @@ class PauseScene(MenuScene):
         elif key == "restart":
             if self.demo:
                 self._restart()
+            elif getattr(self.game_scene.game, "campaign", False):
+                # campagna: lo stage riparte dall'ultimo checkpoint
+                confirm(app, S.RESTART_STAGE_TITLE, S.RESTART_STAGE_MESSAGE, self._restart)
             else:
                 confirm(app, S.RESTART_TITLE, S.RESTART_MESSAGE, self._restart)
         elif key == "options":

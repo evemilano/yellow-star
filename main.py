@@ -200,6 +200,64 @@ def take_shots(out_dir, seed=3):
     tr.choose(app, "credits")
     shot("16_credits")
     tr.press(app, inp.UI_BACK)
+
+    # Campagna: selezione, intro, stage, avviso e boss con la barra, fine
+    # stage, continue, risultati e vittoria (politica a soglie, vite ricaricate)
+    def drive_policy(game):
+        pin = PolicyInput(threshold_policy, glyph_source=app.input)
+        pin.game = game
+        game.input = pin
+
+    def advance(game, ticks):
+        for _ in range(ticks):
+            if game.game_over or game.stage_cleared:
+                break
+            game.player.lives = max(game.player.lives, 2)
+            game._advance()
+
+    tr.choose(app, "campaign")
+    shot("26_campaign_select")
+    tr.choose(app, "stage_1")
+    shot("27_stage_intro", 70)
+    tr.press(app, inp.UI_CONFIRM)
+    game = app.scenes.top.game
+    drive_policy(game)
+    advance(game, 40 * 60)
+    shot("28_campaign_stage", 12)
+    game.world.director.skip_to_boss()
+    advance(game, 70)
+    shot("29_boss_warning", 12)
+    advance(game, 25 * 60)
+    shot("30_boss_fight", 12)
+    tr.finish_stage(app)
+    shot("31_stage_clear")
+    tr.choose(app, "next")
+    tr.press(app, inp.UI_CONFIRM)
+    tr.play_until_game_over(app)
+    shot("32_continue", 30)
+    tr.choose(app, "no")
+    shot("33_campaign_results")
+    tr.press(app, inp.UI_CONFIRM)
+    if tr.top(app) == "NameEntryScene":
+        tr.name_entry(app)
+    tr.choose(app, "menu")
+    tr.unlock_all_stages()
+    tr.choose(app, "campaign")
+    tr.choose(app, "stage_7")
+    tr.press(app, inp.UI_CONFIRM)
+    game = app.scenes.top.game
+    drive_policy(game)
+    game.world.director.skip_to_boss()
+    advance(game, 30 * 60)
+    shot("34_final_boss", 12)
+    tr.finish_stage(app)
+    tr.choose(app, "next")
+    shot("35_victory", 240)
+    tr.choose(app, "continue")
+    tr.press(app, inp.UI_CONFIRM)
+    if tr.top(app) == "NameEntryScene":
+        tr.name_entry(app)
+    tr.choose(app, "menu")
     tr.choose(app, "ai_lab")
     shot("17_ai_lab_no_genome")
     tr.press(app, inp.UI_BACK)

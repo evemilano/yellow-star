@@ -37,6 +37,34 @@ ENEMY = {
     "bulwark": (38, 30),
 }
 
+# Boss della campagna (src/sim/boss.py, M6): hitbox delle parti per kind.
+# Telai `boss_<telaio>` (scafo) con le parti agganciate `_core` (punto
+# debole) e `_turret` (cannoni; nel serpent i segmenti del corpo); il finale
+# `boss_eclipse`. Le posizioni delle parti rispetto al centro dello scafo sono
+# in src/content/bosses.py. Lo sprite (A4) e' centrato sulla hitbox come per
+# i nemici; finche' manca dall'atlas il renderer usa il segnaposto.
+BOSS = {
+    "boss_frigate": (72, 28),
+    "boss_frigate_core": (12, 12),
+    "boss_frigate_turret": (12, 8),
+    "boss_carrier": (96, 48),
+    "boss_carrier_core": (16, 14),
+    "boss_carrier_turret": (12, 10),
+    "boss_serpent": (30, 20),
+    "boss_serpent_core": (10, 10),
+    "boss_serpent_turret": (20, 16),
+    "boss_fortress": (88, 168),
+    "boss_fortress_core": (20, 20),
+    "boss_fortress_turret": (16, 12),
+    "boss_eclipse": (72, 72),
+    "boss_eclipse_core": (18, 18),
+    "boss_eclipse_turret": (14, 14),
+}
+
+# Laser dei boss: altezza del raggio (la lunghezza va dal cannone al bordo
+# sinistro) e del raggio in fase di avviso (solo disegno, non colpisce)
+BOSS_LASER_H = 10
+
 # Asteroidi per taglia: kind `asteroid_<taglia>` (il renderer aggiunge la
 # forma 0-2). La taglia xl esiste nell'atlas ma l'Endless non la usa
 ASTEROID = {

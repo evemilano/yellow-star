@@ -1,7 +1,8 @@
 """Leaderboards: classifiche locali con schede per modalita' e difficolta'.
 
 Sinistra/destra (o LB/RB) cambiano difficolta', su/giu' la modalita'
-(Solo, Co-op); click sulle schede. La campagna avra' le sue tabelle (M6).
+(Solo, Co-op, Campaign); click sulle schede. La campagna ha le tabelle
+`campaign:<difficolta'>:solo`.
 """
 
 from src import input as inp
@@ -14,7 +15,7 @@ from src.ui import text as T
 from src.ui import theme
 from src.ui.widgets import Tabs
 
-MODES = ("solo", "coop")
+MODES = ("solo", "coop", "campaign")
 DIFFICULTIES = ("easy", "normal", "hard")
 
 
@@ -36,8 +37,10 @@ class LeaderboardsScene(MenuScene):
 
     @property
     def table(self):
-        return scores.table_key("endless", DIFFICULTIES[self.diff_tabs.index],
-                                MODES[self.mode_tabs.index])
+        mode = MODES[self.mode_tabs.index]
+        if mode == "campaign":
+            return scores.table_key("campaign", DIFFICULTIES[self.diff_tabs.index], "solo")
+        return scores.table_key("endless", DIFFICULTIES[self.diff_tabs.index], mode)
 
     def _load(self):
         self.rows = scores.load_scores(self.table)
