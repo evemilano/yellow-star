@@ -32,8 +32,9 @@ import neat
 import pygame
 from settings import FPS
 from src.game_env import GameEnv, OBS_VERSION
-from src.ai.controller import decode_actions
+from src.ai.controller import decode_actions, threshold_policy
 from src.human_recorder import SESSION_VERSION, replay_session, session_is_replayable
+from src.sim.director import RANK_TICKS
 from src.sim.world import RULES_VERSION, NEAR_MISS_DIST
 from src.training_dashboard import TrainingDashboard
 from src.paths import ensure_parent, resource_path, user_path
@@ -74,6 +75,31 @@ HEADLESS_POP_SIZE = 200
 # Con 2 la classifica dei migliori era dominata dal caso (ICC 0.58)
 EPISODES_PER_GENOME = 4
 
+# Partner scriptato: nell'episodio PARTNER_EPISODE (indice nei seed della
+# generazione) la rete gioca come nave 0 con una seconda nave guidata da
+# threshold_policy (src/ai/controller.py), come in coop: i nemici mirano la
+# nave piu' vicina, il partner uccide, raccoglie e muore. La rete in coop e'
+# la nave 1 di un umano: senza questo episodio non avrebbe mai visto
+# un'altra nave. Costo: ~1.5x quel solo episodio (seconda nave e la sua
+# osservazione). La validazione resta in solo (record confrontabile)
+PARTNER_EPISODE = 3
+
+# Successive halving: tutti i genomi giocano i primi HALVING_FIRST_EPISODES
+# seed; solo la meta' migliore (HALVING_KEEP) per fitness media su quei seed
+# gioca gli altri. La fitness di chi si ferma e' la media dei suoi episodi:
+# stimatore non distorto della stessa media (seed i.i.d.), solo piu'
+# rumoroso, e quei genomi sono comunque sotto la mediana. Taglia gli
+# episodi lunghi dei genomi mediocri che sopravvivono senza fare punti; i
+# genomi pessimi li ferma gia' l'early stop. Misurato sulla popolazione
+# della generazione 11 del dry-run di M4 (tutti i genomi su 4 episodi): 23%
+# di passi in meno, nessuno dei 10 migliori per media su 4 episodi tagliato
+# dopo il primo turno. L'episodio col partner rende un po' di piu' (690
+# contro 591 di media: il partner attira il fuoco), un piccolo vantaggio che
+# va solo a chi gioca il secondo turno
+HALVING = True
+HALVING_FIRST_EPISODES = 2
+HALVING_KEEP = 0.5
+
 # Speciazione: numero di specie che il threshold adattivo cerca di mantenere
 # (_check_and_fix_stagnation). Il threshold si calibra sulle distanze della
 # generazione: con un passo fisso del 5% il numero di specie oscillava tra 3
@@ -89,7 +115,7 @@ EARLY_STOP_INTERVAL = int(5 * FPS)   # controlla ogni 5 secondi
 EARLY_STOP_MIN_FRAME = int(6 * FPS)  # non terminare prima di 6 secondi
 EARLY_STOP_MAX_LIVES_LOST = 2  # 2 vite perse su PLAYER_LIVES (3): interrompi
 EARLY_STOP_LIVES_GEN = 10      # nelle prime generazioni non terminare per vite
-EARLY_STOP_IDLE_RATIO = 0.70   # se fermo per il 70% del tempo, interrompi
+EARLY_STOP_IDLE_RATIO = 0.70   # fermo per il 70% del tempo e una vita persa: interrompi
 
 # Imitation bonus: generazione di attivazione, tetto, sessioni usate
 IMITATION_START_GEN = 10
@@ -104,8 +130,10 @@ IMITATION_WEIGHT_CAP = 4.0           # peso = min(tetto, ln(1 + score / 1000))
 # riprendendo un checkpoint di un'altra versione si azzera lo storico di
 # fitness delle specie (vedi NeatTrainer._reset_species_history)
 # 8 (M2, provvisoria): regole v2 a 640x360 (src/sim/world.py RULES_VERSION),
-# near-miss a 30 px; la fitness v8 definitiva arriva con M4
-FITNESS_VERSION = 8
+# near-miss a 30 px. 9 (M4, la "fitness v8 definitiva" del piano): regole v3,
+# osservazione v4, pesi ribilanciati, rank continuo, missili e bombe
+# sprecati, partner scriptato in un episodio su 4, successive halving
+FITNESS_VERSION = 9
 
 # Validazione del best in due fasi, su episodi interi (MAX_FRAMES_PER_EPISODE,
 # niente early stop, niente imitation) con seed fissi fuori dalla serie del
@@ -123,52 +151,82 @@ VALIDATION_SEEDS = tuple(range(10 ** 9, 10 ** 9 + 10))
 CONFIRMATION_SEEDS = tuple(range(10 ** 9 + 1000, 10 ** 9 + 1040))
 
 
-# Peso dei power-up raccolti e del saldo di avvicinamento (fitness v5, prima
-# 50 e 3): lo stesso genoma con arma, scudo e motore al livello 6 fa 10058
-# punti e 122 s invece di 2925 e 52 s (~400-650 punti di partita per livello),
-# ma il premio di 70 per raccolta non si vedeva in episodi di ~50 s e l'AI
-# raccoglieva ~1 power-up a partita contro i 30 dei giocatori umani
-POWERUP_WEIGHT = 250
-PU_APPROACH_WEIGHT = 10
+# Fitness v9 (M4): pesi per episodio. Calibrati sulla threshold_policy della
+# v4 (8 seed, 262 s di media, src/ai/controller.py): uccisioni a proiettile
+# ~5600 (+1600 di precisione), rank ~3400, power-up ~4100 (51 raccolti),
+# bombe ~1400, sopravvivenza ~800, vite perse ~-1100, fermo ~-700: nessun
+# termine domina e un'uccisione vale quanto 4 secondi di sopravvivenza.
+# Con la v8 (x50 per uccisione, +50 x livello^2) le uccisioni valevano 10
+# volte sopravvivenza e rank, e il rank, che sale solo col tempo
+# (1 + t / 25 s), era una scala a gradini di 25 s: ora e' continuo. Le
+# politiche senza schivata (casuale, sempre-sparo) stanno tra -600 e +100
 
-# Componenti di _compute_fitness come li spiega la dashboard: tenerli allineati
-# ai pesi qui sotto. (chiave, nome, peso, descrizione)
+KILL_WEIGHT = 12            # per nemico ucciso a proiettile
+MISSILE_KILL_WEIGHT = 20    # per nemico ucciso da un missile (scarsi: 1 ogni 10 s)
+BOMB_KILL_WEIGHT = 8        # per nemico cancellato da una bomba (uccisioni facili)
+MISSILE_WASTE_WEIGHT = 30   # per missile uscito o esaurito senza colpire nessuno
+BOMB_WASTE_WEIGHT = 100     # per bomba lanciata su uno schermo senza bersagli
+ACCURACY_WEIGHT = 5         # x precisione x uccisioni a proiettile
+SURVIVAL_WEIGHT = 3         # al secondo
+RANK_WEIGHT = 25            # x rank continuo al quadrato (1 + secondi / 25)
+LIFE_WEIGHT = 300           # per vita persa
+POWERUP_WEIGHT = 80         # per potenziamento raccolto
+MISSILE_PICKUP_WEIGHT = 40  # per pickup missili raccolto
+UPGRADE_WEIGHT = 20         # per livello di potenziamento a fine episodio
+SHIELD_HIT_WEIGHT = 10      # per colpo assorbito dallo scudo
+SHIELD_BREAK_WEIGHT = 60    # per scudo distrutto
+IDLE_WEIGHT = 5             # al secondo fermo (lo sfruttamento lo ferma gia' l'early stop)
+DODGE_WEIGHT = 4            # per schivata
+NEAR_MISS_WEIGHT = 1        # per passaggio ravvicinato
+PU_APPROACH_WEIGHT = 10     # al secondo netto di avvicinamento a un power-up
+SHOT_COST = 0.01            # per raffica
+
+# Componenti di _compute_fitness come li mostra la dashboard (in inglese):
+# tenerli allineati ai pesi qui sopra. (chiave, nome, peso, descrizione)
 FITNESS_COMPONENTS = (
-    ('comp_kills', "Uccisioni con i proiettili", "+50 per nemico",
-     "Nemici distrutti dai proiettili."),
-    ('comp_missile_kills', "Uccisioni con i missili", "+50 per nemico",
-     "Nemici distrutti dai missili a ricerca."),
-    ('comp_bomb_kills', "Uccisioni con la bomba", "+50 per nemico",
-     "Nemici cancellati da una bomba."),
-    ('comp_accuracy', "Precisione", "+10 × precisione × uccisioni",
-     "Quota di raffiche andate a segno, moltiplicata per le uccisioni con i proiettili."),
-    ('comp_frames', "Sopravvivenza", "+1,5 al secondo",
-     "Secondi di gioco prima della fine dell'episodio."),
-    ('comp_lives', "Vite perse", "−200 per vita",
-     "Ogni vita persa."),
-    ('comp_level', "Livello raggiunto", "+50 × livello²",
-     "Il livello sale con lo score: premia la progressione nel gioco."),
-    ('comp_powerups', "Potenziamenti raccolti", f"+{POWERUP_WEIGHT} ciascuno",
-     "Power-up di arma, motore o scudo raccolti."),
-    ('comp_missiles', "Missili raccolti", "+30 ciascuno",
-     "Power-up dei missili raccolti."),
-    ('comp_upgrades', "Livelli di potenziamento", "+20 per livello",
-     "Somma dei livelli di arma, motore e scudo raggiunti."),
-    ('comp_shield', "Colpi allo scudo", "−15 per colpo, −120 se si rompe",
-     "Colpi assorbiti dallo scudo e scudi distrutti."),
-    ('comp_idle', "Inattività", "−15 al secondo",
-     "Secondi in cui la nave non si sposta, anche se spinge contro un bordo."),
-    ('comp_dodges', "Schivate", "+5 ciascuna",
-     f"Nemici o asteroidi passati entro {NEAR_MISS_DIST} px e usciti senza colpire."),
-    ('comp_near_misses', "Passaggi ravvicinati", "+3 ciascuno",
-     f"Minacce arrivate entro {NEAR_MISS_DIST} px dalla nave."),
-    ('comp_pu_approach', "Avvicinamento ai power-up", f"+{PU_APPROACH_WEIGHT} al secondo netto",
-     "Saldo dei secondi passati ad avvicinarsi al power-up più vicino (mai negativo)."),
-    ('comp_shoot_penalty', "Raffiche sparate", "−0,01 per raffica",
-     "Piccolo costo per ogni raffica, contro lo sparo continuo inutile."),
-    ('comp_imitation', "Imitazione del giocatore", f"fino a +{IMITATION_MAX_BONUS}",
-     f"Somiglianza con le partite umane migliori oltre il caso (dalla generazione {IMITATION_START_GEN})."),
+    ('comp_kills', "Bullet kills", f"+{KILL_WEIGHT} per enemy",
+     "Enemies destroyed by bullets."),
+    ('comp_missile_kills', "Missile kills", f"+{MISSILE_KILL_WEIGHT} per enemy",
+     "Enemies destroyed by homing missiles."),
+    ('comp_bomb_kills', "Bomb kills", f"+{BOMB_KILL_WEIGHT} per enemy",
+     "Enemies wiped out by a bomb."),
+    ('comp_missile_waste', "Wasted missiles", f"-{MISSILE_WASTE_WEIGHT} each",
+     "Missiles that left the screen or burned out without hitting anything."),
+    ('comp_bomb_waste', "Wasted bombs", f"-{BOMB_WASTE_WEIGHT} each",
+     "Bombs dropped on a screen with no enemies, bullets or asteroids to clear."),
+    ('comp_accuracy', "Accuracy", f"+{ACCURACY_WEIGHT} x accuracy x kills",
+     "Share of bursts that hit, multiplied by the bullet kills."),
+    ('comp_survival', "Survival", f"+{SURVIVAL_WEIGHT} per second",
+     "Seconds played before the end of the episode."),
+    ('comp_rank', "Rank reached", f"+{RANK_WEIGHT} x rank^2",
+     "The Endless rank rises with time (1 + seconds / 25, continuous here): "
+     "rewards lasting into the harder ranks."),
+    ('comp_lives', "Lives lost", f"-{LIFE_WEIGHT} per life",
+     "Each life lost."),
+    ('comp_powerups', "Upgrades collected", f"+{POWERUP_WEIGHT} each",
+     "Weapon, engine, shield or bomb power-ups collected."),
+    ('comp_missiles', "Missiles collected", f"+{MISSILE_PICKUP_WEIGHT} each",
+     "Missile pickups collected."),
+    ('comp_upgrades', "Upgrade levels", f"+{UPGRADE_WEIGHT} per level",
+     "Sum of the upgrade levels held at the end (a lost life costs a weapon level)."),
+    ('comp_shield', "Shield hits",
+     f"-{SHIELD_HIT_WEIGHT} per hit, -{SHIELD_BREAK_WEIGHT} if it breaks",
+     "Hits absorbed by the shield and shields destroyed."),
+    ('comp_idle', "Idling", f"-{IDLE_WEIGHT} per second",
+     "Seconds the ship does not move, even when pushing against an edge."),
+    ('comp_dodges', "Dodges", f"+{DODGE_WEIGHT} each",
+     f"Enemies or asteroids that passed within {NEAR_MISS_DIST} px and left without hitting."),
+    ('comp_near_misses', "Near misses", f"+{NEAR_MISS_WEIGHT} each",
+     f"Threats that came within {NEAR_MISS_DIST} px of the ship."),
+    ('comp_pu_approach', "Approaching power-ups", f"+{PU_APPROACH_WEIGHT} per net second",
+     "Net seconds spent moving towards the nearest power-up (never negative)."),
+    ('comp_shoot_penalty', "Bursts fired", f"-{SHOT_COST} per burst",
+     "Small cost per burst, against pointless constant fire."),
+    ('comp_imitation', "Player imitation", f"up to +{IMITATION_MAX_BONUS}",
+     f"Similarity to the best human runs beyond chance (from generation {IMITATION_START_GEN})."),
 )
+# Componenti calcolati da _compute_fitness (l'imitation lo aggiunge il trainer)
+_GAME_COMPONENTS = tuple(k for k, *_ in FITNESS_COMPONENTS if k != 'comp_imitation')
 
 
 def _compute_fitness(env):
@@ -176,44 +234,50 @@ def _compute_fitness(env):
 
     Funzione top-level (picklable) usata sia dal worker che da _eval_single.
     I termini a tempo sono in secondi di gioco (frame / FPS), quindi i pesi
-    non dipendono da settings.FPS. La fitness e' la somma dei componenti
-    comp_* di env_stats:
+    non dipendono da settings.FPS. La fitness (v9) e' la somma dei componenti
+    comp_* di env_stats (pesi in cima al modulo):
 
-        (uccisioni a proiettile + da missile + da bomba) x 50
-        + accuracy x uccisioni a proiettile x 10
-        + schivate x 5 (passaggi ravvicinati senza collisione)
-        + secondi x 1.5 - vite perse x 200 + livello^2 x 50
-        + power-up x POWERUP_WEIGHT (250) + missili raccolti x 30 + livelli upgrade x 20
-        - colpi allo scudo x 15 - scudi rotti x 120
-        - secondi fermo x 15 + near-miss x 3
-        + saldo netto (>= 0) dei secondi in avvicinamento a un power-up x PU_APPROACH_WEIGHT (10)
+        uccisioni a proiettile x 12 + da missile x 20 + da bomba x 8
+        - missili sprecati x 30 - bombe sprecate x 100
+        + precisione x uccisioni a proiettile x 5
+        + secondi x 3 + 25 x (1 + secondi / 25)^2 (rank continuo)
+        - vite perse x 300
+        + potenziamenti x 80 + pickup missili x 40 + livelli a fine episodio x 20
+        - colpi allo scudo x 10 - scudi rotti x 60
+        - secondi fermo x 5 + schivate x 4 + near-miss x 1
+        + saldo netto (>= 0) dei secondi in avvicinamento a un power-up x 10
         - raffiche x 0.01
 
-    Ritorna (fitness, env_stats).
+    `missiles_wasted` e `bombs_wasted` sono contatori di GameEnv (0 per un
+    oggetto che non li ha). Ritorna (fitness, env_stats).
     """
-    accuracy_bonus = 0.0
-    if env.shots_fired > 0:
-        accuracy = env.shots_hit / env.shots_fired
-        # Solo le uccisioni a proiettile: l'accuracy misura i proiettili
-        accuracy_bonus = accuracy * env.enemies_killed * 10
+    accuracy = env.shots_hit / env.shots_fired if env.shots_fired > 0 else 0.0
+    seconds = env.frame_count / FPS
+    rank = 1.0 + env.frame_count / RANK_TICKS
+    missiles_wasted = getattr(env, 'missiles_wasted', 0)
+    bombs_wasted = getattr(env, 'bombs_wasted', 0)
 
     components = {
-        'comp_kills': env.enemies_killed * 50,
-        'comp_missile_kills': env.missile_kills * 50,
-        'comp_bomb_kills': env.bomb_kills * 50,
-        'comp_dodges': env.dodges * 5,
-        'comp_accuracy': accuracy_bonus,
-        'comp_frames': env.frame_count / FPS * 1.5,
-        'comp_lives': -env.lives_lost * 200,
-        'comp_level': env.level_manager.level ** 2 * 50,
+        'comp_kills': env.enemies_killed * KILL_WEIGHT,
+        'comp_missile_kills': env.missile_kills * MISSILE_KILL_WEIGHT,
+        'comp_bomb_kills': env.bomb_kills * BOMB_KILL_WEIGHT,
+        'comp_missile_waste': -missiles_wasted * MISSILE_WASTE_WEIGHT,
+        'comp_bomb_waste': -bombs_wasted * BOMB_WASTE_WEIGHT,
+        # Solo le uccisioni a proiettile: l'accuracy misura i proiettili
+        'comp_accuracy': accuracy * env.enemies_killed * ACCURACY_WEIGHT,
+        'comp_survival': seconds * SURVIVAL_WEIGHT,
+        'comp_rank': rank * rank * RANK_WEIGHT,
+        'comp_lives': -env.lives_lost * LIFE_WEIGHT,
         'comp_powerups': env.powerups_collected * POWERUP_WEIGHT,
-        'comp_missiles': env.missiles_collected * 30,
-        'comp_upgrades': env.total_upgrade_levels * 20,
-        'comp_shield': -(env.shield_hits * 15 + env.shield_breaks * 120),
-        'comp_idle': -(env.idle_frames / FPS * 15),
-        'comp_near_misses': env.near_misses * 3,
+        'comp_missiles': env.missiles_collected * MISSILE_PICKUP_WEIGHT,
+        'comp_upgrades': env.total_upgrade_levels * UPGRADE_WEIGHT,
+        'comp_shield': -(env.shield_hits * SHIELD_HIT_WEIGHT
+                         + env.shield_breaks * SHIELD_BREAK_WEIGHT),
+        'comp_idle': -(env.idle_frames / FPS * IDLE_WEIGHT),
+        'comp_dodges': env.dodges * DODGE_WEIGHT,
+        'comp_near_misses': env.near_misses * NEAR_MISS_WEIGHT,
         'comp_pu_approach': max(0, env.powerup_approach_frames) / FPS * PU_APPROACH_WEIGHT,
-        'comp_shoot_penalty': -env.shots_fired * 0.01,
+        'comp_shoot_penalty': -env.shots_fired * SHOT_COST,
     }
     # NON clippare a 0: i genomi pessimi devono avere fitness negativa
     fitness = sum(components.values())
@@ -231,10 +295,12 @@ def _compute_fitness(env):
         'missile_kills': env.missile_kills,
         'bomb_kills': env.bomb_kills,
         'dodges': env.dodges,
-        'accuracy': env.shots_hit / max(1, env.shots_fired),
+        'accuracy': accuracy,
         'near_misses': env.near_misses,
         'missiles_fired': env.missiles_fired,
+        'missiles_wasted': missiles_wasted,
         'bombs_used': env.bombs_used,
+        'bombs_wasted': bombs_wasted,
         **components,
     }
 
@@ -248,13 +314,10 @@ def _empty_env_stats():
         'powerups': 0, 'missiles': 0, 'upgrades': 0, 'idle_frames': 0,
         'enemies_killed': 0, 'missile_kills': 0, 'bomb_kills': 0,
         'dodges': 0, 'accuracy': 0, 'near_misses': 0,
-        'missiles_fired': 0, 'bombs_used': 0,
+        'missiles_fired': 0, 'missiles_wasted': 0, 'bombs_used': 0,
+        'bombs_wasted': 0,
     }
-    for key in ('comp_kills', 'comp_missile_kills', 'comp_bomb_kills',
-                'comp_dodges', 'comp_accuracy', 'comp_frames', 'comp_lives',
-                'comp_level', 'comp_powerups', 'comp_missiles', 'comp_upgrades',
-                'comp_shield', 'comp_idle', 'comp_near_misses',
-                'comp_pu_approach', 'comp_shoot_penalty'):
+    for key in _GAME_COMPONENTS:
         stats[key] = 0
     return stats
 
@@ -279,6 +342,9 @@ def _game_stats(s):
         'missiles_fired': s.get('missiles_fired', 0),
         'missiles': s.get('missiles', 0),
         'bombs_used': s.get('bombs_used', 0),
+        'missiles_wasted': s.get('missiles_wasted', 0),
+        'bombs_wasted': s.get('bombs_wasted', 0),
+        'episodes': s.get('episodes', 0),
         'powerups': s.get('powerups', 0),
         'upgrades': s.get('upgrades', 0),
         'idle_pct': s.get('idle_frames', 0) / frames * 100 if frames else 0.0,
@@ -338,6 +404,29 @@ def _generation_seeds(generation):
     return tuple(generation * 1000 + k for k in range(EPISODES_PER_GENOME))
 
 
+def _generation_episodes(generation):
+    """Episodi (seed, partner) della generazione, uguali per tutti i genomi.
+
+    `partner` e' True per l'episodio PARTNER_EPISODE (coop con la nave
+    scriptata). Con HALVING i primi HALVING_FIRST_EPISODES formano il primo
+    turno, giocato da tutti.
+    """
+    return tuple((seed, k == PARTNER_EPISODE)
+                 for k, seed in enumerate(_generation_seeds(generation)))
+
+
+def _halving_rounds(episodes):
+    """Episodi del primo turno (tutti i genomi) e del secondo (la meta' migliore)."""
+    if not HALVING or len(episodes) <= HALVING_FIRST_EPISODES:
+        return episodes, ()
+    return episodes[:HALVING_FIRST_EPISODES], episodes[HALVING_FIRST_EPISODES:]
+
+
+def _halving_keep(n):
+    """Genomi che passano al secondo turno su `n`."""
+    return max(1, int(math.ceil(n * HALVING_KEEP)))
+
+
 def _early_stop(env, frame, generation):
     """Terminazione anticipata dei genomi scarsi (check periodico).
 
@@ -349,8 +438,14 @@ def _early_stop(env, frame, generation):
     # Nelle prime generazioni non terminare per vite perse (servono dati)
     if generation >= EARLY_STOP_LIVES_GEN and env.lives_lost >= EARLY_STOP_MAX_LIVES_LOST:
         return True
-    # Troppo inattivo: fermo (anche premendo contro il bordo) quasi sempre
-    return env.idle_frames / max(1, frame) >= EARLY_STOP_IDLE_RATIO
+    # Fermo (anche premendo contro il bordo) quasi sempre E gia' colpito: chi
+    # resta fermo senza farsi colpire non e' un genoma scarso. La
+    # threshold_policy sta ferma il 90-95% dei primi 10 s e il 60-80% dei
+    # primi 120 s (si muove solo per schivare e allinearsi): con il solo
+    # rapporto veniva fermata a 10 s (fitness ~130 invece di ~10000 a 300 s)
+    # e la selezione premiava il tremolio invece della schivata
+    return (env.lives_lost >= 1
+            and env.idle_frames / max(1, frame) >= EARLY_STOP_IDLE_RATIO)
 
 
 # Decodifica unica degli output della rete (src/ai/controller.py), condivisa
@@ -577,14 +672,16 @@ def _init_worker(imitation_samples=None, imitation_human_freq=None):
         pass
 
 
-def _run_episode(act, seed, max_frames, generation=None):
+def _run_episode(act, seed, max_frames, generation=None, partner=False):
     """Gioca un episodio headless e ritorna (fitness, env_stats).
 
     Con `generation` applica l'early stop del training (_early_stop); con
     None (suite di validazione) l'episodio dura fino al game over o a
-    max_frames, come una partita in coop.
+    max_frames, come una partita in coop. Con `partner` la rete gioca con la
+    nave scriptata (threshold_policy) come nave 1.
     """
-    env = GameEnv(render=False, screen=None)
+    env = GameEnv(render=False, screen=None,
+                  partner=threshold_policy if partner else None)
     obs = env.reset(seed=seed)
     for frame in range(max_frames):
         obs, reward, done = env.step(_decode_actions_static(act(obs)))
@@ -598,33 +695,36 @@ def _run_episode(act, seed, max_frames, generation=None):
 
 
 def _eval_genome_worker(args):
-    """Valuta un singolo genoma in un processo separato (per multiprocessing).
+    """Valuta un genoma su una lista di episodi in un processo del Pool.
 
-    Funzione top-level per essere picklable. Gioca un episodio per ogni seed
-    della generazione. Restituisce (idx, fitness, env_stats, imitation_bonus)
-    per imap_unordered: fitness e statistiche sono la media sugli episodi.
+    Funzione top-level per essere picklable. `episodes` e' una tupla di
+    (seed, partner) (un turno del successive halving); con `imitation` il
+    worker calcola anche l'imitation bonus (una volta per genoma, nel primo
+    turno). Restituisce (idx, [(fitness, env_stats) per episodio],
+    imitation_bonus o None) per imap_unordered.
     """
-    idx, genome, config, max_frames, generation, seeds = args
+    idx, genome, config, max_frames, generation, episodes, imitation = args
 
     try:
         act = compile_network(genome, config)
-        results = [_run_episode(act, seed, max_frames, generation) for seed in seeds]
-        fitness = sum(f for f, _ in results) / len(results)
-        env_stats = _mean_stats([s for _, s in results])
+        results = [_run_episode(act, seed, max_frames, generation, partner)
+                   for seed, partner in episodes]
 
         # Imitation bonus calcolato qui, in parallelo, invece che nel main
-        imitation_bonus = 0.0
-        if _IMITATION_SAMPLES is not None and generation >= IMITATION_START_GEN:
-            imitation_bonus = _imitation_bonus_from_samples(
-                act, _IMITATION_SAMPLES, _IMITATION_HUMAN_FREQ
-            )
-        return idx, fitness, env_stats, imitation_bonus
+        imitation_bonus = None
+        if imitation:
+            imitation_bonus = 0.0
+            if _IMITATION_SAMPLES is not None and generation >= IMITATION_START_GEN:
+                imitation_bonus = _imitation_bonus_from_samples(
+                    act, _IMITATION_SAMPLES, _IMITATION_HUMAN_FREQ
+                )
+        return idx, results, imitation_bonus
     except Exception:
         # Fitness molto negativa per non bloccare il training, ma con traccia
         # in console: un errore sistematico deve essere visibile
         print(f"[worker] valutazione del genoma {getattr(genome, 'key', '?')} "
               f"fallita:\n{traceback.format_exc()}", flush=True)
-        return idx, -10000.0, _empty_env_stats(), 0.0
+        return idx, [(-10000.0, _empty_env_stats())] * len(episodes), 0.0 if imitation else None
 
 
 def _validation_worker(args):
@@ -754,6 +854,8 @@ class NeatTrainer:
         # Fitness accumulata per genome.key dei genomi della generazione
         # corrente: (somma fitness, somma fitness di gioco, generazioni giocate)
         self._fit_hist = {}
+        # Successive halving dell'ultima generazione (dashboard)
+        self._last_halving = None
 
     def train(self, generations=99999, headless=False):
         """Avvia o riprende il training NEAT.
@@ -911,9 +1013,12 @@ class NeatTrainer:
     def _eval_genomes(self, genomes, config):
         """Valuta tutti i genomi della popolazione.
 
-        In modalita' headless usa multiprocessing per parallelizzare. Ogni
-        genoma gioca un episodio per seed della generazione (gli stessi per
-        tutti); a fine generazione i migliori passano dalla validazione.
+        In modalita' headless usa il Pool per parallelizzare. Gli episodi
+        della generazione (seed e partner, gli stessi per tutti i genomi)
+        si giocano in due turni (successive halving, _halving_rounds): il
+        primo per tutti, il secondo per la meta' migliore secondo la media
+        del primo. La fitness di gioco e' la media degli episodi giocati; a
+        fine generazione i migliori passano dalla validazione.
         """
         # Sessioni umane (di norma gia' caricate in train())
         if self._human_sessions_count is None:
@@ -921,50 +1026,43 @@ class NeatTrainer:
 
         self._gen_start_time = time.time()
 
-        total = len(genomes)
-        self._gen_total = total
+        n = len(genomes)
+        self._gen_total = n
         self._gen_rows = []
         render = self.ui is not None and not self._headless
-        game_fitness = {}  # idx -> fitness di gioco (senza imitation)
 
         max_frames = self._get_max_frames()
-        seeds = _generation_seeds(self.generation)
-        self._set_progress('valutazione', 0, total, force=True)
+        episodes = _generation_episodes(self.generation)
+        seeds = tuple(seed for seed, _ in episodes)
+        first, second = _halving_rounds(episodes)
+        keep_n = _halving_keep(n) if second else 0
+        progress = [0, n + keep_n]   # task (genoma x turno) completati, totali
+        results = {idx: [] for idx in range(n)}
+        imitation = {}
+        self._set_progress('valutazione', 0, progress[1], force=True)
 
-        if self._headless:
-            # ── Valutazione PARALLELA (headless, pool persistente) ──
-            worker_args = [
-                (idx, genome, config, max_frames, self.generation, seeds)
-                for idx, (genome_id, genome) in enumerate(genomes)
-            ]
+        self._play_round(genomes, range(n), first, config, max_frames, results,
+                         imitation, progress, render, with_imitation=True)
+        survivors = n
+        if second:
+            # Classifica del primo turno (a parita' l'indice: deterministica)
+            ranked = sorted(range(n), key=lambda i: (
+                -sum(f for f, _ in results[i]) / len(results[i]), i))
+            survivors = keep_n
+            self._play_round(genomes, ranked[:keep_n], second, config, max_frames,
+                             results, imitation, progress, render, with_imitation=False)
+        self._last_halving = {'first': len(first), 'second': len(second),
+                              'survivors': survivors, 'pop': n}
 
-            # imap_unordered: i worker non restano mai idle in attesa
-            # dei genomi piu' lenti — appena uno finisce, parte il successivo
-            completed = 0
-            for idx, fitness, env_stats, imitation_bonus in self._pool.imap_unordered(
-                _eval_genome_worker, worker_args, chunksize=1
-            ):
-                genome_id, genome = genomes[idx]
-                genome.fitness = fitness
-                game_fitness[idx] = fitness
-                self._collect_stats(genome, env_stats, imitation_bonus)
-
-                completed += 1
-                self._set_progress('valutazione', completed, total)
-                # Aggiorna la schermata durante la valutazione
-                if self.ui is not None and (completed % 5 == 0 or completed == total):
-                    self._present_stats()
-                    self._poll_interrupt()
-        else:
-            # ── Valutazione SERIALE (con rendering) ──
-            for idx, (genome_id, genome) in enumerate(genomes):
-                fitness, env_stats = self._eval_single(
-                    genome, config, idx + 1, total, render, seeds, max_frames
-                )
-                genome.fitness = fitness
-                game_fitness[idx] = fitness
-                self._collect_stats(genome, env_stats)
-                self._set_progress('valutazione', idx + 1, total)
+        game_fitness = {}  # idx -> fitness di gioco (senza imitation)
+        for idx, (_genome_id, genome) in enumerate(genomes):
+            res = results[idx]
+            fitness = sum(f for f, _ in res) / len(res)
+            genome.fitness = fitness
+            game_fitness[idx] = fitness
+            stats = _mean_stats([s for _, s in res])
+            stats['episodes'] = len(res)
+            self._collect_stats(genome, stats, imitation.get(idx))
 
         # Fitness media su tutte le generazioni giocate (elite riportate)
         self._average_fitness(genomes, game_fitness)
@@ -991,6 +1089,46 @@ class NeatTrainer:
         # In headless: aggiorna schermata fine generazione
         if self._headless and self.ui is not None:
             self._present_stats()
+
+    def _play_round(self, genomes, indices, episodes, config, max_frames, results,
+                    imitation, progress, render, with_imitation):
+        """Un turno della valutazione: i genomi `indices` giocano `episodes`.
+
+        Aggiunge i risultati per episodio a `results[idx]` e gli imitation
+        bonus calcolati dal worker a `imitation[idx]`; `progress` e' la
+        coppia [completati, totali] dei task della generazione.
+        """
+        if not episodes:
+            return
+        if self._headless:
+            # ── Valutazione PARALLELA (headless, pool persistente) ──
+            worker_args = [
+                (idx, genomes[idx][1], config, max_frames, self.generation, episodes,
+                 with_imitation)
+                for idx in indices
+            ]
+            # imap_unordered: i worker non restano mai idle in attesa
+            # dei genomi piu' lenti — appena uno finisce, parte il successivo
+            for idx, res, bonus in self._pool.imap_unordered(
+                _eval_genome_worker, worker_args, chunksize=1
+            ):
+                results[idx].extend(res)
+                if bonus is not None:
+                    imitation[idx] = bonus
+                progress[0] += 1
+                self._set_progress('valutazione', progress[0], progress[1])
+                # Aggiorna la schermata durante la valutazione
+                if self.ui is not None and (progress[0] % 5 == 0 or progress[0] == progress[1]):
+                    self._present_stats()
+                    self._poll_interrupt()
+        else:
+            # ── Valutazione SERIALE (con rendering) ──
+            for idx in indices:
+                results[idx].extend(self._eval_episodes(
+                    genomes[idx][1], config, idx + 1, len(genomes), render,
+                    episodes, max_frames))
+                progress[0] += 1
+                self._set_progress('valutazione', progress[0], progress[1])
 
     def _average_fitness(self, genomes, game_fitness):
         """Fitness = media di tutte le generazioni giocate dal genoma.
@@ -1246,22 +1384,38 @@ class NeatTrainer:
         })
 
     def _eval_single(self, genome, config, genome_num=0, total=0, render=False,
-                     seeds=None, max_frames=None):
-        """Valuta un genoma giocando un episodio per seed (media come il worker).
+                     seeds=None, max_frames=None, episodes=None):
+        """Valuta un genoma nel processo principale; ritorna (media fitness,
+        env_stats medi) come il worker.
+
+        `episodes`: tupla di (seed, partner); senza, i `seeds` dati (in solo)
+        o gli episodi della generazione. Vedi _eval_episodes.
+        """
+        if episodes is None:
+            episodes = (tuple((s, False) for s in seeds) if seeds is not None
+                        else _generation_episodes(self.generation))
+        results = self._eval_episodes(genome, config, genome_num, total, render,
+                                      episodes, max_frames)
+        fitness = sum(f for f, _ in results) / len(results)
+        return fitness, _mean_stats([s for _, s in results])
+
+    def _eval_episodes(self, genome, config, genome_num, total, render, episodes,
+                       max_frames=None):
+        """Gioca `episodes` ((seed, partner)) e ritorna [(fitness, env_stats)].
 
         Se render=True, mostra le partite sullo schermo in tempo reale.
-        Stesse regole del worker (_run_episode): early stop con _early_stop.
+        Stesse regole del worker (_run_episode): early stop con _early_stop,
+        partner scriptato negli episodi coop.
         """
         act = compile_network(genome, config)
-        if seeds is None:
-            seeds = _generation_seeds(self.generation)
         if max_frames is None:
             max_frames = self._get_max_frames()
         results = []
-        for ep, seed in enumerate(seeds):
+        for ep, (seed, partner) in enumerate(episodes):
             # Con render il GameEnv ascolta gli eventi per gli effetti; il
             # disegno lo fa la ui (screen=None: step non disegna)
-            env = GameEnv(render=render, screen=None)
+            env = GameEnv(render=render, screen=None,
+                          partner=threshold_policy if partner else None)
             obs = env.reset(seed=seed)
 
             for frame in range(max_frames):
@@ -1283,7 +1437,7 @@ class NeatTrainer:
                     self.ui.present({
                         'kind': 'game', 'env': env, 'generation': self.generation + 1,
                         'genome': genome_num, 'total': total, 'episode': ep + 1,
-                        'episodes': len(seeds), 'frame': frame,
+                        'episodes': len(episodes), 'frame': frame,
                         'record': self._record_value(),
                         'sessions': self._human_sessions_count or 0,
                     })
@@ -1294,9 +1448,7 @@ class NeatTrainer:
 
             results.append(_compute_fitness(env))
             env.close()
-
-        fitness = sum(f for f, _ in results) / len(results)
-        return fitness, _mean_stats([s for _, s in results])
+        return results
 
     def _check_and_fix_stagnation(self, config, genomes):
         """Controllo della speciazione: adatta il compatibility threshold.
@@ -1360,6 +1512,10 @@ class NeatTrainer:
             'pop_size': config.pop_size,
             'workers': max(1, multiprocessing.cpu_count() - 1) if self._headless else 1,
             'episodes_per_genome': EPISODES_PER_GENOME,
+            'partner_episode': PARTNER_EPISODE,
+            'halving': HALVING,
+            'halving_first': HALVING_FIRST_EPISODES,
+            'halving_keep_pct': HALVING_KEEP * 100,
             'validation_seeds': len(VALIDATION_SEEDS),
             'confirmation_seeds': len(CONFIRMATION_SEEDS),
             'validation_top_k': VALIDATION_TOP_K,
@@ -1500,6 +1656,7 @@ class NeatTrainer:
             'record_key': getattr(self.best_genome, 'key', None),
             'new_record': self._new_record_this_gen,
             'record_stats': (self._record_info or {}).get('stats'),
+            'halving': self._last_halving,
             'species': {
                 'n': len(species),
                 'threshold': self.config.species_set_config.compatibility_threshold,

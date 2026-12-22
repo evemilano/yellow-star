@@ -1,8 +1,8 @@
 """Stato di una nave del World: Player, armi proprie, timer e contatori."""
 
-import pygame
 from settings import SCREEN_HEIGHT, PLAYER_LIVES, AI_MISSILE_INTERVAL
 from src.player import Player
+from src.sim.sprites import SimGroup
 
 # Posizioni di partenza (px logici): nave 0 (umano o rete in training) e
 # nave 1 (AI in coop)
@@ -38,8 +38,8 @@ class Ship:
         self.missile_interval = 0 if pulse_inputs else AI_MISSILE_INTERVAL
 
         self.player = Player()
-        self.bullets = pygame.sprite.Group()
-        self.missiles = pygame.sprite.Group()
+        self.bullets = SimGroup()
+        self.missiles = SimGroup()
         self.reset()
 
     def reset(self, lives=PLAYER_LIVES):

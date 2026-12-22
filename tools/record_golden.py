@@ -10,6 +10,11 @@ Storia: golden_v2.json (M2, rules v2) e' stato sostituito da golden_v3.json
 con le regole definitive dell'Endless (M3: archetipi con HP, director a
 rank, asteroidi a campi, missile homing, pity, vite extra, difficolta'):
 lo stesso seed da' un'altra partita, quindi RULES_VERSION 3 e nuovo file.
+In M4 (OBS_VERSION 4, 36 valori) il file e' stato rigenerato senza cambiare
+regole: l'hash contiene l'osservazione e la politica a soglie la legge (gioca
+un'altra partita). Le politiche random e shoot non leggono l'osservazione:
+i loro hash calcolati senza l'osservazione (state_repr senza `o=`) e i
+valori finali sono rimasti identici prima e dopo il cambio.
 
 Politiche (nessuna dipende da un genoma: con le regole v2 il genoma v2 non
 e' piu' compatibile e il golden v1 con il genoma congelato e' stato

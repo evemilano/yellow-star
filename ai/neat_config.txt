@@ -6,7 +6,7 @@ reset_on_extinction   = True
 no_fitness_termination = True
 
 [DefaultGenome]
-num_inputs              = 28
+num_inputs              = 36
 num_outputs             = 5
 num_hidden              = 0
 feed_forward            = True

@@ -686,27 +686,34 @@ const totalKills = s => s ? (s.kills || 0) + (s.missile_kills || 0) + (s.bomb_ki
 const recSeeds = st => st.confirmation_seeds ?? st.validation_seeds;
 const speciesTarget = st => st.species_target || [3, 20];
 
-/* Componenti della fitness in inglese (FITNESS_COMPONENTS del trainer e'
-   in italiano): etichetta e spiegazione per chiave, peso tradotto a parole.
-   Un componente nuovo senza voce qui resta col testo del trainer. */
+/* Componenti della fitness in inglese, per chiave: dalla fitness v9
+   FITNESS_COMPONENTS del trainer e' gia' in inglese e queste voci sono le
+   stesse (tenerle allineate); restano le voci dei componenti delle
+   versioni precedenti (v8 e prima, in italiano nello storico) e la
+   traduzione dei pesi a parole per quelle. */
 const COMPONENTS_EN = {
-  comp_kills: ['Bullet kills', 'Enemies destroyed by bullets.'],
-  comp_missile_kills: ['Missile kills', 'Enemies destroyed by missiles.'],
-  comp_bomb_kills: ['Bomb kills', 'Enemies wiped out by a bomb.'],
-  comp_accuracy: ['Accuracy', 'Share of bursts that hit, multiplied by the bullet kills.'],
+  comp_kills: ["Bullet kills", "Enemies destroyed by bullets."],
+  comp_missile_kills: ["Missile kills", "Enemies destroyed by homing missiles."],
+  comp_bomb_kills: ["Bomb kills", "Enemies wiped out by a bomb."],
+  comp_missile_waste: ["Wasted missiles", "Missiles that left the screen or burned out without hitting anything."],
+  comp_bomb_waste: ["Wasted bombs", "Bombs dropped on a screen with no enemies, bullets or asteroids to clear."],
+  comp_accuracy: ["Accuracy", "Share of bursts that hit, multiplied by the bullet kills."],
+  comp_survival: ["Survival", "Seconds played before the end of the episode."],
+  comp_rank: ["Rank reached", "The Endless rank rises with time (1 + seconds / 25, continuous here): rewards lasting into the harder ranks."],
+  comp_lives: ["Lives lost", "Each life lost."],
+  comp_powerups: ["Upgrades collected", "Weapon, engine, shield or bomb power-ups collected."],
+  comp_missiles: ["Missiles collected", "Missile pickups collected."],
+  comp_upgrades: ["Upgrade levels", "Sum of the upgrade levels held at the end (a lost life costs a weapon level)."],
+  comp_shield: ["Shield hits", "Hits absorbed by the shield and shields destroyed."],
+  comp_idle: ["Idling", "Seconds the ship does not move, even when pushing against an edge."],
+  comp_dodges: ["Dodges", "Enemies or asteroids that passed within 30 px and left without hitting."],
+  comp_near_misses: ["Near misses", "Threats that came within 30 px of the ship."],
+  comp_pu_approach: ["Approaching power-ups", "Net seconds spent moving towards the nearest power-up (never negative)."],
+  comp_shoot_penalty: ["Bursts fired", "Small cost per burst, against pointless constant fire."],
+  comp_imitation: ["Player imitation", "Similarity to the best human runs beyond chance (from generation 10)."],
+  // fitness v8 e precedenti
   comp_frames: ['Survival', 'Seconds played before the end of the episode.'],
-  comp_lives: ['Lives lost', 'Each life lost.'],
   comp_level: ['Level reached', 'The level rises with the score: it rewards progress in the game.'],
-  comp_powerups: ['Upgrades collected', 'Weapon, engine or shield power-ups collected.'],
-  comp_missiles: ['Missiles collected', 'Missile pickups collected.'],
-  comp_upgrades: ['Upgrade levels', 'Sum of the weapon, engine and shield levels reached.'],
-  comp_shield: ['Shield hits', 'Hits absorbed by the shield and shields destroyed.'],
-  comp_idle: ['Idling', 'Seconds the ship does not move, even when pushing against an edge.'],
-  comp_dodges: ['Dodges', 'Enemies or asteroids that passed close by and left without hitting.'],
-  comp_near_misses: ['Near misses', 'Threats that came close to the ship.'],
-  comp_pu_approach: ['Approaching power-ups', 'Net seconds spent moving towards the nearest power-up (never negative).'],
-  comp_shoot_penalty: ['Bursts fired', 'Small cost per burst, against pointless constant fire.'],
-  comp_imitation: ['Player imitation', 'Similarity to the best human runs beyond chance.'],
 };
 const WEIGHT_WORDS = [
   [/per nemico/g, 'per enemy'], [/al secondo netto/g, 'per net second'], [/al secondo/g, 'per second'],
@@ -951,7 +958,7 @@ function renderGame(H, D, C, mk) {
   c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, 'top_stats.score'))), 'up', 0);
 
   c = card('c-surv', 'Survival',
-    `Seconds played before the run ends. In training a run ends at the maximum length (dashed), after ${D.static.early_stop_lives} lives lost (from generation ${D.static.early_stop_lives_gen}) or if the ship stands still for ${nf(D.static.early_stop_idle_pct)}% of the time. In validation it plays until the last life.`);
+    `Seconds played before the run ends. In training a run ends at the maximum length (dashed), after ${D.static.early_stop_lives} lives lost (from generation ${D.static.early_stop_lives_gen}) or if the ship stands still for ${nf(D.static.early_stop_idle_pct)}% of the time and has lost a life. In validation it plays until the last life.`);
   lineChart(c.body, {
     height: 240, markers: mk, zero: true, unit: ' s', tipDec: 0, fmt: v => nf(v, 0),
     series: [
@@ -1158,7 +1165,7 @@ function renderGuide(D) {
     ['Species', 'Groups of networks with a similar structure. Each genome competes mostly within its species: a new, barely trained network is not wiped out right away.'],
     ['Compatibility threshold', `How different two networks can be and still share a species. The trainer tunes it by itself to keep between ${speciesTarget(s)[0]} and ${speciesTarget(s)[1]} species: lower when there are fewer, higher when there are more.`],
     ['Stagnation', `Generations since the mean fitness of a species last improved its maximum. At ${s.max_stagnation} the species is removed, except the ${s.species_elitism} best.`],
-    ['Early stop', `In training a run ends early if the ship stands still for ${nf(s.early_stop_idle_pct)}% of the time or, from generation ${s.early_stop_lives_gen}, after ${s.early_stop_lives} lives lost. The maximum length grows from ${s.min_episode_s} to ${s.max_episode_s} s over the first 50 generations.`],
+    ['Early stop', `In training a run ends early if the ship stands still for ${nf(s.early_stop_idle_pct)}% of the time after losing a life or, from generation ${s.early_stop_lives_gen}, after ${s.early_stop_lives} lives lost. The maximum length grows from ${s.min_episode_s} to ${s.max_episode_s} s over the first 50 generations.`],
     ['Imitation', `From generation ${s.imitation_start_gen} each genome gets up to ${s.imitation_max_bonus} points if, in situations recorded from the human player, it picks moves and shots similar to theirs, beyond what chance would give.`],
     ['Trend and rolling mean', 'The rolling mean averages the last 10 generations to remove the swings. The trend badge compares the last 15 generations with the previous 15 and says "stable" when the difference is within the noise.'],
     ['Fitness version', `It changes when the formula, the training game rules or the validation runs change (now v${s.fitness_version}). Values from different versions are not comparable: in the charts the change is marked by a dashed line.`],

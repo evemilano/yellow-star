@@ -6,6 +6,7 @@ non leggono orologi propri.
 """
 
 import pygame
+from src.sim.sprites import SimSprite
 from settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT,
     PLAYER_SPEED, PLAYER_SHOOT_DELAY, PLAYER_LIVES,
@@ -27,7 +28,7 @@ def weapon_tier(level: int) -> int:
     return 1 + max(0, min(MAX_UPGRADE_LEVEL, level))
 
 
-class Player(pygame.sprite.Sprite):
+class Player(SimSprite):
     kind = "ship"
 
     def __init__(self):

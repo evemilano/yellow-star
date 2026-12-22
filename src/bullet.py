@@ -1,11 +1,12 @@
 """Proiettile della nave: solo rect, kind e variant (lo disegna il renderer)."""
 
 import pygame
+from src.sim.sprites import SimSprite
 from settings import SCREEN_WIDTH, BULLET_SPEED
 from src.dims import PLAYER_BULLET
 
 
-class Bullet(pygame.sprite.Sprite):
+class Bullet(SimSprite):
     """Proiettile del giocatore: vola a destra a BULLET_SPEED px per passo.
 
     `tier` e' il tier estetico dell'arma (1-6) al momento dello sparo: lo

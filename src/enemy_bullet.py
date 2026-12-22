@@ -2,11 +2,12 @@
 
 import math
 import pygame
+from src.sim.sprites import SimSprite
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, ENEMY_BULLET_SPEED
 from src.dims import ENEMY_BULLET
 
 
-class EnemyBullet(pygame.sprite.Sprite):
+class EnemyBullet(SimSprite):
     """Proiettile nemico: si muove in linea retta con l'angolo di sparo.
 
     `speed` (px per passo) la decide il World: base per difficolta' e rank,

@@ -1,6 +1,7 @@
 """Power-up droppato dai nemici — 4 categorie di potenziamento."""
 
 import pygame
+from src.sim.sprites import SimSprite
 from settings import SCREEN_HEIGHT, POWERUP_SPEED
 from src.dims import PICKUP
 
@@ -8,7 +9,7 @@ from src.dims import PICKUP
 PTYPES = ("engine", "weapon", "shield", "bomb")
 
 
-class PowerUp(pygame.sprite.Sprite):
+class PowerUp(SimSprite):
     """Power-up droppato da un nemico distrutto (solo rect, kind e variant)."""
 
     def __init__(self, x: int, y: int, ptype: str | None = None, rng=None):
