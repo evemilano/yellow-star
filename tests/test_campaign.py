@@ -590,3 +590,55 @@ def test_parti_dei_boss_allineate_agli_sprite():
             assert any(n.split(":")[0] == kind for n in names), kind
     # lo scafo della fortezza coincide con la sagoma (era 88x168)
     assert dims.BOSS["boss_fortress"] == A.BOSSES["fortress"]["hitbox"]
+
+
+def test_difficulty_grows_stage_after_stage():
+    """Dallo stage 2 in su ogni stage e' piu' duro del precedente, in dati e
+    in quantita' di nemici; lo stage 1 resta il riferimento."""
+    from src.content.stages import STAGES, Wave
+    s1 = STAGES[0]
+    assert (s1.speed, s1.fire, s1.bullet, s1.elite, s1.hp, s1.boss_rate, s1.weapon_cap) == \
+        (1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 5)
+    for a, b in zip(STAGES, STAGES[1:]):
+        for key in ("speed", "fire", "bullet", "elite", "hp", "boss_rate"):
+            assert getattr(b, key) > getattr(a, key), (b.number, key)
+        assert b.weapon_cap >= a.weapon_cap
+        if b.number < 7:                    # il 7 ha un boss al posto di tre ondate
+            na, nb = (sum(e.count for e in s.events if isinstance(e, Wave)) for s in (a, b))
+            assert nb > na, b.number
+
+
+def test_weapon_grows_beyond_level_5_only_in_the_campaign():
+    from src.sim.world import World
+    from src.upgrades import WEAPON_SHOTS, WEAPON_DELAY
+    dps = [sum(d for _y, _vy, d in shots) / delay
+           for shots, delay in zip(WEAPON_SHOTS, WEAPON_DELAY)]
+    assert all(b > a for a, b in zip(dps, dps[1:]))
+    for world, cap in ((World(seed=1), 5), (campaign_world(1), 5), (campaign_world(2), 6),
+                       (campaign_world(6), 10)):
+        up = world.ships[0].player.upgrades
+        while up.upgrade("weapon"):
+            pass
+        assert up.levels["weapon"] == cap and up.is_maxed("weapon")
+        assert world._pick_ptype(world.ships[0]) in up.levels
+
+
+def test_plasma_and_wing_shots():
+    world = campaign_world(6)
+    p = world.ships[0].player
+    p.upgrades.levels["weapon"] = 10
+    world.step([{"shoot": True}])
+    bullets = list(world.ships[0].bullets)
+    assert sum(b.kind == "bullet_plasma" and b.damage == 2 for b in bullets) == 3
+    wings = [b for b in bullets if b.vy]
+    assert len(wings) == 4 and sum(b.vy for b in wings) == 0
+    y0 = {b: b.rect.y for b in wings}
+    for _ in range(20):
+        world.step([{}])
+    assert all((b.rect.y - y0[b]) * b.vy > 0 for b in wings if b.alive())
+    # il plasma toglie 2 punti
+    world.spawn_enemy("bulwark", 180)
+    e = [e for e in world.enemies][-1]
+    hp = e.hp
+    world.damage_enemy(e, 2, "bullet", world.ships[0])
+    assert e.hp == hp - 2

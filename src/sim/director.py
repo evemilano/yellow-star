@@ -33,6 +33,7 @@ import math
 
 from settings import FPS, SCREEN_HEIGHT, ENEMY_BULLET_SPEED, MISSILE_POWERUP_INTERVAL
 from src.missile import MissilePowerUp
+from src.upgrades import MAX_UPGRADE_LEVEL
 from src.sim import patterns
 from src.sim.enemies import ARCHETYPES, SPEED_CAP
 
@@ -141,6 +142,9 @@ class EndlessDirector:
             self.levelup_timer -= dt / fps
 
     # ── parametri del rank ──
+
+    weapon_cap = MAX_UPGRADE_LEVEL
+    hp_mult = 1.0           # vita dei nemici: cresce solo negli stage della campagna
 
     def _cache(self):
         r = min(self.rank, RANK_SOFT_CAP) - 1

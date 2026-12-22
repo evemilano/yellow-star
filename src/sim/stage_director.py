@@ -98,7 +98,7 @@ class Loadout:
         p = ship.player
         up = p.upgrades
         for k in CATEGORIES:
-            up.levels[k] = max(0, min(5, int(self.levels.get(k, 0))))
+            up.levels[k] = max(0, min(up.caps[k], int(self.levels.get(k, 0))))
         if self.lives is not None:
             p.lives = max(1, min(LIVES_CAP, int(self.lives)))
         p.missiles = max(0, int(self.missiles))
@@ -171,6 +171,8 @@ class StageDirector:
         s = self.stage
         diff = self.world.difficulty
         self.speed_mult = s.speed
+        self.hp_mult = s.hp
+        self.weapon_cap = s.weapon_cap
         self.fire_mult = s.fire * diff.fire_rate
         self.bullet_speed = min(SPEED_CAP, ENEMY_BULLET_SPEED * diff.bullet_speed * s.bullet)
         self.elite_chance = min(ELITE_MAX, s.elite + diff.elite_bonus)

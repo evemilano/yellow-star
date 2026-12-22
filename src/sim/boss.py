@@ -505,7 +505,7 @@ class Boss:
         self.attack = None
         self.attack_phase = "idle"
         if cooldown and a is not None:
-            ms = a.cooldown_ms / self._diff().fire_rate
+            ms = a.cooldown_ms / (self._diff().fire_rate * self.world.director.stage.boss_rate)
             if self.enraged:
                 ms *= ENRAGE_COOLDOWN
             self.next_attack = self.age + self._ticks(ms)

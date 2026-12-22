@@ -86,6 +86,11 @@ POWERUP_COLORS = {
 }
 
 
+# Pod della nave: scostamento dal centro (dx, +-dy) e livello dell'arma da
+# cui compaiono (stesse quote delle ali in src/upgrades.py WEAPON_SHOTS)
+POD_SPOTS = ((-2, 18, 6), (-10, 26, 10))
+
+
 class WorldView:
     """Renderer, effetti e HUD di un World (vedi docstring del modulo)."""
 
@@ -360,7 +365,7 @@ class WorldView:
             for m in ship.missiles:
                 app(("missile", m.rect, None, None))
             for b in ship.bullets:
-                app(("bullet_player", b.rect, f"t{b.tier}", None))
+                app((b.kind, b.rect, f"t{b.tier}", None))
         # Laser dei boss: `boss_laser` (variante `warn` durante l'avviso)
         # (in avviso un filo sottile: il segnaposto e' dimensionato sul rect)
         for laser in getattr(world, "boss_hazards", ()):
@@ -379,6 +384,12 @@ class WorldView:
                 variant = "flash"
             frame = 1 if ship.last_vertical < 0 else (2 if ship.last_vertical > 0 else 0)
             app((self.ship_kinds[p.tier], p.rect, variant, frame))
+            # Arma 6-10 (campagna): i pod da cui partono le ali di fuoco
+            for dx, dy, dmin in POD_SPOTS:
+                if p.upgrades.levels["weapon"] >= dmin:
+                    cx, cy = p.rect.centerx + dx, p.rect.centery
+                    app(("ship_pod", (cx, cy - dy, 0, 0), None, None))
+                    app(("ship_pod", (cx, cy + dy, 0, 0), None, None))
         for x, y, start, kind in self.explosions:
             age = tick - start
             per, n = EXPLOSION_ANIM[kind]

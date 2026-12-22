@@ -13,7 +13,7 @@ Disposizione (640x360, griglia di 8 px):
   vita, tacche delle soglie di fase, ENRAGED lampeggiante);
 - alto destra: score a 7 cifre con gli zeri attenuati e record;
 - basso sinistra: missili e bombe con il glifo del tasto;
-- basso destra: i 4 potenziamenti con 10 pip di livello;
+- basso destra: i 4 potenziamenti con un pip per livello (tetto della traccia);
 - testo del pickup che sale vicino alla nave, vignetta rossa all'ultima
   vita, toast (ALLY DOWN), indicatore REC discreto.
 """
@@ -33,7 +33,7 @@ C = pal.COLORS
 
 UPGRADE_KEYS = ("engine", "weapon", "shield", "bomb")
 UPGRADE_COLORS = {"engine": C["gr3"], "weapon": C["or3"], "shield": C["bl3"], "bomb": C["vi3"]}
-UPGRADE_MAX = 10
+UPGRADE_MAX = 5         # pip di una traccia se lo stato non da' il tetto
 PICKUP_RISE_PX = 18
 
 
@@ -87,6 +87,7 @@ class HudState:
     tick: int = 0
     flashes: bool = True            # False con i flash ridotti (vignetta fissa)
     stage: int | None = None        # numero dello stage (campagna)
+    upgrade_caps: dict = field(default_factory=dict)    # traccia -> livello massimo
     extra: dict = field(default_factory=dict)
 
 
@@ -154,6 +155,7 @@ def hud_state(world, hi_score=0, pickup=None, toast=None, recording=False, demo=
         missiles=p.missiles,
         bombs=p.bombs,
         upgrades=tuple((k, up.levels.get(k, 0)) for k in UPGRADE_KEYS),
+        upgrade_caps=dict(up.caps),
         missile_glyph=missile_glyph,
         bomb_glyph=bomb_glyph,
         boss=_boss_state(world),
@@ -297,10 +299,11 @@ class Hud:
             pygame.draw.circle(surface, C["rd3"], (rx + 2, yb + 5), 2)
             T.draw(surface, (rx + 7, yb + 2), S.HUD_REC, theme.DIM)
 
-        # Basso destra: potenziamenti con 10 pip
-        slot = 16 + 3 + UPGRADE_MAX * 3 + L.g(1)
-        x = L.W - L.g(1) - slot * len(st.upgrades) + L.g(1)
+        # Basso destra: potenziamenti, un pip per livello fino al tetto
+        pips = {key: st.upgrade_caps.get(key, UPGRADE_MAX) for key, _lv in st.upgrades}
+        x = L.W - sum(16 + 3 + n * 3 + L.g(1) for n in pips.values())
         for key, lv in st.upgrades:
+            cap = pips[key]
             icon = self.icons[key]
             if lv == 0:
                 icon.set_alpha(90)
@@ -308,10 +311,10 @@ class Hud:
             icon.set_alpha(None)
             px = x + 19
             col = UPGRADE_COLORS[key]
-            for i in range(UPGRADE_MAX):
+            for i in range(cap):
                 r = (px + i * 3, yb + 1 + (0 if i % 2 else 2), 2, 6 if i % 2 else 4)
                 surface.fill(col if i < lv else C["n3"], r)
-            x += slot
+            x += 16 + 3 + cap * 3 + L.g(1)
 
         # Testo del pickup vicino alla nave
         pk = st.pickup

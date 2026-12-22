@@ -110,7 +110,7 @@ from src.dims import ASTEROID
 from src.enemy_bullet import EnemyBullet
 from src.missile import MissilePowerUp
 from src.powerup import PowerUp
-from src.upgrades import CATEGORIES, DROP_WEIGHT, MAX_UPGRADE_LEVEL
+from src.upgrades import CATEGORIES, DROP_WEIGHT
 from src.sim.difficulty import get_difficulty
 from src.sim.director import EndlessDirector, _weighted
 from src.sim.enemies import Enemy
@@ -330,6 +330,8 @@ class World:
         self._missed = False
         self.events.clear()
         self.director.reset()
+        for ship in self.ships:
+            ship.player.upgrades.caps["weapon"] = self.director.weapon_cap
         if self.loadout is not None:
             self.loadout.apply(self)
 
@@ -387,7 +389,7 @@ class World:
         self.enemies.add(Enemy(
             self, kind, y, self.now_ms(), self.rng, elite=elite, side=side,
             speed_mult=d.speed_mult, fire_mult=d.fire_mult,
-            telegraph_mult=self.difficulty.telegraph, x=x,
+            telegraph_mult=self.difficulty.telegraph, x=x, hp_mult=d.hp_mult,
         ))
         self.enemies_spawned += 1
 
@@ -678,8 +680,9 @@ class World:
 
     def _pick_ptype(self, ship):
         """Tipo del drop pesato verso la traccia piu' bassa di `ship`."""
-        levels = (ship if ship is not None else self.ships[0]).player.upgrades.levels
-        return _weighted(self.rng, [(c, DROP_WEIGHT[c] * (MAX_UPGRADE_LEVEL - levels[c] + 1) ** 2)
+        up = (ship if ship is not None else self.ships[0]).player.upgrades
+        levels, caps = up.levels, up.caps
+        return _weighted(self.rng, [(c, DROP_WEIGHT[c] * (caps[c] - levels[c] + 1) ** 2)
                                     for c in CATEGORIES])
 
     def _score_ship(self, ship):
@@ -699,7 +702,7 @@ class World:
                     if enemy.hp > 0:
                         bullet.kill()
                         ship.shots_hit += 1
-                        self.damage_enemy(enemy, 1, 'bullet', ship)
+                        self.damage_enemy(enemy, bullet.damage, 'bullet', ship)
                         break
 
         # Missili: perforanti, ogni nemico attraversato prende i punti che gli
@@ -727,7 +730,7 @@ class World:
                     ast = asts[i]
                     if ast.hp > 0:
                         bullet.kill()
-                        self.damage_asteroid(ast, 1, ship, 'bullet',
+                        self.damage_asteroid(ast, bullet.damage, ship, 'bullet',
                                              at=(bullet.rect.right, bullet.rect.centery))
                         break
 

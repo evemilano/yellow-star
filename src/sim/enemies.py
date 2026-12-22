@@ -108,6 +108,7 @@ class Enemy(SimSprite):
         side: +1/-1 (Diver: verso iniziale in verticale)
         speed_mult: moltiplicatore di velocita' del rank (tetto SPEED_CAP)
         fire_mult: moltiplicatore di cadenza (rank x difficolta')
+        hp_mult: moltiplicatore dei punti vita (stage della campagna, 1 nell'Endless)
         telegraph_mult: moltiplicatore dei telegraph (difficolta')
         x: ascissa del centro (default: appena fuori dal bordo destro)
     """
@@ -117,7 +118,8 @@ class Enemy(SimSprite):
     boss = None
 
     def __init__(self, world, kind, y, now, rng, elite=False, side=1,
-                 speed_mult=1.0, fire_mult=1.0, telegraph_mult=1.0, x=None):
+                 speed_mult=1.0, fire_mult=1.0, telegraph_mult=1.0, x=None,
+                 hp_mult=1.0):
         super().__init__()
         spec = ARCHETYPES[kind]
         self.world = world
@@ -125,7 +127,7 @@ class Enemy(SimSprite):
         self.elite = elite
         self.variant = "elite" if elite else None
         self.points = spec.points
-        self.max_hp = spec.hp * (ELITE_HP_MULT if elite else 1)
+        self.max_hp = max(1, int(spec.hp * hp_mult + 0.5)) * (ELITE_HP_MULT if elite else 1)
         self.hp = self.max_hp
         self.guaranteed_drop = spec.guaranteed_drop
         w, h = ENEMY[kind]

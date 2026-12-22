@@ -20,7 +20,8 @@ _SCREEN_RECT = pygame.Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
 
 
 def weapon_tier(level: int) -> int:
-    """Tier estetico dell'arma (1-6) dal livello weapon (0-5): 1 + livello.
+    """Tier estetico dell'arma (1-6) dal livello weapon: 1 + livello, al
+    massimo 6 (i livelli 6-10 della campagna aggiungono i pod, view.py).
 
     Lo usano renderer (sprite della nave ship_t1..t6, proiettili) e audio
     (shoot_t1..t6). Uguale a assets_src/archetypes.py tier_for_weapon.
@@ -96,8 +97,8 @@ class Player(SimSprite):
             x = self.rect.right + MUZZLE_DX
             cy = self.rect.centery
             tier = self.tier
-            for offset_y in self.upgrades.get_bullet_offsets():
-                bullet_group.add(Bullet(x, cy + offset_y, tier))
+            for offset_y, vy, damage in self.upgrades.shots:
+                bullet_group.add(Bullet(x, cy + offset_y, tier, vy, damage))
             return True
         return False
 

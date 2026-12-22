@@ -23,9 +23,12 @@ stage (`boss`, chiave di src/content/bosses.py) col suo avviso.
 | 7 | ECLIPSE | space | stage_d | HYDRA a meta', ECLIPSE (finale) |
 
 Curva di difficolta' (moltiplicatori dello stage, poi quelli di
-Easy/Normal/Hard di src/sim/difficulty.py): velocita' dei nemici
-1.00 -> 1.24, cadenza 1.0 -> 1.8, velocita' dei proiettili 1.00 -> 1.24,
-quota di elite 0 -> 15%. Lo stage 1 e' scritto a mano (fetta verticale); gli
+Easy/Normal/Hard di src/sim/difficulty.py): tabella `_CURVE`, dallo stage 2
+in su. Crescono velocita', cadenza, proiettili, elite, vita dei nemici (`hp`),
+numero di nemici per ondata (`density`), rinforzi (`_REINFORCEMENTS`), ritmo
+degli attacchi dei boss (`boss_rate`) e, di pari passo, il tetto dell'arma
+(`weapon_cap`, 5 -> 10: src/upgrades.py). Misura: tools/campaign_report.py.
+Lo stage 1 e' scritto a mano (fetta verticale) e fa da riferimento; gli
 altri seguono la stessa coreografia in sei movimenti (apertura, crescita,
 campo, picco, respiro, finale) con gli archetipi del loro bioma.
 
@@ -85,6 +88,9 @@ class Stage:
     fire: float = 1.0
     bullet: float = 1.0
     elite: float = 0.0
+    hp: float = 1.0                     # vita dei nemici (non dei boss)
+    boss_rate: float = 1.0              # ritmo degli attacchi del boss (pause / boss_rate)
+    weapon_cap: int = 5                 # livello massimo dell'arma
     start_loadout: dict = field(default_factory=dict)
 
     @property
@@ -180,7 +186,34 @@ _BEATS = (
     (121, "c", 4, "pincer"), (124, "f", 1, "line"), (127, "b", 4, "stagger"),
     (131, "e", 2, "line"), (134, "a", 6, "line"),
 )
+# Rinforzi: (stage da cui compaiono, secondi, ruolo, numero, formazione), tra
+# una battuta e l'altra
+_REINFORCEMENTS = (
+    (2, 29, "b", 3, "column"), (2, 78, "a", 4, "column"), (2, 119, "b", 3, "column"),
+    (3, 11, "c", 3, "pincer"), (3, 44, "a", 4, "stagger"), (3, 89, "a", 4, "vee"),
+    (3, 129, "c", 4, "pincer"),
+    (4, 22, "a", 5, "vee"), (4, 48, "c", 4, "pincer"), (4, 85, "b", 3, "stagger"),
+    (4, 104, "a", 4, "vee"), (4, 116, "b", 4, "stagger"),
+    (5, 18, "d", 1, "line"), (5, 40, "b", 4, "stagger"), (5, 60, "a", 4, "vee"),
+    (5, 96, "a", 5, "line"), (5, 123, "a", 5, "vee"),
+    (6, 7, "b", 3, "stagger"), (6, 33, "f", 1, "line"), (6, 52, "a", 5, "vee"),
+    (6, 92, "c", 5, "pincer"), (6, 109, "a", 5, "line"), (6, 133, "f", 1, "line"),
+    (7, 15, "e", 2, "line"), (7, 37, "a", 6, "vee"), (7, 65, "d", 2, "stagger"),
+    (7, 99, "b", 5, "stagger"), (7, 113, "c", 6, "pincer"), (7, 126, "d", 3, "line"),
+)
 _FIELD_AT = 54
+# stage -> moltiplicatori della curva di difficolta' (lo stage 1 vale 1 ovunque)
+_CURVE = {
+    2: dict(speed=1.06, fire=1.15, bullet=1.05, elite=0.04, hp=1.5, boss_rate=1.05, weapon_cap=6),
+    3: dict(speed=1.12, fire=1.35, bullet=1.10, elite=0.08, hp=2.0, boss_rate=1.10, weapon_cap=7),
+    4: dict(speed=1.19, fire=1.55, bullet=1.16, elite=0.12, hp=2.5, boss_rate=1.15, weapon_cap=8),
+    5: dict(speed=1.26, fire=1.80, bullet=1.22, elite=0.17, hp=3.0, boss_rate=1.20, weapon_cap=9),
+    6: dict(speed=1.33, fire=2.05, bullet=1.28, elite=0.22, hp=4.0, boss_rate=1.25, weapon_cap=10),
+    7: dict(speed=1.40, fire=2.30, bullet=1.34, elite=0.28, hp=5.0, boss_rate=1.30, weapon_cap=10),
+}
+# stage -> nemici per ondata rispetto alla coreografia
+_DENSITY = {2: 1.25, 3: 1.4, 4: 1.55, 5: 1.7, 6: 1.85, 7: 2.0}
+_COUNT_MAX = 9                          # una `line` da 9 occupa tutta l'altezza
 _DROPS = ((15, "weapon"), (44, "shield"), (68, "weapon"), (98, "bomb"), (119, "engine"))
 _Y_CYCLE = (0.5, 0.3, 0.7, 0.45, 0.25, 0.75, 0.55, 0.35, 0.65)
 
@@ -188,7 +221,8 @@ _Y_CYCLE = (0.5, 0.3, 0.7, 0.45, 0.25, 0.75, 0.55, 0.35, 0.65)
 def _choreography(number, roles, field_spec, extra=(), skip=()):
     """Eventi di uno stage dalla coreografia comune e dai suoi ruoli."""
     events = []
-    for i, (t, role, count, form) in enumerate(_BEATS):
+    beats = _BEATS + tuple(r[1:] for r in _REINFORCEMENTS if number >= r[0])
+    for i, (t, role, count, form) in enumerate(beats):
         if t in skip:
             continue
         kind = roles[role]
@@ -196,6 +230,8 @@ def _choreography(number, roles, field_spec, extra=(), skip=()):
         # Bulwark e Gunner in piu' esemplari solo dove la coreografia lo chiede
         if kind == "bulwark":
             count = 1
+        else:
+            count = min(_COUNT_MAX, int(count * _DENSITY[number] + 0.5))
         events.append(Wave(t, kind, count, form, y))
     events.append(field_spec)
     for k, (t, ptype) in enumerate(_DROPS):
@@ -207,7 +243,7 @@ def _choreography(number, roles, field_spec, extra=(), skip=()):
 def _loadout(n):
     """Potenziamenti di partenza dalla selezione dello stage `n`."""
     k = n - 1
-    return {"weapon": min(4, k), "engine": min(3, k // 2), "shield": min(3, k // 2),
+    return {"weapon": min(9, k + 2), "engine": min(3, k // 2), "shield": min(3, k // 2),
             "bomb": min(2, k // 3), "missiles": min(3, 1 + k // 2)}
 
 
@@ -218,7 +254,7 @@ STAGE_2 = Stage(
     events=_choreography(2, {"a": "drone", "b": "weaver", "c": "diver", "d": "charger",
                              "e": "gunner", "f": "bulwark"},
                          Field(_FIELD_AT, seconds=6, gap=22, sizes=(("s", 0.6), ("m", 0.4)))),
-    speed=1.04, fire=1.1, bullet=1.04, elite=0.0, start_loadout=_loadout(2),
+    start_loadout=_loadout(2), **_CURVE[2],
 )
 
 STAGE_3 = Stage(
@@ -229,7 +265,7 @@ STAGE_3 = Stage(
                              "e": "gunner", "f": "bulwark"},
                          Field(_FIELD_AT, seconds=5, gap=20),
                          extra=(Wave(66, "diver", 4, "pincer", None),)),
-    speed=1.08, fire=1.2, bullet=1.08, elite=0.03, start_loadout=_loadout(3),
+    start_loadout=_loadout(3), **_CURVE[3],
 )
 
 STAGE_4 = Stage(
@@ -242,7 +278,7 @@ STAGE_4 = Stage(
                          Field(_FIELD_AT, seconds=9, gap=16,
                                sizes=(("s", 0.5), ("m", 0.3), ("l", 0.2)), speed=(1.0, 1.8)),
                          extra=(Wave(98, "bulwark", 1, "line", 0.3),)),
-    speed=1.12, fire=1.35, bullet=1.12, elite=0.05, start_loadout=_loadout(4),
+    start_loadout=_loadout(4), **_CURVE[4],
 )
 
 STAGE_5 = Stage(
@@ -255,7 +291,7 @@ STAGE_5 = Stage(
                          Field(_FIELD_AT, seconds=7, gap=14,
                                sizes=(("s", 0.75), ("m", 0.25)), speed=(1.1, 1.9)),
                          extra=(Wave(108, "bulwark", 1, "line", 0.7),)),
-    speed=1.16, fire=1.5, bullet=1.16, elite=0.08, start_loadout=_loadout(5),
+    start_loadout=_loadout(5), **_CURVE[5],
 )
 
 STAGE_6 = Stage(
@@ -267,7 +303,7 @@ STAGE_6 = Stage(
                          Field(_FIELD_AT, seconds=5, gap=20),
                          extra=(Wave(66, "charger", 2, "stagger", 0.4),
                                 Wave(104, "bulwark", 1, "line", 0.5))),
-    speed=1.20, fire=1.65, bullet=1.20, elite=0.12, start_loadout=_loadout(6),
+    start_loadout=_loadout(6), **_CURVE[6],
 )
 
 # Stage 7: la coreografia fino al boss di meta' stage (HYDRA a 72 s), poi il
@@ -282,7 +318,7 @@ STAGE_7 = Stage(
                                sizes=(("s", 0.4), ("m", 0.35), ("l", 0.25)), speed=(1.0, 1.9)),
                          extra=(MidBoss(72, "hydra"),),
                          skip=(73, 76, 80)),
-    speed=1.24, fire=1.8, bullet=1.24, elite=0.15, start_loadout=_loadout(7),
+    start_loadout=_loadout(7), **_CURVE[7],
 )
 
 STAGES = (STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5, STAGE_6, STAGE_7)

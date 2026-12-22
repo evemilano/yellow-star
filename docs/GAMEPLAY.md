@@ -43,7 +43,7 @@ campaign is single player.
 Your ship carries everything from one stage to the next: score, lives,
 upgrade levels, missiles, bombs and shield. Starting from a later stage in
 Campaign Select gives a stage-appropriate loadout instead (stage `n`:
-weapon level `min(4, n-1)`, engine and shield `min(3, (n-1)//2)`, bomb
+weapon level `min(9, n+1)`, engine and shield `min(3, (n-1)//2)`, bomb
 `min(2, (n-1)//3)`, `min(3, 1+(n-1)//2)` missiles, full bombs and shield).
 
 ### Checkpoints and continues
@@ -80,15 +80,39 @@ Each stage fixes its **biome** (the background does not rotate) and its
 music track; the boss fight switches to `boss` (or `boss_final` for the
 Eclipse).
 
-| # | Stage | Biome | Music | Boss | Enemy speed | Fire rate | Bullet speed | Elite share |
-|---|---|---|---|---|---|---|---|---|
-| 1 | MOUNTAIN PASS | mountain | stage_a | HERON FRIGATE | x1.00 | x1.00 | x1.00 | 0% |
-| 2 | OPEN SEA | sea | stage_b | LEVIATHAN | x1.04 | x1.10 | x1.04 | 0% |
-| 3 | DEEP JUNGLE | jungle | stage_a | MAMBA | x1.08 | x1.20 | x1.08 | 3% |
-| 4 | DUNE SEA | desert | stage_c | BASTION | x1.12 | x1.35 | x1.12 | 5% |
-| 5 | FROZEN SHELF | arctic | stage_b | GLACIER FRIGATE | x1.16 | x1.50 | x1.16 | 8% |
-| 6 | NEON CITY | city | stage_c | SKYHOLD | x1.20 | x1.65 | x1.20 | 12% |
-| 7 | ECLIPSE | space | stage_d | HYDRA (mid-stage), ECLIPSE | x1.24 | x1.80 | x1.24 | 15% |
+| # | Stage | Biome | Music | Boss | Enemy speed | Fire rate | Bullet speed | Elite share | Enemy HP | Boss attack pace | Weapon cap |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | MOUNTAIN PASS | mountain | stage_a | HERON FRIGATE | x1.00 | x1.00 | x1.00 | 0% | x1 | x1.00 | 5 |
+| 2 | OPEN SEA | sea | stage_b | LEVIATHAN | x1.06 | x1.15 | x1.05 | 4% | x1.5 | x1.05 | 6 |
+| 3 | DEEP JUNGLE | jungle | stage_a | MAMBA | x1.12 | x1.35 | x1.10 | 8% | x2 | x1.10 | 7 |
+| 4 | DUNE SEA | desert | stage_c | BASTION | x1.19 | x1.55 | x1.16 | 12% | x2.5 | x1.15 | 8 |
+| 5 | FROZEN SHELF | arctic | stage_b | GLACIER FRIGATE | x1.26 | x1.80 | x1.22 | 17% | x3 | x1.20 | 9 |
+| 6 | NEON CITY | city | stage_c | SKYHOLD | x1.33 | x2.05 | x1.28 | 22% | x4 | x1.25 | 10 |
+| 7 | ECLIPSE | space | stage_d | HYDRA (mid-stage), ECLIPSE | x1.40 | x2.30 | x1.34 | 28% | x5 | x1.30 | 10 |
+
+From stage 2 on, waves also get bigger (x1.25 in stage 2 up to x2 in stage 7,
+at most 9 enemies per wave) and every stage adds reinforcement waves between
+the scripted ones, on top of those of the stages before it. Stage 1 is the
+baseline. `tools/campaign_report.py` measures the curve with a scripted pilot.
+
+### Weapon levels 6-10
+
+In the campaign the weapon keeps growing past level 5. The cap rises with the
+stage (last column above); levels 6-10 do not exist in Endless.
+
+| Level | Volley | Delay |
+|---|---|---|
+| 5 | 4 shots | 180 ms |
+| 6 | 4 shots + 2 diagonal wing shots from the pods | 178 ms |
+| 7 | 2 shots + 1 plasma bolt (2 damage) + wings | 174 ms |
+| 8 | 2 shots + 2 plasma bolts + wings | 168 ms |
+| 9 | 3 plasma bolts + wings | 162 ms |
+| 10 | 3 plasma bolts + 4 wing shots (second pair of pods) | 150 ms |
+
+The bolts change colour with the weapon level too: yellow (0-1), cyan (2-3),
+blue (4 and up). Losing a life still costs one weapon level (not on Easy).
+
+### Multipliers and caps
 
 The stage multipliers stack with the difficulty table (Easy, Normal, Hard:
 bullet speed, fire rate, telegraph length, extra elite share, starting
@@ -132,13 +156,13 @@ harder patterns.
 | Boss | Stage | Airframe | HP (Normal) | Phases (HP thresholds) | Weak point |
 |---|---|---|---|---|---|
 | HERON FRIGATE | 1 | frigate | 360 | 2 (50%) | core x2 |
-| LEVIATHAN | 2 | carrier | 800 | 3 (60%, 25%) | hangar core x2 |
-| MAMBA | 3 | serpent | 400 | 2 (50%) | head core x2; body segments absorb shots |
-| BASTION | 4 | fortress | 1000 | 3 (60%, 30%) | core x2 only while open; the wall absorbs shots |
-| GLACIER FRIGATE | 5 | frigate mk2 | 700 | 3 (66%, 33%) | core x2 |
-| SKYHOLD | 6 | carrier mk2 | 1000 | 3 (66%, 33%) | hangar core x2 |
-| HYDRA | 7 (mid) | serpent mk2 | 420 | 2 (50%) | head core x2 |
-| ECLIPSE | 7 (final) | eclipse | 1200 | 3 (66%, 33%) | core x1 / x2 / x3; the shell absorbs shots in phase 1 |
+| LEVIATHAN | 2 | carrier | 950 | 3 (60%, 25%) | hangar core x2 |
+| MAMBA | 3 | serpent | 520 | 2 (50%) | head core x2; body segments absorb shots |
+| BASTION | 4 | fortress | 1500 | 3 (60%, 30%) | core x2 only while open; the wall absorbs shots |
+| GLACIER FRIGATE | 5 | frigate mk2 | 1400 | 3 (66%, 33%) | core x2 |
+| SKYHOLD | 6 | carrier mk2 | 2200 | 3 (66%, 33%) | hangar core x2 |
+| HYDRA | 7 (mid) | serpent mk2 | 950 | 2 (50%) | head core x2 |
+| ECLIPSE | 7 (final) | eclipse | 2400 | 3 (66%, 33%) | core x1 / x2 / x3; the shell absorbs shots in phase 1 |
 
 Boss HP is x0.8 on Easy and x1.2 on Hard.
 

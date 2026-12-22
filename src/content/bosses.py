@@ -164,7 +164,7 @@ HERON = BossDef(
 )
 
 LEVIATHAN = BossDef(
-    key="leviathan", name=S.BOSS_NAMES["leviathan"], frame="carrier", hp=800, points=15000,
+    key="leviathan", name=S.BOSS_NAMES["leviathan"], frame="carrier", hp=950, points=15000,
     thresholds=(0.6, 0.25), home_x=0.82,
     phases=(
         Phase("hover", amp=50, period=500, attacks=(
@@ -191,7 +191,7 @@ LEVIATHAN = BossDef(
 )
 
 MAMBA = BossDef(
-    key="mamba", name=S.BOSS_NAMES["mamba"], frame="serpent", hp=400, points=18000,
+    key="mamba", name=S.BOSS_NAMES["mamba"], frame="serpent", hp=520, points=18000,
     thresholds=(0.5,), home_x=0.70, segment_gap=12,
     phases=(
         Phase("serpent", amp=90, period=900, attacks=(
@@ -213,7 +213,7 @@ MAMBA = BossDef(
 )
 
 BASTION = BossDef(
-    key="bastion", name=S.BOSS_NAMES["bastion"], frame="fortress", hp=1000, points=22000,
+    key="bastion", name=S.BOSS_NAMES["bastion"], frame="fortress", hp=1500, points=22000,
     thresholds=(0.6, 0.3), home_x=0.90,
     phases=(
         Phase("anchor", core_cycle=(180, 120), attacks=(
@@ -245,7 +245,7 @@ BASTION = BossDef(
 )
 
 GLACIER = BossDef(
-    key="glacier", name=S.BOSS_NAMES["glacier"], frame="frigate", variant="mk2", hp=700,
+    key="glacier", name=S.BOSS_NAMES["glacier"], frame="frigate", variant="mk2", hp=1400,
     points=26000, thresholds=(0.66, 0.33),
     phases=(
         Phase("hover", amp=90, period=640, attacks=(
@@ -269,7 +269,7 @@ GLACIER = BossDef(
 )
 
 SKYHOLD = BossDef(
-    key="skyhold", name=S.BOSS_NAMES["skyhold"], frame="carrier", variant="mk2", hp=1000, points=30000,
+    key="skyhold", name=S.BOSS_NAMES["skyhold"], frame="carrier", variant="mk2", hp=2200, points=30000,
     thresholds=(0.66, 0.33), home_x=0.82,
     phases=(
         Phase("hover", amp=70, period=560, attacks=(
@@ -296,7 +296,7 @@ SKYHOLD = BossDef(
 )
 
 HYDRA = BossDef(
-    key="hydra", name=S.BOSS_NAMES["hydra"], frame="serpent", variant="mk2", hp=420, points=26000,
+    key="hydra", name=S.BOSS_NAMES["hydra"], frame="serpent", variant="mk2", hp=950, points=26000,
     thresholds=(0.5,), home_x=0.70, segment_gap=10,
     phases=(
         Phase("serpent", amp=100, period=820, attacks=(
@@ -314,7 +314,7 @@ HYDRA = BossDef(
 )
 
 ECLIPSE = BossDef(
-    key="eclipse", name=S.BOSS_NAMES["eclipse"], frame="eclipse", hp=1200, points=60000,
+    key="eclipse", name=S.BOSS_NAMES["eclipse"], frame="eclipse", hp=2400, points=60000,
     thresholds=(0.66, 0.33), home_x=0.80, final=True,
     phases=(
         # 1: guscio chiuso, cannoni in orbita

@@ -10,13 +10,20 @@ class Bullet(SimSprite):
     """Proiettile del giocatore: vola a destra a BULLET_SPEED px per passo.
 
     `tier` e' il tier estetico dell'arma (1-6) al momento dello sparo: lo
-    legge solo il renderer.
+    legge solo il renderer. `vy` (px per passo) e `damage` cambiano solo coi
+    livelli 6-10 dell'arma (campagna): ali diagonali e plasma da 2 danni
+    (kind `bullet_plasma`, stessa hitbox).
     """
 
     kind = "bullet_player"
 
-    def __init__(self, x: int, y: int, tier: int = 1):
+    def __init__(self, x: int, y: int, tier: int = 1, vy: float = 0.0, damage: int = 1):
         super().__init__()
+        self.vy = vy
+        self.damage = damage
+        self._sub_y = 0.0
+        if damage > 1:
+            self.kind = "bullet_plasma"
         self.rect = pygame.Rect(0, 0, *PLAYER_BULLET)
         self.rect.center = (x, y)
         self.speed = BULLET_SPEED
@@ -29,5 +36,10 @@ class Bullet(SimSprite):
         step = round(mx)
         self._sub_x = mx - step
         self.rect.x += step
+        if self.vy:
+            my = self._sub_y + self.vy * dt
+            step = round(my)
+            self._sub_y = my - step
+            self.rect.y += step
         if self.rect.left > SCREEN_WIDTH:
             self.kill()
