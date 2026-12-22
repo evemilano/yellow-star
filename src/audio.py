@@ -36,6 +36,9 @@ Struttura:
 - Effetti in loop (`SoundDef.loop`, l'allarme dell'ultima vita): suonano
   finche' `stop(evento)` o, con `loop_count` >= 0, per `loop_count + 1` giri
   (l'allarme: 5 giri da 1.6 s, poi tace da solo per non stancare).
+- Pausa: `pause()` sospende tutto; `pause(music_db=PAUSE_MUSIC_DB)` (la
+  pausa della partita) sospende solo gli effetti e lascia la musica
+  attenuata, che torna piena con `resume()`.
 - Suoni d'interfaccia (`SoundDef.ui`): suonano anche col gioco in pausa
   (pause_in va suonato dopo `pause()`, pause_out prima di `resume()` o dopo).
 - Colonna sonora: `MUSIC_BY_SCENE`, `MUSIC_BY_BIOME` e `music_for_biome`
@@ -257,6 +260,11 @@ def music_for_biome(biome: str) -> str:
 DUCK_ATTACK_MS = 60
 DUCK_RELEASE_MS = 700
 
+# Pausa: la musica continua attenuata (`pause(music_db=PAUSE_MUSIC_DB)`),
+# con una rampa di 12 dB in 250 ms in discesa e in risalita
+PAUSE_MUSIC_DB = -12.0
+PAUSE_DIM_DB_PER_MS = 12.0 / 250
+
 # Raffiche: ogni voce della stessa famiglia partita entro la finestra della
 # famiglia abbassa la nuova di STACK_GAIN. Sei esplosioni in 200 ms a volume
 # pieno sommavano a +2.4 dBFS (saturazione di SDL); con 0.6 e il ducking
@@ -464,7 +472,11 @@ class AudioManager:
         self._last_update = None
         self._paused = False
         self._paused_at = 0
-        self.stats = {"played": 0, "dropped": 0, "stolen": 0, "throttled": 0}
+        self._pause_dim = False      # pausa con la musica attenuata (non fermata)
+        self._dim_db = 0.0           # attenuazione attuale della musica in pausa
+        self._dim_target = 0.0
+        self._dim_last = None
+        self.stats ={"played": 0, "dropped": 0, "stolen": 0, "throttled": 0}
         self._load(manifest_path or resource_path(*MANIFEST_REL))
 
     # ── caricamento ──
@@ -516,8 +528,8 @@ class AudioManager:
         return self.bus["master"] * self.bus["sfx"] * _db_to_lin(MIX_HEADROOM_DB)
 
     def _music_gain(self) -> float:
-        return (self.bus["master"] * self.bus["music"] * _db_to_lin(self._duck_db)
-                * _db_to_lin(MIX_HEADROOM_DB))
+        return (self.bus["master"] * self.bus["music"]
+                * _db_to_lin(self._duck_db + self._dim_db) * _db_to_lin(MIX_HEADROOM_DB))
 
     def _apply_voice_volume(self, v: _Voice) -> None:
         g = self._sfx_gain()
@@ -769,29 +781,79 @@ class AudioManager:
             step = dt * 12.0 / DUCK_RELEASE_MS
             self._duck_db = min(target, self._duck_db + step)
 
+    def _update_dim(self, now: int) -> None:
+        """Attenuazione della musica in pausa: rampa lineare verso il target."""
+        last = self._dim_last if self._dim_last is not None else now
+        dt = max(0, now - last)
+        self._dim_last = now
+        target = self._dim_target
+        if self._dim_db == target:
+            return
+        step = dt * PAUSE_DIM_DB_PER_MS
+        if self._dim_db > target:
+            self._dim_db = max(target, self._dim_db - step)
+        else:
+            self._dim_db = min(target, self._dim_db + step)
+
     def update(self, now: int | None = None) -> None:
-        """Da chiamare una volta per frame: fade, ducking e voci finite."""
+        """Da chiamare una volta per frame: fade, ducking e voci finite.
+
+        In pausa piena non fa niente; nella pausa con la musica attenuata
+        (`pause(music_db=...)`) avanzano solo l'attenuazione e i fade dei
+        deck (il ducking resta congelato come le voci).
+        """
         now = self.clock() if now is None else now
         if self._paused:
+            if self._pause_dim:
+                self._update_dim(now)
+                self._apply_music_volume()
             return
         self._update_fades(now)
+        self._update_dim(now)
         self._prune(now)
         self._apply_music_volume()
 
     # ── controllo globale ──
 
-    def pause(self) -> None:
-        """Sospende tutto (menu di pausa); i fade e il ducking si fermano."""
+    def pause(self, music_db: float | None = None) -> None:
+        """Sospende gli effetti (menu di pausa); i fade e il ducking si fermano.
+
+        Con `music_db` (dB, <= 0) la musica non si ferma: continua
+        attenuata di `music_db` (rampa di ~250 ms) e torna piena con
+        `resume()`. Senza, si sospende tutto, musica compresa.
+        """
         if self._paused:
             return
+        now = self.clock()
         self._paused = True
-        self._paused_at = self.clock()
-        self.backend.pause_all()
+        self._paused_at = now
+        if music_db is None:
+            self._pause_dim = False
+            self.backend.pause_all()
+        else:
+            self._pause_dim = True
+            self._dim_last = now
+            self._dim_target = min(0.0, float(music_db))
+            for c in range(NUM_CHANNELS):
+                if c not in MUSIC_DECKS:
+                    self.backend.channel(c).pause()
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    @property
+    def music_dim_db(self) -> float:
+        """Attenuazione attuale della musica per la pausa (0 = piena)."""
+        return self._dim_db
 
     def resume(self) -> None:
         if not self._paused:
             return
         now = self.clock()
+        self._dim_target = 0.0
+        self._dim_last = now
+        self._pause_dim = False
         delta = now - self._paused_at
         # le voci in pausa non avanzano: si sposta la loro fine prevista
         # (non quelle partite durante la pausa, cioe' i suoni d'interfaccia,

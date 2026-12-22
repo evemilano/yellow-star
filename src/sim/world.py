@@ -46,9 +46,11 @@ Tipi (EVENT_TYPES):
     shot_fired       muzzle, nave, {'tier', 'bullets'}
     missile_fired    muzzle, nave, None
     bomb_used        centro nave, nave, {'kills', 'auto'}
-    enemy_hit        centro nemico, nave, {'kind', 'hp'} (colpito, vivo)
+    enemy_hit        centro nemico, nave, {'kind', 'hp', 'cause'} (colpito, vivo)
     enemy_killed     centro nemico, nave o None, {'cause', 'kind', 'elite',
                      'points'}; cause: 'bullet', 'missile', 'bomb', 'ram'
+    enemy_shot       origine del proiettile, None, None (sparo nemico, solo
+                     per i listener: l'audio)
     telegraph_start  centro nemico, None, {'kind', 'tx', 'ty', 'ticks'}:
                      Charger (carica lungo la corsia) e Gunner (colpo mirato
                      verso (tx, ty)) tra `ticks` passi
@@ -127,7 +129,7 @@ SPLIT_VY = 0.55
 
 EVENT_TYPES = (
     'shot_fired', 'missile_fired', 'bomb_used', 'enemy_hit', 'enemy_killed',
-    'telegraph_start', 'asteroid_hit', 'asteroid_destroyed', 'shield_hit',
+    'enemy_shot', 'telegraph_start', 'asteroid_hit', 'asteroid_destroyed', 'shield_hit',
     'shield_break', 'ship_hit', 'weapon_down', 'extra_life', 'ship_eliminated',
     'pickup_collected', 'level_up', 'biome_change', 'hazard_start', 'game_over',
 )
@@ -354,6 +356,7 @@ class World:
         if len(self.enemy_bullets) >= ENEMY_BULLET_CAP:
             return False
         self.enemy_bullets.add(EnemyBullet(x, y, angle, self.director.bullet_speed))
+        self.emit(('enemy_shot', x, y, None, None))
         return True
 
     # ── Passo ──
@@ -551,7 +554,8 @@ class World:
         x, y = enemy.rect.center
         if enemy.hp > 0:
             enemy.hit_tick = self.tick
-            self.emit(('enemy_hit', x, y, idx, {'kind': enemy.kind, 'hp': enemy.hp}))
+            self.emit(('enemy_hit', x, y, idx,
+                       {'kind': enemy.kind, 'hp': enemy.hp, 'cause': cause}))
             return False
         enemy.kill()
         points = enemy.points * (ELITE_POINTS_MULT if enemy.elite else 1) * score_mult

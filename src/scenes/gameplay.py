@@ -24,8 +24,20 @@ GAME_OVER_HOLD_STEPS = 120     # passi di soli effetti prima dei risultati
 
 
 class GameScene(Scene):
-    music = "title"
     mouse = False
+
+    @property
+    def music(self):
+        """Il brano scelto da GameAudio (Endless: quello del bioma corrente),
+        cosi' pausa e opzioni non lo riportano a quello di partenza; '' dopo
+        il game over (musica gia' sfumata)."""
+        game = self.game
+        if game is None:
+            return None
+        audio = game.audio
+        if audio.track:
+            return audio.track
+        return "" if audio.stopped else None
 
     def __init__(self, app, coop=False, difficulty="normal", seed=None, record=None):
         super().__init__(app)

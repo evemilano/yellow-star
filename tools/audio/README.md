@@ -63,7 +63,8 @@ Gli stinger usano un canale dedicato, uno alla volta (`audio.STINGERS`).
 
 ## Eventi del World -> effetti
 
-Eventi esistenti (`world.events`, tuple `(tipo, x, y, nave, dati)`): `x`
+Collegati in `src/sounds.py` (`GameAudio`, S4; test in `tests/test_sounds.py`).
+Eventi del World (`world.events`, tuple `(tipo, x, y, nave, dati)`): `x`
 va passato a `play(..., x=x)` per il pan. `nave == human` e' la nave del
 giocatore, le altre sono l'alleato AI in coop.
 
@@ -72,38 +73,41 @@ giocatore, le altre sono l'alleato AI in coop.
 | `shot_fired` | nave del giocatore | `shoot_t{data['tier']}` |
 | `shot_fired` | nave alleata | `ally_shoot` |
 | `missile_fired` | giocatore / alleata | `missile` / `ally_missile` |
+| `enemy_shot` | sparo nemico (`World.enemy_fire`) | `enemy_shoot` (tenue, 3 varianti, max 4 voci) |
+| `enemy_hit` | colpo non letale del giocatore | `enemy_hit`; `missile_hit` se `data['cause'] == 'missile'` |
 | `enemy_killed` | `cause == 'bullet'` | `explosion_s` (Drone, Weaver, Diver, Charger, Gunner), `explosion_m` (elite), `explosion_l` (Bulwark) |
 | `enemy_killed` | `cause == 'missile'` | `missile_hit` + l'esplosione della taglia |
 | `enemy_killed` | `cause == 'bomb'` | niente (copre `bomb`) |
 | `enemy_killed` | speronamento | il colpo subito (`player_hit` / `shield_hit`) |
-| `asteroid_hit` | colpo non letale | `enemy_hit` |
+| `telegraph_start` | carica del Charger, mira del Gunner | `telegraph` |
+| `asteroid_hit` | colpo non letale del giocatore | `enemy_hit` |
 | `asteroid_destroyed` | | `asteroid_break` |
-| `pickup_collected` | `data['ptype']` | `pickup_engine`, `pickup_weapon`, `pickup_shield`, `pickup_bomb`, `pickup_missile` |
+| `pickup_collected` | giocatore, `data['ptype']` | `pickup_engine`, `pickup_weapon`, `pickup_shield`, `pickup_bomb`, `pickup_missile` |
 | `bomb_used` | | `bomb` |
 | `level_up` | | `level_up` |
+| `biome_change` | Endless | `play_music(music_for_biome(...))` (dissolvenza 1.2 s) |
 | `shield_hit` / `shield_break` | nave del giocatore | `shield_hit` / `shield_break` |
-| `ship_hit` | giocatore, `lives > 1` | `player_hit` |
-| `ship_hit` | giocatore, `lives == 1` | `player_hit` e `play("low_life_alarm")`: due bip ogni 1.6 s per 8 s, poi tace da solo (`loop_count`); non va riarmato a tempo |
-| vita extra / ricarica scudo | giocatore | `stop("low_life_alarm")` se le vite tornano > 1 |
+| `ship_hit` | giocatore, `lives > 0` | `player_hit` |
+| ingresso nell'ultima vita | giocatore (evento `ship_hit` o stato `lives` passato da Game) | `play("low_life_alarm")`: due bip ogni 1.6 s per 8 s, poi tace da solo (`loop_count`); non va riarmato a tempo |
+| `extra_life` | giocatore | `extra_life`; `stop("low_life_alarm")` se le vite tornano > 1 |
 | `ship_eliminated` | nave alleata | `ally_down` |
-| `game_over` | | `stop("low_life_alarm")`, `player_death`, poi lo stinger `game_over` |
+| `game_over` | | `stop("low_life_alarm")`, `player_death`, poi lo stinger `game_over` e `stop_music(1500)` |
+| record superato | stato `score` passato da Game, una volta per partita | `new_record` |
+| `boss_warning` | campagna | stinger `boss_warning` (abbassa la musica) |
+| `boss_spawn` | campagna | `play_music("boss")`, `boss_final` per l'Eclipse |
+| `boss_hit` / `boss_phase` / `boss_death` | campagna | `boss_hit` / `boss_phase` / `boss_death` |
+| `stage_clear` | campagna | `stop_music(600)`, stinger `stage_clear` |
+| `campaign_victory` | campagna | `stop_music(800)`, stinger `victory` |
 
-Eventi da aggiungere col nucleo di M3/M6 (nomi suggeriti):
-
-| Evento futuro | Suono |
-|---|---|
-| sparo nemico (`enemy_shot`) | `enemy_shoot` (tenue, 3 varianti, max 4 voci) |
-| colpo non letale su nemico con HP (`enemy_damaged`) | `enemy_hit` |
-| carica / mira nemica, telegraph del boss (>= 0.5 s) | `telegraph` all'inizio del telegraph |
-| colpo sul boss (`boss_damaged`) | `boss_hit` |
-| cambio di fase (`boss_phase`) | `boss_phase` |
-| morte del boss (`boss_killed`) | `boss_death`, poi `stage_clear` |
-| vita extra (`extra_life`) | `extra_life` |
-| scudo ricaricato (`shield_recharged`) | `shield_recharge` |
+Muti per la nave alleata: colpi subiti, scudo, pickup, vita extra, colpi
+non letali. `shield_recharge` non ha ancora un evento: lo scudo si ricarica
+solo col pickup, che ha il suo suono.
 
 ## Interfaccia -> effetti
 
-I suoni con `SoundDef.ui` suonano anche col gioco in pausa.
+I suoni con `SoundDef.ui` suonano anche col gioco in pausa. Aggancio unico:
+`App.ui_sound(evento)` (src/app.py), sink di `src/ui/widgets.py`
+(`feedback(esito)` per i widget, `ui_back` dalla pila delle scene).
 
 | Azione | Suono |
 |---|---|
@@ -111,7 +115,7 @@ I suoni con `SoundDef.ui` suonano anche col gioco in pausa.
 | conferma, avvio | `ui_accept` |
 | indietro, chiusura | `ui_back` |
 | azione non permessa | `ui_error` |
-| apertura pausa (dopo `pause()`) | `pause_in` |
+| apertura pausa (dopo `pause(music_db=PAUSE_MUSIC_DB)`: musica attenuata, non fermata) | `pause_in` |
 | chiusura pausa (prima o dopo `resume()`) | `pause_out` |
 | lettera nell'inserimento nome | `name_key` |
 | conteggio del punteggio nei Results | `score_tick` (al massimo uno ogni 35 ms) |

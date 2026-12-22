@@ -6,7 +6,7 @@ from src.scenes.common import MenuScene, back_glyph
 from src.ui import layout as L
 from src.ui import text as T
 from src.ui import theme
-from src.ui.widgets import draw_glyph
+from src.ui.widgets import draw_glyph, ui_sound
 
 PICKUPS = ("pickup_weapon", "pickup_engine", "pickup_shield", "pickup_bomb", "pickup_missile")
 
@@ -23,6 +23,7 @@ class _InfoScene(MenuScene):
     def handle(self, action):
         if action in (inp.UI_BACK, inp.UI_CONFIRM) or (
                 isinstance(action, inp.UIEvent) and action.kind == inp.CLICK):
+            ui_sound("ui_back")
             self.on_back()
 
     def hints(self):

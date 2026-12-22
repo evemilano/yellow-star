@@ -90,7 +90,10 @@ class Game:
 
         self.input = input_manager if input_manager is not None else inp.InputManager()
         self.view = view if view is not None else WorldView()
-        self.audio = GameAudio(sound, human=HUMAN_SHIP)
+        # Endless: la musica segue il bioma; le altre modalita' la lasciano
+        # alla scena (e ai brani dei boss)
+        self.audio = GameAudio(sound, human=HUMAN_SHIP,
+                               music="biome" if mode == "endless" else None)
         self.flashes = True     # False con i flash ridotti (vignetta fissa)
 
         # Testo del pickup vicino alla nave (testo, colore, timer in s di gioco)
@@ -165,6 +168,8 @@ class Game:
     def _load_hi_score(self):
         scores = load_scores(self.table)
         self.hi_score = scores[0]["score"] if scores else 0
+        # new_record solo nelle partite che vanno in classifica
+        self.audio.hi_score = 0 if self.demo else self.hi_score
 
     def _start_recording(self):
         """Nuova sessione del recorder con il seed della partita."""
@@ -237,7 +242,8 @@ class Game:
             self.set_paused(True)
 
     def set_paused(self, paused):
-        """Pausa: il World non avanza (timer congelati), audio sospeso."""
+        """Pausa: il World non avanza (timer congelati), effetti sospesi e
+        musica attenuata (pause_in / pause_out)."""
         if paused == self.paused or self.game_over:
             return
         self.paused = paused
@@ -255,7 +261,7 @@ class Game:
         """Fine della sessione (torna al menu): la musica sfuma."""
         self.running = False
         if self.paused:
-            self.audio.resume()
+            self.audio.resume(sound=False)
             self.paused = False
         self.audio.stop_music()
 
@@ -285,7 +291,8 @@ class Game:
 
         # Listener: effetti e renderer, audio, messaggi e hit-stop
         self.view.step(world)
-        self.audio.on_events(world.events)
+        self.audio.on_events(world.events, lives=world.ships[HUMAN_SHIP].player.lives,
+                             score=world.score)
         self._react(world.events)
 
         if done:
@@ -453,7 +460,7 @@ class Game:
         self.game_over = False
         self.game_over_steps = 0
         if self.paused:
-            self.audio.resume()
+            self.audio.resume(sound=False)
         self.paused = False
         self.running = True
         self.hitstop = 0

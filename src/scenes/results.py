@@ -1,8 +1,10 @@
 """Dopo la partita: Results -> Name Entry (solo top 10) -> Leaderboard.
 
-- `ResultsScene`: score, livello, tempo, uccisioni, precisione, vite perse;
+- `ResultsScene`: score (conteggio da 0 in COUNT_MS con score_tick),
+  livello, tempo, uccisioni, precisione, vite perse;
 - `NameEntryScene`: selettore di lettere arcade (su/giu' cambia la
-  lettera, sinistra/destra sposta il cursore, conferma avanza, OK salva),
+  lettera, sinistra/destra sposta il cursore, conferma avanza, OK salva;
+  name_key a ogni lettera, ui_move sul cursore, ui_error sul nome vuoto),
   usabile da gamepad e da tastiera (si puo' anche scrivere il nome); propone
   l'ultimo nome usato (settings.json, profile.last_name);
 - `LeaderboardScene`: la top 10 della tabella con la riga del giocatore
@@ -18,9 +20,10 @@ from src.scenes.common import MenuScene, confirm
 from src.ui import layout as L
 from src.ui import text as T
 from src.ui import theme
-from src.ui.widgets import Button, Menu, Table
+from src.ui.widgets import Button, Menu, Table, ui_sound
 
 NAME_SLOTS = 8
+COUNT_MS = 700          # conteggio del punteggio nei Results
 CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. "
 
 
@@ -55,6 +58,23 @@ class ResultsScene(MenuScene):
         self.qualifies = scores.qualifies(summary["score"], table)
         self.new_record = summary["score"] > 0 and summary["score"] > summary.get("hi_score", 0)
         self.form = Menu([Button(S.RESULTS_CONTINUE, "continue")], L.centered(20, 2, row=31))
+        self.count_ms = 0.0
+
+    @property
+    def shown_score(self):
+        """Punteggio mostrato durante il conteggio (ease-out fino allo score)."""
+        f = min(1.0, self.count_ms / COUNT_MS)
+        return int(round(self.summary["score"] * (1.0 - (1.0 - f) ** 2)))
+
+    def update(self, dt):
+        super().update(dt)
+        if self.count_ms < COUNT_MS:
+            before = self.shown_score
+            self.count_ms += dt
+            # un tick a ogni cambio di cifra (l'AudioManager ne lascia
+            # passare al massimo uno ogni 35 ms)
+            if self.shown_score != before:
+                ui_sound("score_tick")
 
     def on_back(self):
         self._continue()
@@ -80,7 +100,8 @@ class ResultsScene(MenuScene):
         cx = panel.centerx
         T.draw(surface, (cx, panel.y + L.g(1)), mode_label(s), theme.DIM, align="center")
         T.draw(surface, (cx, panel.y + L.g(2) + 4), S.RESULTS_SCORE, theme.MUTED, align="center")
-        T.digits(surface, (cx, panel.y + L.g(4)), s["score"], 7, align="center", scale=2)
+        T.digits(surface, (cx, panel.y + L.g(4)), self.shown_score, 7, align="center",
+                 scale=2)
         if self.new_record:
             T.draw(surface, (cx, panel.y + L.g(7)), S.RESULTS_NEW_RECORD, theme.ACCENT,
                    align="center")
@@ -133,9 +154,16 @@ class NameEntryScene(MenuScene):
 
     def _cycle(self, d):
         if self.cursor >= NAME_SLOTS:
+            ui_sound("ui_error")
             return
         i = CHARSET.index(self.slots[self.cursor])
         self.slots[self.cursor] = CHARSET[(i + d) % len(CHARSET)]
+        ui_sound("name_key")
+
+    def _move_cursor(self, d):
+        cursor = max(0, min(NAME_SLOTS, self.cursor + d))
+        ui_sound("ui_move" if cursor != self.cursor else "ui_error")
+        self.cursor = cursor
 
     def _slot_rects(self):
         w = L.g(3)
@@ -153,9 +181,12 @@ class NameEntryScene(MenuScene):
                 if ch in CHARSET and self.cursor < NAME_SLOTS:
                     self.slots[self.cursor] = ch
                     self.cursor = min(NAME_SLOTS, self.cursor + 1)
+                    ui_sound("name_key")
             elif action.kind in (inp.CLICK, inp.POINT):
                 for i, r in enumerate(self._slot_rects()):
                     if r.collidepoint(action.value):
+                        if i != self.cursor:
+                            ui_sound("ui_move")
                         self.cursor = i
                         if action.kind == inp.CLICK and i == NAME_SLOTS:
                             self.submit()
@@ -165,14 +196,15 @@ class NameEntryScene(MenuScene):
         elif action == inp.UI_DOWN:
             self._cycle(-1)
         elif action == inp.UI_LEFT:
-            self.cursor = max(0, self.cursor - 1)
+            self._move_cursor(-1)
         elif action == inp.UI_RIGHT:
-            self.cursor = min(NAME_SLOTS, self.cursor + 1)
+            self._move_cursor(1)
         elif action == inp.UI_CONFIRM:
             if self.cursor >= NAME_SLOTS:
                 self.submit()
             else:
                 self.cursor += 1
+                ui_sound("ui_move")
         elif action == inp.PAUSE:
             self.submit()
         elif action in (inp.UI_DELETE, inp.UI_BACK):
@@ -180,8 +212,11 @@ class NameEntryScene(MenuScene):
                 if action == inp.UI_BACK:
                     confirm(self.app, S.NAME_DISCARD_TITLE, S.NAME_DISCARD_MESSAGE,
                             self.discard)
+                else:
+                    ui_sound("ui_error")
                 return
             self._erase()
+            ui_sound("ui_back")
 
     def _erase(self):
         """Cancella la lettera sotto il cursore, o se e' vuota quella prima
@@ -201,7 +236,9 @@ class NameEntryScene(MenuScene):
         name = self.name
         if not name:
             self.cursor = 0
+            ui_sound("ui_error")
             return
+        ui_sound("ui_accept")
         app = self.app
         s = self.summary
         rank = scores.save_score(name, s["score"], s["table"])

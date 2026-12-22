@@ -13,6 +13,14 @@ Widget: Button, Toggle, Slider, Choice, BindingRow, Tabs (riga), Form
 (lista verticale di righe etichetta/valore), Menu (lista di pulsanti
 grandi), ConfirmDialog, Table (colonne ad ancore), KeyGlyph
 (`draw_glyph`, `draw_hints`) e Toasts.
+
+Suoni d'interfaccia: un solo aggancio, `set_ui_sound(fn)` (lo imposta
+l'App con `App.ui_sound`). `feedback(esito)` traduce l'esito di un widget
+nel suono: 'moved' e 'changed' -> ui_move (focus, scheda, valore, slider),
+'activate' e 'capture' -> ui_accept, 'blocked' -> ui_error. Form e
+ConfirmDialog lo chiamano da soli; chi usa un widget fuori da un Form (le
+schede di Options) passa l'esito a `feedback`. L'indietro (ui_back) lo
+suona la pila delle scene (src/app.py).
 """
 
 import pygame
@@ -25,6 +33,34 @@ from src.ui import theme
 
 ROW_H = L.g(2)          # riga di un Form: 16 px
 MENU_ROW_H = L.g(2)     # voce di un Menu
+
+
+# ── suoni d'interfaccia ────────────────────────────────────
+
+UI_SOUND_FOR = {"moved": "ui_move", "changed": "ui_move", "activate": "ui_accept",
+                "capture": "ui_accept", "blocked": "ui_error"}
+
+_ui_sound = None
+
+
+def set_ui_sound(fn):
+    """Funzione evento -> None che suona i feedback dei widget (None: muti)."""
+    global _ui_sound
+    _ui_sound = fn
+
+
+def ui_sound(event):
+    if _ui_sound is not None:
+        _ui_sound(event)
+
+
+def feedback(result):
+    """Suona il feedback dell'esito di un widget e lo ritorna invariato."""
+    if result is not None and _ui_sound is not None:
+        event = UI_SOUND_FOR.get(result[0])
+        if event is not None:
+            _ui_sound(event)
+    return result
 
 
 def _is_ui(action, kind):
@@ -444,6 +480,9 @@ class Form:
         return False
 
     def handle(self, action):
+        return feedback(self._handle(action))
+
+    def _handle(self, action):
         if action == inp.UI_UP:
             self.move(-1)
             return ("moved", self.focused.key if self.focused else None)
@@ -510,17 +549,24 @@ class ConfirmDialog:
     def handle(self, action):
         if action in (inp.UI_LEFT, inp.UI_RIGHT):
             self.focus = 1 - self.focus
+            ui_sound("ui_move")
             return None
         if action == inp.UI_CONFIRM:
+            ui_sound("ui_accept" if self.buttons[self.focus].key == "yes" else "ui_back")
             return ("activate", self.buttons[self.focus].key)
         if action in (inp.UI_BACK, inp.PAUSE):
+            ui_sound("ui_back")
             return ("activate", "no")
         if isinstance(action, inp.UIEvent) and action.kind in (inp.POINT, inp.CLICK):
             for i, b in enumerate(self.buttons):
                 if b.rect.collidepoint(action.value):
+                    moved = i != self.focus
                     self.focus = i
                     if action.kind == inp.CLICK:
+                        ui_sound("ui_accept" if b.key == "yes" else "ui_back")
                         return ("activate", b.key)
+                    if moved:
+                        ui_sound("ui_move")
         return None
 
     def draw(self, surface):
