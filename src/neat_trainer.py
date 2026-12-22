@@ -115,7 +115,7 @@ EARLY_STOP_INTERVAL = int(5 * FPS)   # controlla ogni 5 secondi
 EARLY_STOP_MIN_FRAME = int(6 * FPS)  # non terminare prima di 6 secondi
 EARLY_STOP_MAX_LIVES_LOST = 2  # 2 vite perse su PLAYER_LIVES (3): interrompi
 EARLY_STOP_LIVES_GEN = 10      # nelle prime generazioni non terminare per vite
-EARLY_STOP_IDLE_RATIO = 0.70   # se fermo per il 70% del tempo, interrompi
+EARLY_STOP_IDLE_RATIO = 0.70   # fermo per il 70% del tempo e una vita persa: interrompi
 
 # Imitation bonus: generazione di attivazione, tetto, sessioni usate
 IMITATION_START_GEN = 10
@@ -438,8 +438,14 @@ def _early_stop(env, frame, generation):
     # Nelle prime generazioni non terminare per vite perse (servono dati)
     if generation >= EARLY_STOP_LIVES_GEN and env.lives_lost >= EARLY_STOP_MAX_LIVES_LOST:
         return True
-    # Troppo inattivo: fermo (anche premendo contro il bordo) quasi sempre
-    return env.idle_frames / max(1, frame) >= EARLY_STOP_IDLE_RATIO
+    # Fermo (anche premendo contro il bordo) quasi sempre E gia' colpito: chi
+    # resta fermo senza farsi colpire non e' un genoma scarso. La
+    # threshold_policy sta ferma il 90-95% dei primi 10 s e il 60-80% dei
+    # primi 120 s (si muove solo per schivare e allinearsi): con il solo
+    # rapporto veniva fermata a 10 s (fitness ~130 invece di ~10000 a 300 s)
+    # e la selezione premiava il tremolio invece della schivata
+    return (env.lives_lost >= 1
+            and env.idle_frames / max(1, frame) >= EARLY_STOP_IDLE_RATIO)
 
 
 # Decodifica unica degli output della rete (src/ai/controller.py), condivisa

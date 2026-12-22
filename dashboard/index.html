@@ -958,7 +958,7 @@ function renderGame(H, D, C, mk) {
   c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, 'top_stats.score'))), 'up', 0);
 
   c = card('c-surv', 'Survival',
-    `Seconds played before the run ends. In training a run ends at the maximum length (dashed), after ${D.static.early_stop_lives} lives lost (from generation ${D.static.early_stop_lives_gen}) or if the ship stands still for ${nf(D.static.early_stop_idle_pct)}% of the time. In validation it plays until the last life.`);
+    `Seconds played before the run ends. In training a run ends at the maximum length (dashed), after ${D.static.early_stop_lives} lives lost (from generation ${D.static.early_stop_lives_gen}) or if the ship stands still for ${nf(D.static.early_stop_idle_pct)}% of the time and has lost a life. In validation it plays until the last life.`);
   lineChart(c.body, {
     height: 240, markers: mk, zero: true, unit: ' s', tipDec: 0, fmt: v => nf(v, 0),
     series: [
@@ -1165,7 +1165,7 @@ function renderGuide(D) {
     ['Species', 'Groups of networks with a similar structure. Each genome competes mostly within its species: a new, barely trained network is not wiped out right away.'],
     ['Compatibility threshold', `How different two networks can be and still share a species. The trainer tunes it by itself to keep between ${speciesTarget(s)[0]} and ${speciesTarget(s)[1]} species: lower when there are fewer, higher when there are more.`],
     ['Stagnation', `Generations since the mean fitness of a species last improved its maximum. At ${s.max_stagnation} the species is removed, except the ${s.species_elitism} best.`],
-    ['Early stop', `In training a run ends early if the ship stands still for ${nf(s.early_stop_idle_pct)}% of the time or, from generation ${s.early_stop_lives_gen}, after ${s.early_stop_lives} lives lost. The maximum length grows from ${s.min_episode_s} to ${s.max_episode_s} s over the first 50 generations.`],
+    ['Early stop', `In training a run ends early if the ship stands still for ${nf(s.early_stop_idle_pct)}% of the time after losing a life or, from generation ${s.early_stop_lives_gen}, after ${s.early_stop_lives} lives lost. The maximum length grows from ${s.min_episode_s} to ${s.max_episode_s} s over the first 50 generations.`],
     ['Imitation', `From generation ${s.imitation_start_gen} each genome gets up to ${s.imitation_max_bonus} points if, in situations recorded from the human player, it picks moves and shots similar to theirs, beyond what chance would give.`],
     ['Trend and rolling mean', 'The rolling mean averages the last 10 generations to remove the swings. The trend badge compares the last 15 generations with the previous 15 and says "stable" when the difference is within the noise.'],
     ['Fitness version', `It changes when the formula, the training game rules or the validation runs change (now v${s.fitness_version}). Values from different versions are not comparable: in the charts the change is marked by a dashed line.`],

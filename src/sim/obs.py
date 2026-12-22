@@ -344,13 +344,15 @@ def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
                             if value > targets[k]:
                                 targets[k] = value
         # Telegraph in corso verso la nave
+        # (getattr: un nemico di un altro tipo, come un boss della campagna,
+        # puo' avere telegraph_until senza age o aim_point)
         until = getattr(e, 'telegraph_until', -1)
-        if until >= 0 and e.age < until:
+        if until >= 0 and getattr(e, 'age', until) < until:
             threatened = False
             if e.kind == 'charger':
                 threatened = abs(dy) <= (bottom - top + rect.height) / 2 + TELEGRAPH_LANE_MARGIN
             else:
-                aim = e.aim_point
+                aim = getattr(e, 'aim_point', None)
                 if aim is not None:
                     ax = aim[0] - px
                     ay = aim[1] - py

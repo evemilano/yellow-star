@@ -326,6 +326,36 @@ def test_fitness_rewards_survival_and_kills_over_dying():
     assert mean_fitness("threshold") > mean_fitness("shoot") + 2000
 
 
+def test_early_stop_spares_still_ships_that_are_not_hit():
+    """Nel percorso del training (_run_episode con early stop) la politica a
+    soglie, ferma il 90% dei primi secondi, non viene fermata per inattivita'
+    e batte ogni politica costante; una nave ferma che viene colpita si ferma
+    prima della fine dell'episodio."""
+    from src import neat_trainer as nt
+    from src.ai.controller import threshold_policy
+
+    def th(obs):
+        a = threshold_policy(obs)
+        return [a['vertical'], a['horizontal'], 1 if a['shoot'] else -1,
+                1 if a['missile'] else -1, 1 if a['bomb'] else -1]
+
+    still = lambda obs: [0, 0, 1, -1, -1]
+    frames = 40 * 60
+    seeds = nt._generation_seeds(20)[:2]
+    th_runs = [nt._run_episode(th, s, frames, 20) for s in seeds]
+    still_runs = [nt._run_episode(still, s, frames, 20) for s in seeds]
+    assert all(st['frame_count'] > 20 * 60 for _f, st in th_runs)
+    assert min(f for f, _ in th_runs) > max(f for f, _ in still_runs)
+
+    class Fake:
+        idle_frames = 590
+        lives_lost = 0
+    fake = Fake()
+    assert not nt._early_stop(fake, 600, 0)      # fermo ma mai colpito
+    fake.lives_lost = 1
+    assert nt._early_stop(fake, 600, 0)          # fermo e colpito
+
+
 def test_rank_component_is_continuous():
     from src import neat_trainer as nt
 
