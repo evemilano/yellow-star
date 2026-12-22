@@ -29,7 +29,8 @@ e si chiude a ciclo (`Phase.core_cycle`): chiuso vale 0.
 Attacchi (`Attack.kind`), sempre preceduti da un telegraph di almeno 0.5 s
 (`telegraph_ms`, moltiplicato dalla difficolta'):
     aimed    `count` colpi mirati per cannone (ventaglio di `arc` gradi),
-             `volleys` raffiche a `gap` passi
+             `volleys` raffiche a `gap` passi; `stride` > 1 usa un
+             cannone ogni `stride` (anche per fan)
     fan      ventaglio di `count` colpi su `arc` gradi verso sinistra (o
              mirato con `aimed`), ruotato di `spin` gradi a raffica
     spiral   `count` bracci a 360 gradi, ruotati di `spin` a raffica
@@ -79,6 +80,8 @@ class Attack:
     formation: str = "column"
     beam_ms: int = 900
     spacing: int = 70         # laser: distanza tra i raggi (px)
+    stride: int = 1           # aimed/fan: spara un cannone ogni `stride` (serpent:
+                              # sei segmenti a ventaglio fanno un muro di 60 colpi)
 
 
 @dataclass(frozen=True)
@@ -190,7 +193,11 @@ MAMBA = BossDef(
     phases=(
         Phase("serpent", amp=90, period=900, attacks=(
             Attack("aimed", telegraph_ms=700, cooldown_ms=1200, count=1, volleys=1),
-            Attack("fan", telegraph_ms=600, cooldown_ms=1200, count=5, arc=40, volleys=2, gap=24),
+            # un segmento su tre (2 ventagli, come i due cannoni della frigate):
+            # da tutti e sei il ventaglio era l'unico pattern che il bot con
+            # lookahead non riusciva a schivare (QA M6)
+            Attack("fan", telegraph_ms=600, cooldown_ms=1200, count=5, arc=40, volleys=2, gap=24,
+                   stride=3),
         )),
         Phase("serpent", amp=100, period=800, attacks=(
             Attack("dash", telegraph_ms=800, cooldown_ms=900),

@@ -366,7 +366,10 @@ class CampaignGameScene(GameScene):
         return {"mode": "campaign", "difficulty": self.run.difficulty}
 
     def restart(self):
-        self.game._restart()
+        # Restart della pausa: dall'ultimo checkpoint (Game.restart_stage);
+        # il tentativo abbandonato resta nelle statistiche della run
+        self.run.add_stats(self.game)
+        self.game.restart_stage(self.run.seed)
         self.music = self.game.music
         self.app.on_stack_change()
 

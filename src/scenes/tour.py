@@ -227,6 +227,28 @@ def campaign_tour(app):
     choose(app, "menu")
     expect(app, "MainMenuScene")
 
+    # Pausa nella campagna: restart dall'ultimo checkpoint e uscita al menu
+    choose(app, "campaign")
+    expect(app, "CampaignSelectScene")
+    choose(app, "stage_1")
+    press(app, inp.UI_CONFIRM)
+    expect(app, "CampaignGameScene")
+    settle(app, 30)
+    press(app, inp.PAUSE)
+    expect(app, "PauseScene")
+    choose(app, "restart")
+    expect(app, "ConfirmScene")
+    press(app, inp.UI_LEFT)
+    press(app, inp.UI_CONFIRM)
+    expect(app, "CampaignGameScene")
+    assert app.scenes.top.game.world.tick < 30
+    press(app, inp.PAUSE)
+    choose(app, "quit")
+    expect(app, "ConfirmScene")
+    press(app, inp.UI_LEFT)
+    press(app, inp.UI_CONFIRM)
+    expect(app, "MainMenuScene")
+
 
 def tour(app):
     """Giro completo del grafo delle scene (vedi docstring del modulo)."""

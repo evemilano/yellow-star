@@ -379,6 +379,31 @@ def test_game_campaign_checkpoint_and_continue():
     assert game.player.upgrades.levels["weapon"] == 3
 
 
+def test_pause_restart_goes_back_to_the_last_checkpoint():
+    """Restart della pausa: prima dell'avviso l'inizio dello stage, dopo
+    l'avviso il checkpoint del boss con la nave e il punteggio di allora."""
+    game = make_game(2)
+    for _ in range(30):
+        game._advance()
+    game.restart_stage()
+    assert game.world.director.section == "start" and game.world.tick == 0
+    game.world.director.skip_to_boss()
+    game.player.upgrades.levels["weapon"] = 3
+    game.world.score = 777
+    for _ in range(10):
+        game._advance()
+    assert game.checkpoint_loadout is not None
+    game.world.score = 99999
+    game.player.upgrades.levels["weapon"] = 0
+    game.restart_stage()
+    w = game.world
+    assert w.director.section == "boss" and w.director.phase == "warning"
+    assert w.score == 777 and game.player.upgrades.levels["weapon"] == 3
+    # Un secondo restart resta al checkpoint del boss
+    game.restart_stage()
+    assert game.world.director.section == "boss" and game.world.score == 777
+
+
 def test_game_stage_clear_stops_the_world():
     game = make_game(1)
     game.world.director.skip_to_boss()

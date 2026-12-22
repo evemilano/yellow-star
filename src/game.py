@@ -570,6 +570,24 @@ class Game:
         if self.section == "boss":
             self.checkpoint_loadout = self.loadout
 
+    def restart_stage(self, seed=None):
+        """Restart dalla pausa nella campagna: dall'ultimo checkpoint, senza
+        consumare continue.
+
+        Dopo l'avviso del boss si riparte dal checkpoint "boss" con la nave e
+        il punteggio di quel momento (`checkpoint_loadout`), altrimenti
+        dall'inizio dello stage con il loadout di partenza.
+        """
+        base = self.checkpoint_loadout
+        if base is not None and self.section != "boss":
+            self.section = "boss"
+            self.loadout = base
+            self._make_world(1, seed)
+            self._restart(seed, reset_world=False)
+            self.checkpoint_loadout = base
+        else:
+            self._restart(seed)
+
     def _restart(self, seed=None, reset_world=True):
         """Ricomincia il gioco: nuova partita del World e stato della sessione."""
         if reset_world:

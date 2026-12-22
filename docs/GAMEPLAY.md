@@ -192,7 +192,9 @@ Boss HP is x0.8 on Easy and x1.2 on Hard.
   drone columns and fans. Phase 2: weaver vees, aimed bursts, two lasers.
   Phase 3: it tracks your height, spirals, diver pincers and aimed fans.
 - **MAMBA** (stage 3): a serpent whose armoured body follows the head on a
-  wide figure. Every segment is a gun. Phase 2 adds the dash and spirals.
+  wide figure. Every segment is a gun for aimed shots, but its fan comes
+  from one segment in three (from all six it was a 60-bullet wall that a
+  lookahead bot could not dodge). Phase 2 adds the dash and spirals.
 - **BASTION** (stage 4): a fortress wall on the right edge. Its core opens
   and closes on a cycle (open 3 s, closed 2 s; longer open in phase 3):
   damage it while it is open, dodge while it is shut. Turrets fire aimed

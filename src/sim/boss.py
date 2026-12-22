@@ -576,7 +576,7 @@ class Boss:
             emit(("telegraph_start", self.hull.rect.left, int(self.dash_y), None,
                   {"kind": self.hull.kind, "tx": 0, "ty": int(self.dash_y), "ticks": tele}))
         elif a.kind in ("aimed", "fan"):
-            for g in self.guns:
+            for g in self._guns_for(a):
                 gx, gy = g.rect.midleft
                 if a.kind == "aimed" or a.aimed:
                     emit(("telegraph_start", gx, gy, None,
@@ -591,6 +591,10 @@ class Boss:
             emit(("telegraph_start", cx, cy, None,
                   {"kind": self.core.kind, "tx": cx - 40, "ty": cy, "ticks": tele}))
 
+    def _guns_for(self, a):
+        """Cannoni che sparano l'attacco `a` (uno ogni `a.stride`)."""
+        return self.guns[::max(1, a.stride)]
+
     def _bullet_speed(self, a):
         s = self.world.director.bullet_speed * a.speed * (ENRAGE_SPEED if self.enraged else 1.0)
         return min(SPEED_CAP, s)
@@ -603,14 +607,14 @@ class Boss:
         if kind == "aimed":
             tx, ty = self._target_center()
             spread = max(AIMED_SPREAD_MIN, a.arc / max(1, a.count - 1)) if a.count > 1 else 0
-            for g in self.guns:
+            for g in self._guns_for(a):
                 gx, gy = g.rect.midleft
                 base = math.degrees(math.atan2(ty - gy, tx - gx))
                 for j in range(a.count):
                     off = (j - (a.count - 1) / 2) * spread
                     fire(gx, gy, base + off, speed=speed, variant="boss")
         elif kind == "fan":
-            for g in self.guns:
+            for g in self._guns_for(a):
                 gx, gy = g.rect.midleft
                 if a.aimed:
                     tx, ty = self._target_center()
