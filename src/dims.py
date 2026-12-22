@@ -42,7 +42,8 @@ ENEMY = {
 # debole) e `_turret` (cannoni; nel serpent i segmenti del corpo); il finale
 # `boss_eclipse`. Le posizioni delle parti rispetto al centro dello scafo sono
 # in src/content/bosses.py. Lo sprite (A4) e' centrato sulla hitbox come per
-# i nemici; finche' manca dall'atlas il renderer usa il segnaposto.
+# i nemici; scafi e cannoni coincidono con `hitbox` e `turret.hitbox` di
+# assets_src/archetypes.py `BOSSES` (test in tests/test_campaign.py).
 BOSS = {
     "boss_frigate": (72, 28),
     "boss_frigate_core": (12, 12),
@@ -53,7 +54,7 @@ BOSS = {
     "boss_serpent": (30, 20),
     "boss_serpent_core": (10, 10),
     "boss_serpent_turret": (20, 16),
-    "boss_fortress": (88, 168),
+    "boss_fortress": (84, 88),
     "boss_fortress_core": (20, 20),
     "boss_fortress_turret": (16, 12),
     "boss_eclipse": (72, 72),

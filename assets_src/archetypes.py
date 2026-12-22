@@ -111,9 +111,17 @@ def tier_for_weapon(level):
 # muso a sinistra come lo disegna il renderer (centrato sul rect):
 # - `canvas`: dimensione dello sprite; `hitbox`: hitbox consigliata del
 #   corpo (w, h), centrata come per gli archetipi (finisce in sprites.json);
-# - `core`: punto debole consigliato (dx, dy, w, h), con (dx, dy) = centro
-#   rispetto al centro del canvas; e' anche l'ancora `core` dello sprite, a
-#   cui e' agganciato il nucleo animato `boss_<telaio>_core`;
+# - `core`: punto debole (dx, dy, w, h), con (dx, dy) = centro rispetto al
+#   centro del canvas, uguale alla posizione della parte `core` in
+#   src/content/bosses.py (test); e' l'ancora `core` dello sprite, dove lo
+#   scafo ha l'alloggiamento; il nucleo animato `boss_<telaio>_core` (w x h)
+#   lo disegna il renderer sulla parte della simulazione, non e' agganciato;
+# - `turret`: sprite `boss_<telaio>_turret` dei cannoni (canvas, hitbox
+#   uguale a src/dims.py `BOSS`) e `pos`, le posizioni (dx, dy) delle parti
+#   rispetto al centro dello scafo (uguali a src/content/bosses.py; vuoto
+#   per l'Eclipse, i cui cannoni orbitano);
+# - `mk2`: scambio di rampe della palette degli incontri ripetuti (variante
+#   `mk2` di scafo, nucleo, cannoni e segmenti);
 # - `muzzles`: bocche di fuoco consigliate (ancore `muzzle<i>` nello
 #   sprite), (dx, dy) dal centro del canvas; `muzzle0` e' sempre l'arma
 #   principale sull'asse;
@@ -126,47 +134,55 @@ def tier_for_weapon(level):
 BOSSES = {
     "frigate": {
         "canvas": (96, 56), "hitbox": (72, 28),
-        "core": (8, 0, 10, 6),
+        "core": (-14, 0, 10, 6),
         "muzzles": ((-48, 0), (-11, -23), (-11, 22)),
         "accent": ("mg", "bl"), "enrage": {"mg": "rd", "bl": "or"},
+        "mk2": {"mg": "bl", "bl": "cy"},
+        "turret": {"canvas": (16, 12), "hitbox": (12, 8), "pos": ((0, -22), (0, 22))},
         "role": "nave da guerra lunga a prua affilata; torrette dorsale e "
                 "ventrale, reattore magenta sull'asse",
     },
     "carrier": {
         "canvas": (128, 72), "hitbox": (108, 52),
-        "core": (6, 0, 12, 8),
+        "core": (-40, 0, 12, 8),
         "muzzles": ((-25, 0), (-15, -34), (-15, 33)),
         "accent": ("or", "mg"), "enrage": {"or": "rd", "mg": "rd"},
+        "mk2": {"or": "gr", "mg": "cy"},
+        "turret": {"canvas": (16, 14), "hitbox": (12, 10), "pos": ((-8, -31), (-8, 31))},
         "role": "portaerei piatta e massiccia; hangar aperto a prua da cui "
                 "escono i droni (muzzle0), ponte con luci di pista",
     },
     "serpent": {
         "canvas": (40, 32), "hitbox": (30, 22),
-        "core": (-10, 0, 8, 4),
+        "core": (-8, 0, 8, 4),
         "muzzles": ((-14, 0),),
         "accent": ("vi", "mg"), "enrage": {"vi": "rd", "mg": "or"},
+        "mk2": {"vi": "gr", "mg": "ye"},
         "segment": {"canvas": (24, 20), "hitbox": (16, 14)},
         "tail": {"canvas": (20, 16), "hitbox": (12, 10)},
         "role": "serpente meccanico: testa a fauci aperte con occhi rossi, "
                 "segmenti ad anello con luce viola, coda a pinna",
     },
     "fortress": {
-        "canvas": (112, 96), "hitbox": (84, 68),
-        "core": (2, 0, 18, 18),
+        "canvas": (112, 96), "hitbox": (84, 88),
+        "core": (-36, 0, 18, 18),
         "muzzles": ((-56, 0), (6, -46), (6, 45), (-35, -31), (-35, 30)),
         "accent": ("mg", "or"), "enrage": {"mg": "rd", "or": "rd"},
+        "turret": {"canvas": (20, 16), "hitbox": (16, 12),
+                   "pos": ((12, -44), (12, 44), (-30, -28), (-30, 28))},
         "role": "cittadella volante a gradoni; due torri, cinque cannoni, "
                 "grande reattore arancio al centro",
     },
     "eclipse": {
         "canvas": (160, 128), "hitbox": (108, 92),
-        "core": (-5, 0, 20, 20),
+        "core": (-6, 0, 20, 20),
         "muzzles": ((-58, 0), (-12, -56), (-12, 55)),
         "accent": ("vi", "mg"), "enrage": {"vi": "rd", "mg": "rd"},
+        "turret": {"canvas": (18, 18), "hitbox": (14, 14), "pos": ()},
         "phases": {
-            "phase1": {"hitbox": (108, 92), "core": (-5, 0, 20, 20)},
-            "phase2": {"hitbox": (96, 84), "core": (-5, 0, 24, 24)},
-            "phase3": {"hitbox": (80, 80), "core": (-5, 0, 28, 28)},
+            "phase1": {"hitbox": (108, 92), "core": (-6, 0, 20, 20)},
+            "phase2": {"hitbox": (96, 84), "core": (-6, 0, 24, 24)},
+            "phase3": {"hitbox": (80, 80), "core": (-6, 0, 28, 28)},
         },
         "phase_enrage": {"phase2": {"vi": "rd", "mg": "rd", "or": "rd"},
                          "phase3": {"or": "rd", "ye": "rd", "mg": "rd", "vi": "rd"}},
@@ -180,4 +196,6 @@ BOSSES = {
 # 'phase2', 'phase3', 'phase2_flash', 'phase2_enrage', 'phase3_flash' e
 # 'phase3_enrage' per l'Eclipse.
 BOSS_KINDS = ("boss_frigate", "boss_carrier", "boss_serpent", "boss_serpent_segment",
+              "boss_frigate_turret", "boss_carrier_turret", "boss_fortress_turret",
+              "boss_eclipse_turret",
               "boss_serpent_tail", "boss_fortress", "boss_eclipse")

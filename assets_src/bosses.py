@@ -25,9 +25,15 @@ Varianti: `flash` (sagoma chiara del colpo, dalla pipeline) ed `enrage`
 (scambio di rampa verso il rosso, `BOSSES[...]["enrage"]`); per l'Eclipse
 anche `phase2_flash`, `phase2_enrage`, `phase3_flash`, `phase3_enrage`.
 
+Parti della simulazione (sprite propri, disegnati dal renderer sul rect della
+parte, con `flash`, `enrage` e `mk2`):
+- `boss_<telaio>_core`: nucleo pulsante, 4 frame; sta sull'alloggiamento
+  scuro dello scafo all'ancora `core`;
+- `boss_<telaio>_turret`: cannoni (torretta corazzata a doppia canna; per
+  l'Eclipse il cannone in orbita), 2 frame; il serpent usa i segmenti.
+Varianti `mk2`: palette degli incontri ripetuti (GLACIER, SKYHOLD, HYDRA).
+
 Parti agganciate (animate a tempo dal renderer, ereditano la variante):
-- `boss_<telaio>_core`: nucleo pulsante all'ancora `core` (il punto debole
-  consigliato), 4 frame;
 - `boss_flame_m` / `boss_flame_l`: fiamme dei motori (magenta, escono a
   destra) alle ancore `flame<i>`.
 Ancore `muzzle<i>` = bocche di fuoco consigliate per M6.
@@ -114,28 +120,6 @@ def _lights(s, x0, x1, u, k, on, off, step=3):
     """Fila di luci che scorrono verso la prua (fase `k`)."""
     for i, x in enumerate(range(x0, x1 + 1, step)):
         s.px(x, u, on if (i + k) % 2 == 0 else off)
-
-
-def _turret(s, cx, u0, r, barrel, k, tones=DOME, muzzle=("mg3", "mg4")):
-    """Torretta a cupola appoggiata a quota u0, canna verso la prua (destra).
-
-    Ritorna la posizione (x, u) della bocca.
-    """
-    m = set()
-    for u in range(u0, u0 + r + 1):
-        for x in range(int(cx - r) - 1, int(cx + r) + 2):
-            if ((x + 0.5 - cx) / r) ** 2 + ((u + 0.5 - u0) / (r * 0.8)) ** 2 <= 1.0:
-                m.add((x, u))
-    F.dome(s, m, tones)
-    ub = u0 + max(1, r // 2)
-    x0 = int(cx + r * 0.4)
-    for x in range(x0, x0 + barrel):
-        s.px(x, ub, "n6" if x % 2 else "n5")
-        s.px(x, ub - 1, "n3")
-    tip = x0 + barrel
-    s.px(tip, ub, muzzle[1] if k else muzzle[0])
-    s.px(tip, ub - 1, muzzle[0])
-    return tip, ub
 
 
 def _nozzle(s, x, u, size=2, tones=("n2", "n3", "n4")):
@@ -225,8 +209,7 @@ def _frigate(k):
     for x in range(42, 53, 2):
         s.px(x, 17, "bl3")
         s.px(x + 1, 17, "bl1")
-    # torretta dorsale (specchiata: anche ventrale)
-    _turret(s, 46, 20, 5, 10, k)
+    # le torrette dorsale e ventrale sono parti separate (boss_frigate_turret)
     # alloggiamento del reattore sull'asse (il nucleo e' agganciato)
     _socket(s, _half_pos(spec, *spec["core"][:2]), 7, 5)
     return _flip(s.mirror())
@@ -282,8 +265,14 @@ def _carrier(k):
     F.wing(s, None, plate=LIGHT, edge=("n6", None), mask=isl)
     for x in range(48, 60, 2):
         s.px(x, 34, "mg3")
-    _turret(s, 70, 32, 3, 7, k, muzzle=("or3", "or4"))
-    # reattore sull'asse
+    # (la torretta dell'isola e' una parte separata, boss_carrier_turret)
+    # fondo dell'hangar tra le prue: il reattore (punto debole) sta li' dentro
+    for x in range(89, 112):
+        for u in range(0, 14):
+            if (x, u) not in hull:
+                s.px(x, u, "n1" if u < 12 and x > 90 else "n2")
+    for u in range(0, 12, 3):
+        s.px(108, u, "or2" if (u // 3 + k) % 2 else "or1")
     _socket(s, _half_pos(spec, *spec["core"][:2]), 8, 5)
     for x, u, _size in NOZZLES_CARRIER:
         _nozzle(s, x, u, size=3)
@@ -429,23 +418,22 @@ def _fortress(k):
     # bastione di prua corto e cannone principale (doppia canna sull'asse)
     bast = s.poly([(90, 0), (90, 12), (100, 8), (106, 0)])
     F.wing(s, None, plate=LIGHT, edge=("mg3", "mg2"), mask=bast)
-    for x in range(98, 112):
-        s.px(x, 0, "n6" if x % 2 else "n5")
-        s.px(x, 1, "n2")
-    s.px(111, 0, "or4" if k else "or3")
-    # cannoni laterali delle torri
-    for x in range(74, 90):
-        s.px(x, 30, "n6" if x % 2 else "n5")
-        s.px(x, 31, "n2")
-    s.px(90, 30, "or4" if k else "or3")
-    # torrette sulle torri
-    _turret(s, 42, 44, 3, 6, k, muzzle=("or3", "or4"))
-    # reattore centrale
+    # (cannoni e torrette delle torri sono parti separate, boss_fortress_turret)
+    # portello chiuso al centro del mastio
+    for x in range(40, 56):
+        for u in range(0, 7):
+            s.px(x, u, "n1" if (x in (40, 55) or u == 6) else ("n3" if (x + u) % 4 else "n2"))
+    # reattore nel bastione (punto debole, si apre e si chiude a ciclo)
     cx = _half_pos(spec, *spec["core"][:2])
     ring = s.ellipse(cx, 12.5, 12.5)
     for (x, u) in ring:
         s.px(x, u, "n1")
     _socket(s, cx, 10.5, 10.5, c0="n0", c1="or1")
+    # cannone principale sull'asse, davanti al reattore
+    for x in range(102, 112):
+        s.px(x, 0, "n6" if x % 2 else "n5")
+        s.px(x, 1, "n2")
+    s.px(111, 0, "or4" if k else "or3")
     for x, u, _size in NOZZLES_FORTRESS:
         _nozzle(s, x, u, size=3)
     return _flip(s.mirror())
@@ -598,7 +586,55 @@ def _eclipse(phase):
 
 
 # --------------------------------------------------------------------------
-# Nuclei agganciati
+# Cannoni (parti separate della simulazione)
+# --------------------------------------------------------------------------
+
+def _gun_turret(w, h, accent, k):
+    """Torretta corazzata vista dall'alto: base a piastre, cupola con la
+    luce del telaio e doppia canna verso la prua (destra, poi girata)."""
+    s = F.Half(w, h)
+    r = h / 2 - 1
+    cx = w * 0.38
+    base = s.ellipse(cx, r + 0.5, r)
+    F.wing(s, None, plate=DARK, edge=None, mask=base)
+    for (x, u) in base:
+        if F.edge_up(base, x, u):
+            s.px(x, u, "n4")
+    # canne sull'asse
+    x0 = int(cx + r * 0.5)
+    for x in range(x0, w - 1):
+        s.px(x, 1, "n6" if x % 2 else "n5")
+        s.px(x, 0, "n2")
+    s.px(w - 1, 1, f"{accent}4" if k else f"{accent}3")
+    # cupola con l'occhio acceso
+    dome_m = s.ellipse(cx, r * 0.6, r * 0.6)
+    F.dome(s, dome_m, DOME)
+    s.px(int(cx), 0, f"{accent}4" if k else f"{accent}3")
+    s.px(int(cx) - 1, 0, f"{accent}2")
+    return _flip(s.mirror())
+
+
+def _orbit_pod(w, h, accent, k):
+    """Cannone in orbita dell'Eclipse: sfera scura con anello e lama di prua."""
+    s = F.Half(w, h)
+    cx = w / 2
+    r = h / 2 - 2
+    pod = s.ellipse(cx, r, r)
+    F.dome(s, pod, ("n1", "n2", "n3", "n4"))
+    ring = s.ellipse(cx, r + 1.5, r + 1.5) - pod
+    for (x, u) in ring:
+        if u in (0, 1) or (x + u + k) % 3 == 0:
+            s.px(x, u, f"{accent}2")
+    for x in range(int(cx + r - 1), w):
+        s.px(x, 0, "n5")
+    s.px(w - 1, 0, "mg4" if k else "mg3")
+    s.px(int(cx), 0, "mg3" if k else "mg2")
+    s.px(int(cx) - 1, 0, "mg2")
+    return _flip(s.mirror())
+
+
+# --------------------------------------------------------------------------
+# Nuclei
 # --------------------------------------------------------------------------
 
 def _core_frames(w, h, ramp, scale=1.0, eye=False):
@@ -647,18 +683,35 @@ def _flame(size):
 # SpriteDef
 # --------------------------------------------------------------------------
 
+def _swaps(spec):
+    """Varianti di palette di un telaio: `enrage` e, per gli incontri
+    ripetuti, `mk2` (il mk2 infuriato usa l'`enrage` base: stesso rosso)."""
+    out = {"enrage": spec["enrage"]}
+    if "mk2" in spec:
+        out["mk2"] = spec["mk2"]
+    return out
+
+
 def _body(name, frames, spec, fps, attach=(), anchors=None, hitbox=None, **kw):
     an = dict(_spec_anchors(spec)) if anchors is None else dict(anchors)
     return BossDef(name=name, frames=frames, hitbox=hitbox or spec["hitbox"], flash=True,
-                   fps=fps, swaps={"enrage": spec["enrage"]}, anchors=an,
+                   fps=fps, swaps=_swaps(spec), anchors=an,
                    attach=list(attach), group="boss", **kw)
 
 
 def _core_def(name, frames, spec, **kw):
     w, h = len(frames[0][0]), len(frames[0])
     return BossDef(name=name, frames=frames, hitbox=(0, 0), flash=True, fps=8, outline=False,
-                   swaps={"enrage": spec["enrage"]}, anchors={"origin": (w // 2, h // 2)},
+                   swaps=_swaps(spec), anchors={"origin": (w // 2, h // 2)},
                    group="boss", allow_orphans=True, **kw)
+
+
+def _turret_def(frame, spec, accent):
+    t = spec["turret"]
+    w, h = t["canvas"]
+    draw = _orbit_pod if frame == "eclipse" else _gun_turret
+    return BossDef(name=f"boss_{frame}_turret", frames=[draw(w, h, accent, 0), draw(w, h, accent, 1)],
+                   hitbox=t["hitbox"], flash=True, fps=4, swaps=_swaps(spec), group="boss")
 
 
 def sprites():
@@ -667,56 +720,54 @@ def sprites():
         frames, origin = _flame(size)
         out.append(pk.SpriteDef(name=f"boss_flame_{size}", frames=frames, hitbox=(0, 0),
                                 outline=False, fps=15, anchors={"origin": origin},
-                                allow_orphans=True, swaps={"enrage": {"mg": "rd"}},
+                                allow_orphans=True,
+                                swaps={"enrage": {"mg": "rd"}, "mk2": {"mg": "cy"}},
                                 group="fx"))
-    core_att = [{"sprite": None, "anchor": "core", "behind": False}]
-
-    def with_core(name, att):
-        c = dict(core_att[0], sprite=f"{name}_core")
-        return list(att) + [c]
+    # Il nucleo (`_core`) e i cannoni (`_turret`) non sono agganciati allo
+    # scafo: sono parti della simulazione e il renderer li disegna sui loro
+    # rect (lampeggiano da soli quando vengono colpiti)
 
     # Frigate
     spec = B["frigate"]
     fa, fatt = _engines(spec, NOZZLES_FRIGATE)
     an = {**_spec_anchors(spec), **fa}
-    out.append(_body("boss_frigate", [_frigate(0), _frigate(1)], spec, 4,
-                     with_core("boss_frigate", fatt), an))
+    out.append(_body("boss_frigate", [_frigate(0), _frigate(1)], spec, 4, fatt, an))
     out.append(_core_def("boss_frigate_core", _core_frames(*spec["core"][2:], "mg"), spec))
+    out.append(_turret_def("frigate", spec, "mg"))
     # Carrier
     spec = B["carrier"]
     fa, fatt = _engines(spec, NOZZLES_CARRIER)
     an = {**_spec_anchors(spec), **fa}
-    out.append(_body("boss_carrier", [_carrier(0), _carrier(1)], spec, 3,
-                     with_core("boss_carrier", fatt), an))
+    out.append(_body("boss_carrier", [_carrier(0), _carrier(1)], spec, 3, fatt, an))
     out.append(_core_def("boss_carrier_core", _core_frames(*spec["core"][2:], "or"), spec))
-    # Serpent
+    out.append(_turret_def("carrier", spec, "or"))
+    # Serpent (i cannoni sono i segmenti del corpo)
     spec = B["serpent"]
-    out.append(_body("boss_serpent", [_serpent_head(0), _serpent_head(1)], spec, 5,
-                     with_core("boss_serpent", ())))
+    out.append(_body("boss_serpent", [_serpent_head(0), _serpent_head(1)], spec, 5))
     out.append(_core_def("boss_serpent_core", _core_frames(*spec["core"][2:], "mg"), spec))
     seg = spec["segment"]
     out.append(BossDef(name="boss_serpent_segment",
                        frames=[_serpent_segment(0), _serpent_segment(1)],
                        hitbox=seg["hitbox"], flash=True, fps=5,
-                       swaps={"enrage": spec["enrage"]}, group="boss"))
+                       swaps=_swaps(spec), group="boss"))
     tail = spec["tail"]
     out.append(BossDef(name="boss_serpent_tail", frames=[_serpent_tail(0), _serpent_tail(1)],
                        hitbox=tail["hitbox"], flash=True, fps=5,
-                       swaps={"enrage": spec["enrage"]}, group="boss"))
+                       swaps=_swaps(spec), group="boss"))
     # Fortress
     spec = B["fortress"]
     fa, fatt = _engines(spec, NOZZLES_FORTRESS)
     an = {**_spec_anchors(spec), **fa}
-    out.append(_body("boss_fortress", [_fortress(0), _fortress(1)], spec, 3,
-                     with_core("boss_fortress", fatt), an))
+    out.append(_body("boss_fortress", [_fortress(0), _fortress(1)], spec, 3, fatt, an))
     out.append(_core_def("boss_fortress_core", _core_frames(*spec["core"][2:], "or"), spec))
+    out.append(_turret_def("fortress", spec, "or"))
     # Eclipse: fase 1 base, fasi 2 e 3 come varianti
     spec = B["eclipse"]
     vswaps = {p: {"enrage": m} for p, m in spec["phase_enrage"].items()}
     out.append(_body("boss_eclipse", [_eclipse(1)], spec, 0,
-                     with_core("boss_eclipse", ()),
                      variants={"phase2": [_eclipse(2)], "phase3": [_eclipse(3)]},
                      variant_swaps=vswaps))
+    out.append(_turret_def("eclipse", spec, "vi"))
     out.append(_core_def("boss_eclipse_core", _eclipse_core_frames(1), spec,
                          variants={"phase2": _eclipse_core_frames(2),
                                    "phase3": _eclipse_core_frames(3)},

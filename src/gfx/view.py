@@ -341,7 +341,11 @@ class WorldView:
         if boss is not None:
             dying = not boss.alive
             flashing = (boss.telegraphing or dying) and (tick // 4) % 2 == 0
+            core_open = getattr(boss, "core_open", True)
             for part in boss.parts:
+                if part.role == "core" and not core_open:
+                    # nucleo chiuso (fortress): resta l'alloggiamento scuro dello scafo
+                    continue
                 flash = flashing or wtick - part.hit_tick < ENEMY_HIT_FLASH_TICKS
                 kind, v = self._boss_sprite(boss, part, flash)
                 app((kind, part.rect, v, None))

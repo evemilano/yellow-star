@@ -20,6 +20,9 @@ Kind degli sprite: `boss_<telaio>` per lo scafo, `boss_<telaio>_core` per il
 punto debole, `boss_<telaio>_turret` per cannoni e segmenti; la variante
 (`mk2`) e' la palette degli incontri ripetuti (sprite `boss_frigate:mk2`;
 se manca nell'atlas resta lo sprite base). Hitbox in src/dims.py `BOSS`.
+Le posizioni di nucleo e cannoni coincidono con gli alloggiamenti disegnati
+negli sprite (assets_src/archetypes.py `BOSSES`, `core` e `turret.pos`;
+test in tests/test_campaign.py).
 
 Armatura di una parte: moltiplicatore del danno, per fase (una tupla piu'
 corta vale per le fasi successive con l'ultimo valore). 0 = assorbe i colpi
@@ -122,8 +125,8 @@ def _frigate_parts(core_armor=(2,)):
     return (
         PartDef("hull", armor=(1,)),
         PartDef("core", dx=-14, dy=0, armor=core_armor),
-        PartDef("turret", dx=-22, dy=-16, armor=(1,), gun=True),
-        PartDef("turret", dx=-22, dy=16, armor=(1,), gun=True),
+        PartDef("turret", dx=0, dy=-22, armor=(1,), gun=True),
+        PartDef("turret", dx=0, dy=22, armor=(1,), gun=True),
     )
 
 
@@ -131,8 +134,8 @@ def _carrier_parts():
     return (
         PartDef("hull", armor=(1,)),
         PartDef("core", dx=-40, dy=0, armor=(2,), gun=True),
-        PartDef("turret", dx=-8, dy=-27, armor=(1,), gun=True),
-        PartDef("turret", dx=-8, dy=27, armor=(1,), gun=True),
+        PartDef("turret", dx=-8, dy=-31, armor=(1,), gun=True),
+        PartDef("turret", dx=-8, dy=31, armor=(1,), gun=True),
     )
 
 
@@ -234,8 +237,8 @@ BASTION = BossDef(
     parts=(
         PartDef("hull", armor=(0,)),
         PartDef("core", dx=-36, dy=0, armor=(2,)),
-        PartDef("turret", dx=-46, dy=-56, armor=(1,), gun=True),
-        PartDef("turret", dx=-46, dy=56, armor=(1,), gun=True),
+        PartDef("turret", dx=12, dy=-44, armor=(1,), gun=True),
+        PartDef("turret", dx=12, dy=44, armor=(1,), gun=True),
         PartDef("turret", dx=-30, dy=-28, armor=(1,), gun=True),
         PartDef("turret", dx=-30, dy=28, armor=(1,), gun=True),
     ),

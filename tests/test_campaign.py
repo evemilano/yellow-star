@@ -561,3 +561,32 @@ def test_difficulty_scales_boss_hp():
     _w, hard = fighting_boss(difficulty="hard")
     base = BOSSES["heron"].hp
     assert easy.hp_max < base < hard.hp_max
+
+
+def test_parti_dei_boss_allineate_agli_sprite():
+    """Nucleo e cannoni della simulazione stanno sugli alloggiamenti disegnati
+    negli sprite (assets_src/archetypes.py BOSSES) e i kind hanno uno sprite
+    nell'atlas: niente segnaposto ne' nuclei doppi."""
+    import json
+    from assets_src import archetypes as A
+    from src import dims
+    from src.content.bosses import BOSSES
+    from src.paths import resource_path
+
+    with open(resource_path("assets/gfx/sprites.json"), encoding="utf-8") as f:
+        atlas = json.load(f)
+    names = set(atlas["sprites"]) if isinstance(atlas, dict) and "sprites" in atlas else set(atlas)
+    for bdef in BOSSES.values():
+        spec = A.BOSSES[bdef.frame]
+        core = next(p for p in bdef.parts if p.role == "core")
+        assert (core.dx, core.dy) == tuple(spec["core"][:2]), bdef.key
+        turrets = [p for p in bdef.parts if p.role == "turret" and not p.segment and not p.orbit_r]
+        if turrets:
+            assert {(p.dx, p.dy) for p in turrets} == set(spec["turret"]["pos"]), bdef.key
+        for p in bdef.parts:
+            kind = f"boss_{bdef.frame}" if p.role == "hull" else f"boss_{bdef.frame}_{p.role}"
+            if p.segment:
+                continue                   # disegnati come boss_serpent_segment/_tail
+            assert any(n.split(":")[0] == kind for n in names), kind
+    # lo scafo della fortezza coincide con la sagoma (era 88x168)
+    assert dims.BOSS["boss_fortress"] == A.BOSSES["fortress"]["hitbox"]

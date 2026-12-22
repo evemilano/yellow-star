@@ -164,9 +164,9 @@ def test_kit_dei_boss(atlas):
             ax, ay = spr.anchors[f"muzzle{i}"]
             assert (ax, ay) == (w // 2 + mx, h // 2 + my)
             assert 0 <= ax < w and 0 <= ay < h
-        # nucleo animato agganciato all'ancora del punto debole
-        cores = [a for a in spr.attach if a["anchor"] == "core"]
-        assert cores and cores[0]["sprite"] == f"{kind}_core" and not cores[0]["behind"]
+        # nucleo animato: sprite proprio (lo disegna il renderer sulla parte
+        # della simulazione), non agganciato allo scafo
+        assert not [a for a in spr.attach if a["anchor"] == "core"]
         core = atlas.get(f"{kind}_core")
         assert core.size == (cw, ch) or name == "eclipse"
         assert len(core) == 4 and core.fps > 0
@@ -174,6 +174,17 @@ def test_kit_dei_boss(atlas):
             assert att["sprite"] in atlas and att["anchor"] in spr.anchors
         # il flash e' una sagoma chiara, l'enrage tinge di rosso
         assert spr.emissive[0] is not None
+        # cannoni: sprite propri con la hitbox della simulazione
+        if "turret" in spec:
+            from src.dims import BOSS
+            tur = atlas.get(f"{kind}_turret")
+            assert tur.size == spec["turret"]["canvas"]
+            assert tur.hitbox == spec["turret"]["hitbox"] == BOSS[f"{kind}_turret"]
+            assert f"{kind}_turret:flash" in atlas and f"{kind}_turret:enrage" in atlas
+        # palette degli incontri ripetuti
+        if "mk2" in spec:
+            for k in (kind, f"{kind}_core") + ((f"{kind}_turret",) if "turret" in spec else ()):
+                assert f"{k}:mk2" in atlas, k
     seg = A.BOSSES["serpent"]
     assert atlas.get("boss_serpent_segment").size == seg["segment"]["canvas"]
     assert atlas.get("boss_serpent_segment").hitbox == seg["segment"]["hitbox"]
@@ -220,8 +231,8 @@ def test_enrage_rosso(atlas):
 
 
 def test_boss_disegnati_dal_renderer(atlas):
-    """I kind dei boss passano dal Renderer come gli altri (nucleo e fiamme
-    agganciati), anche nelle varianti di fase."""
+    """I kind dei boss passano dal Renderer come gli altri (fiamme
+    agganciate), anche nelle varianti di fase."""
     from src.gfx.renderer import Renderer
 
     r = Renderer(atlas, bloom=True)
@@ -230,5 +241,5 @@ def test_boss_disegnati_dal_renderer(atlas):
              ("boss_frigate", pygame.Rect(100, 50, 72, 28), "flash", None),
              ("boss_carrier", pygame.Rect(100, 200, 108, 52), None, None)]
     r.draw(target, items, tick=5)
-    # eclipse + nucleo, frigate + 3 fiamme + nucleo, carrier + 4 fiamme + nucleo
-    assert r.stats["sprites"] == 2 + 5 + 6
+    # eclipse, frigate + 3 fiamme, carrier + 4 fiamme (i nuclei sono parti)
+    assert r.stats["sprites"] == 1 + 4 + 5
