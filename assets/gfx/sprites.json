@@ -7,6 +7,7 @@
     8,
     8
    ],
+   "descent": 2,
    "first": 32,
    "last": 126,
    "line": 10,
@@ -18,6 +19,7 @@
     5,
     7
    ],
+   "descent": 2,
    "first": 32,
    "last": 126,
    "line": 9,
@@ -27,7 +29,7 @@
  "image": "sprites.png",
  "size": [
   512,
-  1281
+  2171
  ],
  "sprites": {
   "asteroid_l0": {
@@ -45,35 +47,35 @@
    "frames": [
     [
      391,
-     734
+     1506
     ],
     [
      428,
-     734
+     1506
     ],
     [
      465,
-     734
+     1506
     ],
     [
      1,
-     771
+     1543
     ],
     [
      38,
-     771
+     1543
     ],
     [
      75,
-     771
+     1543
     ],
     [
      112,
-     771
+     1543
     ],
     [
      149,
-     771
+     1543
     ]
    ],
    "group": "asteroid",
@@ -101,35 +103,35 @@
    "frames": [
     [
      186,
-     771
+     1543
     ],
     [
      223,
-     771
+     1543
     ],
     [
      260,
-     771
+     1543
     ],
     [
      297,
-     771
+     1543
     ],
     [
      334,
-     771
+     1543
     ],
     [
      371,
-     771
+     1543
     ],
     [
      408,
-     771
+     1543
     ],
     [
      445,
-     771
+     1543
     ]
    ],
    "group": "asteroid",
@@ -157,35 +159,35 @@
    "frames": [
     [
      1,
-     808
+     1580
     ],
     [
      38,
-     808
+     1580
     ],
     [
      75,
-     808
+     1580
     ],
     [
      112,
-     808
+     1580
     ],
     [
      149,
-     808
+     1580
     ],
     [
      186,
-     808
+     1580
     ],
     [
      223,
-     808
+     1580
     ],
     [
      260,
-     808
+     1580
     ]
    ],
    "group": "asteroid",
@@ -213,35 +215,35 @@
    "frames": [
     [
      297,
-     808
+     1580
     ],
     [
      334,
-     808
+     1580
     ],
     [
      371,
-     808
+     1580
     ],
     [
      408,
-     808
+     1580
     ],
     [
      445,
-     808
+     1580
     ],
     [
      1,
-     845
+     1617
     ],
     [
      38,
-     845
+     1617
     ],
     [
      75,
-     845
+     1617
     ]
    ],
    "group": "asteroid",
@@ -269,35 +271,35 @@
    "frames": [
     [
      112,
-     845
+     1617
     ],
     [
      149,
-     845
+     1617
     ],
     [
      186,
-     845
+     1617
     ],
     [
      223,
-     845
+     1617
     ],
     [
      260,
-     845
+     1617
     ],
     [
      297,
-     845
+     1617
     ],
     [
      334,
-     845
+     1617
     ],
     [
      371,
-     845
+     1617
     ]
    ],
    "group": "asteroid",
@@ -325,35 +327,35 @@
    "frames": [
     [
      408,
-     845
+     1617
     ],
     [
      445,
-     845
+     1617
     ],
     [
      1,
-     882
+     1654
     ],
     [
      38,
-     882
+     1654
     ],
     [
      75,
-     882
+     1654
     ],
     [
      112,
-     882
+     1654
     ],
     [
      149,
-     882
+     1654
     ],
     [
      186,
-     882
+     1654
     ]
    ],
    "group": "asteroid",
@@ -380,36 +382,36 @@
    "fps": 8,
    "frames": [
     [
-     260,
-     1093
+     71,
+     1952
     ],
     [
-     285,
-     1093
+     96,
+     1952
     ],
     [
-     310,
-     1093
+     121,
+     1952
     ],
     [
-     335,
-     1093
+     146,
+     1952
     ],
     [
-     360,
-     1093
+     171,
+     1952
     ],
     [
-     385,
-     1093
+     196,
+     1952
     ],
     [
-     410,
-     1093
+     221,
+     1952
     ],
     [
-     435,
-     1093
+     246,
+     1952
     ]
    ],
    "group": "asteroid",
@@ -436,36 +438,36 @@
    "fps": 8,
    "frames": [
     [
-     460,
-     1093
+     271,
+     1952
     ],
     [
-     485,
-     1093
+     296,
+     1952
     ],
     [
-     1,
-     1118
+     321,
+     1952
     ],
     [
-     26,
-     1118
+     346,
+     1952
     ],
     [
-     51,
-     1118
+     371,
+     1952
     ],
     [
-     76,
-     1118
+     396,
+     1952
     ],
     [
-     101,
-     1118
+     421,
+     1952
     ],
     [
-     126,
-     1118
+     446,
+     1952
     ]
    ],
    "group": "asteroid",
@@ -492,36 +494,36 @@
    "fps": 8,
    "frames": [
     [
+     471,
+     1952
+    ],
+    [
+     1,
+     1977
+    ],
+    [
+     26,
+     1977
+    ],
+    [
+     51,
+     1977
+    ],
+    [
+     76,
+     1977
+    ],
+    [
+     101,
+     1977
+    ],
+    [
+     126,
+     1977
+    ],
+    [
      151,
-     1118
-    ],
-    [
-     176,
-     1118
-    ],
-    [
-     201,
-     1118
-    ],
-    [
-     226,
-     1118
-    ],
-    [
-     251,
-     1118
-    ],
-    [
-     276,
-     1118
-    ],
-    [
-     301,
-     1118
-    ],
-    [
-     326,
-     1118
+     1977
     ]
    ],
    "group": "asteroid",
@@ -548,36 +550,36 @@
    "fps": 8,
    "frames": [
     [
+     176,
+     1977
+    ],
+    [
+     201,
+     1977
+    ],
+    [
+     226,
+     1977
+    ],
+    [
+     251,
+     1977
+    ],
+    [
+     276,
+     1977
+    ],
+    [
+     301,
+     1977
+    ],
+    [
+     326,
+     1977
+    ],
+    [
      351,
-     1118
-    ],
-    [
-     376,
-     1118
-    ],
-    [
-     401,
-     1118
-    ],
-    [
-     426,
-     1118
-    ],
-    [
-     451,
-     1118
-    ],
-    [
-     476,
-     1118
-    ],
-    [
-     1,
-     1143
-    ],
-    [
-     26,
-     1143
+     1977
     ]
    ],
    "group": "asteroid",
@@ -604,36 +606,36 @@
    "fps": 8,
    "frames": [
     [
+     376,
+     1977
+    ],
+    [
+     401,
+     1977
+    ],
+    [
+     426,
+     1977
+    ],
+    [
+     451,
+     1977
+    ],
+    [
+     476,
+     1977
+    ],
+    [
+     1,
+     2002
+    ],
+    [
+     26,
+     2002
+    ],
+    [
      51,
-     1143
-    ],
-    [
-     76,
-     1143
-    ],
-    [
-     101,
-     1143
-    ],
-    [
-     126,
-     1143
-    ],
-    [
-     151,
-     1143
-    ],
-    [
-     176,
-     1143
-    ],
-    [
-     201,
-     1143
-    ],
-    [
-     226,
-     1143
+     2002
     ]
    ],
    "group": "asteroid",
@@ -660,36 +662,36 @@
    "fps": 8,
    "frames": [
     [
+     76,
+     2002
+    ],
+    [
+     101,
+     2002
+    ],
+    [
+     126,
+     2002
+    ],
+    [
+     151,
+     2002
+    ],
+    [
+     176,
+     2002
+    ],
+    [
+     201,
+     2002
+    ],
+    [
+     226,
+     2002
+    ],
+    [
      251,
-     1143
-    ],
-    [
-     276,
-     1143
-    ],
-    [
-     301,
-     1143
-    ],
-    [
-     326,
-     1143
-    ],
-    [
-     351,
-     1143
-    ],
-    [
-     376,
-     1143
-    ],
-    [
-     401,
-     1143
-    ],
-    [
-     426,
-     1143
+     2002
     ]
    ],
    "group": "asteroid",
@@ -716,36 +718,36 @@
    "fps": 10,
    "frames": [
     [
-     156,
-     1193
+     484,
+     2050
     ],
     [
-     173,
-     1193
+     1,
+     2069
     ],
     [
-     190,
-     1193
+     18,
+     2069
     ],
     [
-     207,
-     1193
+     35,
+     2069
     ],
     [
-     224,
-     1193
+     52,
+     2069
     ],
     [
-     241,
-     1193
+     69,
+     2069
     ],
     [
-     258,
-     1193
+     86,
+     2069
     ],
     [
-     275,
-     1193
+     103,
+     2069
     ]
    ],
    "group": "asteroid",
@@ -772,36 +774,36 @@
    "fps": 10,
    "frames": [
     [
-     292,
-     1193
+     120,
+     2069
     ],
     [
-     309,
-     1193
+     137,
+     2069
     ],
     [
-     326,
-     1193
+     154,
+     2069
     ],
     [
-     343,
-     1193
+     171,
+     2069
     ],
     [
-     360,
-     1193
+     188,
+     2069
     ],
     [
-     377,
-     1193
+     205,
+     2069
     ],
     [
-     394,
-     1193
+     222,
+     2069
     ],
     [
-     411,
-     1193
+     239,
+     2069
     ]
    ],
    "group": "asteroid",
@@ -828,36 +830,36 @@
    "fps": 10,
    "frames": [
     [
-     428,
-     1193
+     256,
+     2069
     ],
     [
-     445,
-     1193
+     273,
+     2069
     ],
     [
-     462,
-     1193
+     290,
+     2069
     ],
     [
-     479,
-     1193
+     307,
+     2069
     ],
     [
-     496,
-     1193
+     324,
+     2069
     ],
     [
-     1,
-     1210
+     341,
+     2069
     ],
     [
-     18,
-     1210
+     358,
+     2069
     ],
     [
-     35,
-     1210
+     375,
+     2069
     ]
    ],
    "group": "asteroid",
@@ -884,36 +886,36 @@
    "fps": 10,
    "frames": [
     [
-     52,
-     1210
+     392,
+     2069
     ],
     [
-     69,
-     1210
+     409,
+     2069
     ],
     [
-     86,
-     1210
+     426,
+     2069
     ],
     [
-     103,
-     1210
+     443,
+     2069
     ],
     [
-     120,
-     1210
+     460,
+     2069
     ],
     [
-     137,
-     1210
+     477,
+     2069
     ],
     [
-     154,
-     1210
+     494,
+     2069
     ],
     [
-     171,
-     1210
+     1,
+     2086
     ]
    ],
    "group": "asteroid",
@@ -940,36 +942,36 @@
    "fps": 10,
    "frames": [
     [
-     188,
-     1210
+     18,
+     2086
     ],
     [
-     205,
-     1210
+     35,
+     2086
     ],
     [
-     222,
-     1210
+     52,
+     2086
     ],
     [
-     239,
-     1210
+     69,
+     2086
     ],
     [
-     256,
-     1210
+     86,
+     2086
     ],
     [
-     273,
-     1210
+     103,
+     2086
     ],
     [
-     290,
-     1210
+     120,
+     2086
     ],
     [
-     307,
-     1210
+     137,
+     2086
     ]
    ],
    "group": "asteroid",
@@ -996,36 +998,36 @@
    "fps": 10,
    "frames": [
     [
-     324,
-     1210
+     154,
+     2086
     ],
     [
-     341,
-     1210
+     171,
+     2086
     ],
     [
-     358,
-     1210
+     188,
+     2086
     ],
     [
-     375,
-     1210
+     205,
+     2086
     ],
     [
-     392,
-     1210
+     222,
+     2086
     ],
     [
-     409,
-     1210
+     239,
+     2086
     ],
     [
-     426,
-     1210
+     256,
+     2086
     ],
     [
-     443,
-     1210
+     273,
+     2086
     ]
    ],
    "group": "asteroid",
@@ -1052,36 +1054,36 @@
    "fps": 5,
    "frames": [
     [
-     389,
-     195
+     292,
+     1019
     ],
     [
-     442,
-     195
+     345,
+     1019
+    ],
+    [
+     398,
+     1019
+    ],
+    [
+     451,
+     1019
     ],
     [
      1,
-     292
+     1076
     ],
     [
      54,
-     292
+     1076
     ],
     [
      107,
-     292
+     1076
     ],
     [
      160,
-     292
-    ],
-    [
-     213,
-     292
-    ],
-    [
-     266,
-     292
+     1076
     ]
    ],
    "group": "asteroid",
@@ -1108,36 +1110,36 @@
    "fps": 5,
    "frames": [
     [
+     213,
+     1076
+    ],
+    [
+     266,
+     1076
+    ],
+    [
      319,
-     292
+     1076
     ],
     [
      372,
-     292
+     1076
     ],
     [
      425,
-     292
+     1076
     ],
     [
      1,
-     345
+     1129
     ],
     [
      54,
-     345
+     1129
     ],
     [
      107,
-     345
-    ],
-    [
-     160,
-     345
-    ],
-    [
-     213,
-     345
+     1129
     ]
    ],
    "group": "asteroid",
@@ -1164,36 +1166,36 @@
    "fps": 5,
    "frames": [
     [
+     160,
+     1129
+    ],
+    [
+     213,
+     1129
+    ],
+    [
      266,
-     345
+     1129
     ],
     [
      319,
-     345
+     1129
     ],
     [
      372,
-     345
+     1129
     ],
     [
      425,
-     345
+     1129
     ],
     [
      1,
-     398
+     1182
     ],
     [
      54,
-     398
-    ],
-    [
-     107,
-     398
-    ],
-    [
-     160,
-     398
+     1182
     ]
    ],
    "group": "asteroid",
@@ -1220,36 +1222,36 @@
    "fps": 5,
    "frames": [
     [
+     107,
+     1182
+    ],
+    [
+     160,
+     1182
+    ],
+    [
      213,
-     398
+     1182
     ],
     [
      266,
-     398
+     1182
     ],
     [
      319,
-     398
+     1182
     ],
     [
      372,
-     398
+     1182
     ],
     [
      425,
-     398
+     1182
     ],
     [
      1,
-     451
-    ],
-    [
-     54,
-     451
-    ],
-    [
-     107,
-     451
+     1235
     ]
    ],
    "group": "asteroid",
@@ -1276,36 +1278,36 @@
    "fps": 5,
    "frames": [
     [
+     54,
+     1235
+    ],
+    [
+     107,
+     1235
+    ],
+    [
      160,
-     451
+     1235
     ],
     [
      213,
-     451
+     1235
     ],
     [
      266,
-     451
+     1235
     ],
     [
      319,
-     451
+     1235
     ],
     [
      372,
-     451
+     1235
     ],
     [
      425,
-     451
-    ],
-    [
-     1,
-     504
-    ],
-    [
-     54,
-     504
+     1235
     ]
    ],
    "group": "asteroid",
@@ -1332,36 +1334,36 @@
    "fps": 5,
    "frames": [
     [
+     1,
+     1288
+    ],
+    [
+     54,
+     1288
+    ],
+    [
      107,
-     504
+     1288
     ],
     [
      160,
-     504
+     1288
     ],
     [
      213,
-     504
+     1288
     ],
     [
      266,
-     504
+     1288
     ],
     [
      319,
-     504
+     1288
     ],
     [
      372,
-     504
-    ],
-    [
-     425,
-     504
-    ],
-    [
-     1,
-     557
+     1288
     ]
    ],
    "group": "asteroid",
@@ -1374,6 +1376,2535 @@
     52
    ]
   },
+  "boss_carrier": {
+   "anchors": {
+    "core": [
+     70,
+     36
+    ],
+    "flame0": [
+     128,
+     30
+    ],
+    "flame0b": [
+     128,
+     42
+    ],
+    "flame1": [
+     126,
+     12
+    ],
+    "flame1b": [
+     126,
+     60
+    ],
+    "muzzle0": [
+     39,
+     36
+    ],
+    "muzzle1": [
+     49,
+     2
+    ],
+    "muzzle2": [
+     49,
+     69
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame0b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_carrier_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 3,
+   "frames": [
+    [
+     195,
+     776
+    ],
+    [
+     324,
+     776
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    52
+   ],
+   "size": [
+    128,
+    72
+   ]
+  },
+  "boss_carrier:enrage": {
+   "anchors": {
+    "core": [
+     70,
+     36
+    ],
+    "flame0": [
+     128,
+     30
+    ],
+    "flame0b": [
+     128,
+     42
+    ],
+    "flame1": [
+     126,
+     12
+    ],
+    "flame1b": [
+     126,
+     60
+    ],
+    "muzzle0": [
+     39,
+     36
+    ],
+    "muzzle1": [
+     49,
+     2
+    ],
+    "muzzle2": [
+     49,
+     69
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame0b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_carrier_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 3,
+   "frames": [
+    [
+     1,
+     873
+    ],
+    [
+     130,
+     873
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    52
+   ],
+   "size": [
+    128,
+    72
+   ]
+  },
+  "boss_carrier:flash": {
+   "anchors": {
+    "core": [
+     70,
+     36
+    ],
+    "flame0": [
+     128,
+     30
+    ],
+    "flame0b": [
+     128,
+     42
+    ],
+    "flame1": [
+     126,
+     12
+    ],
+    "flame1b": [
+     126,
+     60
+    ],
+    "muzzle0": [
+     39,
+     36
+    ],
+    "muzzle1": [
+     49,
+     2
+    ],
+    "muzzle2": [
+     49,
+     69
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame0b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_carrier_core"
+    }
+   ],
+   "emissive": [
+    false,
+    false
+   ],
+   "fps": 3,
+   "frames": [
+    [
+     259,
+     873
+    ],
+    [
+     1,
+     946
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    52
+   ],
+   "size": [
+    128,
+    72
+   ]
+  },
+  "boss_carrier_core": {
+   "anchors": {
+    "origin": [
+     6,
+     4
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     495,
+     2152
+    ],
+    [
+     1,
+     2162
+    ],
+    [
+     14,
+     2162
+    ],
+    [
+     27,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    12,
+    8
+   ]
+  },
+  "boss_carrier_core:enrage": {
+   "anchors": {
+    "origin": [
+     6,
+     4
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     40,
+     2162
+    ],
+    [
+     53,
+     2162
+    ],
+    [
+     66,
+     2162
+    ],
+    [
+     79,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    12,
+    8
+   ]
+  },
+  "boss_carrier_core:flash": {
+   "anchors": {
+    "origin": [
+     6,
+     4
+    ]
+   },
+   "emissive": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     92,
+     2162
+    ],
+    [
+     105,
+     2162
+    ],
+    [
+     118,
+     2162
+    ],
+    [
+     131,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    12,
+    8
+   ]
+  },
+  "boss_eclipse": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    true
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     1,
+     1
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:enrage": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    true
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     162,
+     1
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:flash": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    false
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     323,
+     1
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:phase2": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    true
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     1,
+     130
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:phase2_enrage": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    true
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     162,
+     130
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:phase2_flash": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    false
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     323,
+     130
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:phase3": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    true
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     1,
+     259
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:phase3_enrage": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    true
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     162,
+     259
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse:phase3_flash": {
+   "anchors": {
+    "core": [
+     75,
+     64
+    ],
+    "muzzle0": [
+     22,
+     64
+    ],
+    "muzzle1": [
+     68,
+     8
+    ],
+    "muzzle2": [
+     68,
+     119
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_eclipse_core"
+    }
+   ],
+   "emissive": [
+    false
+   ],
+   "fps": 0,
+   "frames": [
+    [
+     323,
+     259
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    108,
+    92
+   ],
+   "size": [
+    160,
+    128
+   ]
+  },
+  "boss_eclipse_core": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     370,
+     1788
+    ],
+    [
+     399,
+     1788
+    ],
+    [
+     428,
+     1788
+    ],
+    [
+     457,
+     1788
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:enrage": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     1,
+     1817
+    ],
+    [
+     30,
+     1817
+    ],
+    [
+     59,
+     1817
+    ],
+    [
+     88,
+     1817
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:flash": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     117,
+     1817
+    ],
+    [
+     146,
+     1817
+    ],
+    [
+     175,
+     1817
+    ],
+    [
+     204,
+     1817
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:phase2": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     233,
+     1817
+    ],
+    [
+     262,
+     1817
+    ],
+    [
+     291,
+     1817
+    ],
+    [
+     320,
+     1817
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:phase2_enrage": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     349,
+     1817
+    ],
+    [
+     378,
+     1817
+    ],
+    [
+     407,
+     1817
+    ],
+    [
+     436,
+     1817
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:phase2_flash": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     465,
+     1817
+    ],
+    [
+     1,
+     1846
+    ],
+    [
+     30,
+     1846
+    ],
+    [
+     59,
+     1846
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:phase3": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     88,
+     1846
+    ],
+    [
+     117,
+     1846
+    ],
+    [
+     146,
+     1846
+    ],
+    [
+     175,
+     1846
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:phase3_enrage": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     204,
+     1846
+    ],
+    [
+     233,
+     1846
+    ],
+    [
+     262,
+     1846
+    ],
+    [
+     291,
+     1846
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_eclipse_core:phase3_flash": {
+   "anchors": {
+    "origin": [
+     14,
+     14
+    ]
+   },
+   "emissive": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     320,
+     1846
+    ],
+    [
+     349,
+     1846
+    ],
+    [
+     378,
+     1846
+    ],
+    [
+     407,
+     1846
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    28,
+    28
+   ]
+  },
+  "boss_flame_l": {
+   "anchors": {
+    "origin": [
+     0,
+     5
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 15,
+   "frames": [
+    [
+     456,
+     2103
+    ],
+    [
+     474,
+     2103
+    ],
+    [
+     492,
+     2103
+    ],
+    [
+     1,
+     2120
+    ]
+   ],
+   "group": "fx",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    17,
+    10
+   ]
+  },
+  "boss_flame_l:enrage": {
+   "anchors": {
+    "origin": [
+     0,
+     5
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 15,
+   "frames": [
+    [
+     19,
+     2120
+    ],
+    [
+     37,
+     2120
+    ],
+    [
+     55,
+     2120
+    ],
+    [
+     73,
+     2120
+    ]
+   ],
+   "group": "fx",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    17,
+    10
+   ]
+  },
+  "boss_flame_m": {
+   "anchors": {
+    "origin": [
+     0,
+     4
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 15,
+   "frames": [
+    [
+     391,
+     2152
+    ],
+    [
+     404,
+     2152
+    ],
+    [
+     417,
+     2152
+    ],
+    [
+     430,
+     2152
+    ]
+   ],
+   "group": "fx",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    12,
+    8
+   ]
+  },
+  "boss_flame_m:enrage": {
+   "anchors": {
+    "origin": [
+     0,
+     4
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 15,
+   "frames": [
+    [
+     443,
+     2152
+    ],
+    [
+     456,
+     2152
+    ],
+    [
+     469,
+     2152
+    ],
+    [
+     482,
+     2152
+    ]
+   ],
+   "group": "fx",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    12,
+    8
+   ]
+  },
+  "boss_fortress": {
+   "anchors": {
+    "core": [
+     58,
+     48
+    ],
+    "flame0": [
+     112,
+     42
+    ],
+    "flame0b": [
+     112,
+     54
+    ],
+    "flame1": [
+     112,
+     30
+    ],
+    "flame1b": [
+     112,
+     66
+    ],
+    "muzzle0": [
+     0,
+     48
+    ],
+    "muzzle1": [
+     62,
+     2
+    ],
+    "muzzle2": [
+     62,
+     93
+    ],
+    "muzzle3": [
+     21,
+     17
+    ],
+    "muzzle4": [
+     21,
+     78
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame0b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_fortress_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 3,
+   "frames": [
+    [
+     1,
+     388
+    ],
+    [
+     114,
+     388
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    84,
+    68
+   ],
+   "size": [
+    112,
+    96
+   ]
+  },
+  "boss_fortress:enrage": {
+   "anchors": {
+    "core": [
+     58,
+     48
+    ],
+    "flame0": [
+     112,
+     42
+    ],
+    "flame0b": [
+     112,
+     54
+    ],
+    "flame1": [
+     112,
+     30
+    ],
+    "flame1b": [
+     112,
+     66
+    ],
+    "muzzle0": [
+     0,
+     48
+    ],
+    "muzzle1": [
+     62,
+     2
+    ],
+    "muzzle2": [
+     62,
+     93
+    ],
+    "muzzle3": [
+     21,
+     17
+    ],
+    "muzzle4": [
+     21,
+     78
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame0b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_fortress_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 3,
+   "frames": [
+    [
+     227,
+     388
+    ],
+    [
+     340,
+     388
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    84,
+    68
+   ],
+   "size": [
+    112,
+    96
+   ]
+  },
+  "boss_fortress:flash": {
+   "anchors": {
+    "core": [
+     58,
+     48
+    ],
+    "flame0": [
+     112,
+     42
+    ],
+    "flame0b": [
+     112,
+     54
+    ],
+    "flame1": [
+     112,
+     30
+    ],
+    "flame1b": [
+     112,
+     66
+    ],
+    "muzzle0": [
+     0,
+     48
+    ],
+    "muzzle1": [
+     62,
+     2
+    ],
+    "muzzle2": [
+     62,
+     93
+    ],
+    "muzzle3": [
+     21,
+     17
+    ],
+    "muzzle4": [
+     21,
+     78
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame0b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_fortress_core"
+    }
+   ],
+   "emissive": [
+    false,
+    false
+   ],
+   "fps": 3,
+   "frames": [
+    [
+     1,
+     485
+    ],
+    [
+     114,
+     485
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    84,
+    68
+   ],
+   "size": [
+    112,
+    96
+   ]
+  },
+  "boss_fortress_core": {
+   "anchors": {
+    "origin": [
+     9,
+     9
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     446,
+     2027
+    ],
+    [
+     465,
+     2027
+    ],
+    [
+     484,
+     2027
+    ],
+    [
+     1,
+     2050
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    18,
+    18
+   ]
+  },
+  "boss_fortress_core:enrage": {
+   "anchors": {
+    "origin": [
+     9,
+     9
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     20,
+     2050
+    ],
+    [
+     39,
+     2050
+    ],
+    [
+     58,
+     2050
+    ],
+    [
+     77,
+     2050
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    18,
+    18
+   ]
+  },
+  "boss_fortress_core:flash": {
+   "anchors": {
+    "origin": [
+     9,
+     9
+    ]
+   },
+   "emissive": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     96,
+     2050
+    ],
+    [
+     115,
+     2050
+    ],
+    [
+     134,
+     2050
+    ],
+    [
+     153,
+     2050
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    18,
+    18
+   ]
+  },
+  "boss_frigate": {
+   "anchors": {
+    "core": [
+     56,
+     28
+    ],
+    "flame0": [
+     94,
+     28
+    ],
+    "flame1": [
+     94,
+     20
+    ],
+    "flame1b": [
+     94,
+     36
+    ],
+    "muzzle0": [
+     0,
+     28
+    ],
+    "muzzle1": [
+     37,
+     5
+    ],
+    "muzzle2": [
+     37,
+     50
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_m"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_m"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_frigate_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 4,
+   "frames": [
+    [
+     130,
+     946
+    ],
+    [
+     227,
+     946
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    72,
+    28
+   ],
+   "size": [
+    96,
+    56
+   ]
+  },
+  "boss_frigate:enrage": {
+   "anchors": {
+    "core": [
+     56,
+     28
+    ],
+    "flame0": [
+     94,
+     28
+    ],
+    "flame1": [
+     94,
+     20
+    ],
+    "flame1b": [
+     94,
+     36
+    ],
+    "muzzle0": [
+     0,
+     28
+    ],
+    "muzzle1": [
+     37,
+     5
+    ],
+    "muzzle2": [
+     37,
+     50
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_m"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_m"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_frigate_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 4,
+   "frames": [
+    [
+     324,
+     946
+    ],
+    [
+     1,
+     1019
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    72,
+    28
+   ],
+   "size": [
+    96,
+    56
+   ]
+  },
+  "boss_frigate:flash": {
+   "anchors": {
+    "core": [
+     56,
+     28
+    ],
+    "flame0": [
+     94,
+     28
+    ],
+    "flame1": [
+     94,
+     20
+    ],
+    "flame1b": [
+     94,
+     36
+    ],
+    "muzzle0": [
+     0,
+     28
+    ],
+    "muzzle1": [
+     37,
+     5
+    ],
+    "muzzle2": [
+     37,
+     50
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "flame0",
+     "behind": true,
+     "sprite": "boss_flame_l"
+    },
+    {
+     "anchor": "flame1",
+     "behind": true,
+     "sprite": "boss_flame_m"
+    },
+    {
+     "anchor": "flame1b",
+     "behind": true,
+     "sprite": "boss_flame_m"
+    },
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_frigate_core"
+    }
+   ],
+   "emissive": [
+    false,
+    false
+   ],
+   "fps": 4,
+   "frames": [
+    [
+     98,
+     1019
+    ],
+    [
+     195,
+     1019
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    72,
+    28
+   ],
+   "size": [
+    96,
+    56
+   ]
+  },
+  "boss_frigate_core": {
+   "anchors": {
+    "origin": [
+     5,
+     3
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     235,
+     2162
+    ],
+    [
+     246,
+     2162
+    ],
+    [
+     257,
+     2162
+    ],
+    [
+     268,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    10,
+    6
+   ]
+  },
+  "boss_frigate_core:enrage": {
+   "anchors": {
+    "origin": [
+     5,
+     3
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     279,
+     2162
+    ],
+    [
+     290,
+     2162
+    ],
+    [
+     301,
+     2162
+    ],
+    [
+     312,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    10,
+    6
+   ]
+  },
+  "boss_frigate_core:flash": {
+   "anchors": {
+    "origin": [
+     5,
+     3
+    ]
+   },
+   "emissive": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     323,
+     2162
+    ],
+    [
+     334,
+     2162
+    ],
+    [
+     345,
+     2162
+    ],
+    [
+     356,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    10,
+    6
+   ]
+  },
+  "boss_serpent": {
+   "anchors": {
+    "core": [
+     10,
+     16
+    ],
+    "muzzle0": [
+     6,
+     16
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_serpent_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     326,
+     1691
+    ],
+    [
+     367,
+     1691
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    30,
+    22
+   ],
+   "size": [
+    40,
+    32
+   ]
+  },
+  "boss_serpent:enrage": {
+   "anchors": {
+    "core": [
+     10,
+     16
+    ],
+    "muzzle0": [
+     6,
+     16
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_serpent_core"
+    }
+   ],
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     408,
+     1691
+    ],
+    [
+     449,
+     1691
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    30,
+    22
+   ],
+   "size": [
+    40,
+    32
+   ]
+  },
+  "boss_serpent:flash": {
+   "anchors": {
+    "core": [
+     10,
+     16
+    ],
+    "muzzle0": [
+     6,
+     16
+    ]
+   },
+   "attach": [
+    {
+     "anchor": "core",
+     "behind": false,
+     "sprite": "boss_serpent_core"
+    }
+   ],
+   "emissive": [
+    false,
+    false
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     1,
+     1724
+    ],
+    [
+     42,
+     1724
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    30,
+    22
+   ],
+   "size": [
+    40,
+    32
+   ]
+  },
+  "boss_serpent_core": {
+   "anchors": {
+    "origin": [
+     4,
+     2
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     367,
+     2162
+    ],
+    [
+     376,
+     2162
+    ],
+    [
+     385,
+     2162
+    ],
+    [
+     394,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    8,
+    4
+   ]
+  },
+  "boss_serpent_core:enrage": {
+   "anchors": {
+    "origin": [
+     4,
+     2
+    ]
+   },
+   "emissive": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     403,
+     2162
+    ],
+    [
+     412,
+     2162
+    ],
+    [
+     421,
+     2162
+    ],
+    [
+     430,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    8,
+    4
+   ]
+  },
+  "boss_serpent_core:flash": {
+   "anchors": {
+    "origin": [
+     4,
+     2
+    ]
+   },
+   "emissive": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "fps": 8,
+   "frames": [
+    [
+     439,
+     2162
+    ],
+    [
+     448,
+     2162
+    ],
+    [
+     457,
+     2162
+    ],
+    [
+     466,
+     2162
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    0,
+    0
+   ],
+   "size": [
+    8,
+    4
+   ]
+  },
+  "boss_serpent_segment": {
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     296,
+     2027
+    ],
+    [
+     321,
+     2027
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    16,
+    14
+   ],
+   "size": [
+    24,
+    20
+   ]
+  },
+  "boss_serpent_segment:enrage": {
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     346,
+     2027
+    ],
+    [
+     371,
+     2027
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    16,
+    14
+   ],
+   "size": [
+    24,
+    20
+   ]
+  },
+  "boss_serpent_segment:flash": {
+   "emissive": [
+    false,
+    false
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     396,
+     2027
+    ],
+    [
+     421,
+     2027
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    16,
+    14
+   ],
+   "size": [
+    24,
+    20
+   ]
+  },
+  "boss_serpent_tail": {
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     358,
+     2050
+    ],
+    [
+     379,
+     2050
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    12,
+    10
+   ],
+   "size": [
+    20,
+    16
+   ]
+  },
+  "boss_serpent_tail:enrage": {
+   "emissive": [
+    true,
+    true
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     400,
+     2050
+    ],
+    [
+     421,
+     2050
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    12,
+    10
+   ],
+   "size": [
+    20,
+    16
+   ]
+  },
+  "boss_serpent_tail:flash": {
+   "emissive": [
+    false,
+    false
+   ],
+   "fps": 5,
+   "frames": [
+    [
+     442,
+     2050
+    ],
+    [
+     463,
+     2050
+    ]
+   ],
+   "group": "boss",
+   "hitbox": [
+    12,
+    10
+   ],
+   "size": [
+    20,
+    16
+   ]
+  },
   "bullet_enemy": {
    "emissive": [
     true,
@@ -1382,12 +3913,12 @@
    "fps": 10,
    "frames": [
     [
-     126,
-     1244
+     91,
+     2120
     ],
     [
-     137,
-     1244
+     102,
+     2120
     ]
    ],
    "group": "sprite",
@@ -1407,8 +3938,8 @@
    "fps": 0.0,
    "frames": [
     [
-     451,
-     1273
+     174,
+     2162
     ]
    ],
    "group": "sprite",
@@ -1429,12 +3960,12 @@
    "fps": 3,
    "frames": [
     [
-     50,
-     610
+     442,
+     1341
     ],
     [
-     99,
-     610
+     1,
+     1390
     ]
    ],
    "group": "enemy",
@@ -1455,12 +3986,12 @@
    "fps": 3,
    "frames": [
     [
-     148,
-     610
+     50,
+     1390
     ],
     [
-     197,
-     610
+     99,
+     1390
     ]
    ],
    "group": "enemy",
@@ -1481,12 +4012,12 @@
    "fps": 3,
    "frames": [
     [
-     246,
-     610
+     148,
+     1390
     ],
     [
-     295,
-     610
+     197,
+     1390
     ]
    ],
    "group": "enemy",
@@ -1507,12 +4038,12 @@
    "fps": 6,
    "frames": [
     [
-     50,
-     1093
+     344,
+     1927
     ],
     [
-     85,
-     1093
+     379,
+     1927
     ]
    ],
    "group": "enemy",
@@ -1533,12 +4064,12 @@
    "fps": 6,
    "frames": [
     [
-     120,
-     1093
+     414,
+     1927
     ],
     [
-     155,
-     1093
+     449,
+     1927
     ]
    ],
    "group": "enemy",
@@ -1559,12 +4090,12 @@
    "fps": 6,
    "frames": [
     [
-     190,
-     1093
+     1,
+     1952
     ],
     [
-     225,
-     1093
+     36,
+     1952
     ]
    ],
    "group": "enemy",
@@ -1585,12 +4116,12 @@
    "fps": 10,
    "frames": [
     [
-     475,
-     1168
+     172,
+     2050
     ],
     [
-     1,
-     1193
+     203,
+     2050
     ]
    ],
    "group": "enemy",
@@ -1611,12 +4142,12 @@
    "fps": 10,
    "frames": [
     [
-     32,
-     1193
+     234,
+     2050
     ],
     [
-     63,
-     1193
+     265,
+     2050
     ]
    ],
    "group": "enemy",
@@ -1637,12 +4168,12 @@
    "fps": 10,
    "frames": [
     [
-     94,
-     1193
+     296,
+     2050
     ],
     [
-     125,
-     1193
+     327,
+     2050
     ]
    ],
    "group": "enemy",
@@ -1663,12 +4194,12 @@
    "fps": 6,
    "frames": [
     [
-     325,
-     1168
+     146,
+     2027
     ],
     [
-     350,
-     1168
+     171,
+     2027
     ]
    ],
    "group": "enemy",
@@ -1689,12 +4220,12 @@
    "fps": 6,
    "frames": [
     [
-     375,
-     1168
+     196,
+     2027
     ],
     [
-     400,
-     1168
+     221,
+     2027
     ]
    ],
    "group": "enemy",
@@ -1715,12 +4246,12 @@
    "fps": 6,
    "frames": [
     [
-     425,
-     1168
+     246,
+     2027
     ],
     [
-     450,
-     1168
+     271,
+     2027
     ]
    ],
    "group": "enemy",
@@ -1753,60 +4284,60 @@
    "fps": 18,
    "frames": [
     [
+     227,
+     485
+    ],
+    [
+     324,
+     485
+    ],
+    [
      1,
-     1
+     582
     ],
     [
      98,
-     1
+     582
     ],
     [
      195,
-     1
+     582
     ],
     [
      292,
-     1
+     582
     ],
     [
      389,
-     1
+     582
     ],
     [
      1,
-     98
+     679
     ],
     [
      98,
-     98
+     679
     ],
     [
      195,
-     98
+     679
     ],
     [
      292,
-     98
+     679
     ],
     [
      389,
-     98
+     679
     ],
     [
      1,
-     195
+     776
     ],
     [
      98,
-     195
-    ],
-    [
-     195,
-     195
-    ],
-    [
-     292,
-     195
+     776
     ]
    ],
    "group": "fx",
@@ -1835,44 +4366,44 @@
    "fps": 20,
    "frames": [
     [
-     54,
-     557
-    ],
-    [
-     103,
-     557
-    ],
-    [
-     152,
-     557
-    ],
-    [
-     201,
-     557
-    ],
-    [
-     250,
-     557
-    ],
-    [
-     299,
-     557
-    ],
-    [
-     348,
-     557
-    ],
-    [
-     397,
-     557
-    ],
-    [
-     446,
-     557
+     425,
+     1288
     ],
     [
      1,
-     610
+     1341
+    ],
+    [
+     50,
+     1341
+    ],
+    [
+     99,
+     1341
+    ],
+    [
+     148,
+     1341
+    ],
+    [
+     197,
+     1341
+    ],
+    [
+     246,
+     1341
+    ],
+    [
+     295,
+     1341
+    ],
+    [
+     344,
+     1341
+    ],
+    [
+     393,
+     1341
     ]
    ],
    "group": "fx",
@@ -1899,36 +4430,36 @@
    "fps": 24,
    "frames": [
     [
+     276,
+     2002
+    ],
+    [
+     301,
+     2002
+    ],
+    [
+     326,
+     2002
+    ],
+    [
+     351,
+     2002
+    ],
+    [
+     376,
+     2002
+    ],
+    [
+     401,
+     2002
+    ],
+    [
+     426,
+     2002
+    ],
+    [
      451,
-     1143
-    ],
-    [
-     476,
-     1143
-    ],
-    [
-     1,
-     1168
-    ],
-    [
-     26,
-     1168
-    ],
-    [
-     51,
-     1168
-    ],
-    [
-     76,
-     1168
-    ],
-    [
-     101,
-     1168
-    ],
-    [
-     126,
-     1168
+     2002
     ]
    ],
    "group": "fx",
@@ -2042,384 +4573,384 @@
    "fps": 0.0,
    "frames": [
     [
-     391,
-     1264
+     460,
+     2131
     ],
     [
-     397,
-     1264
+     466,
+     2131
     ],
     [
-     403,
-     1264
+     472,
+     2131
     ],
     [
-     409,
-     1264
+     478,
+     2131
     ],
     [
-     415,
-     1264
+     484,
+     2131
     ],
     [
-     421,
-     1264
+     490,
+     2131
     ],
     [
-     427,
-     1264
+     496,
+     2131
     ],
     [
-     433,
-     1264
-    ],
-    [
-     439,
-     1264
-    ],
-    [
-     445,
-     1264
-    ],
-    [
-     451,
-     1264
-    ],
-    [
-     457,
-     1264
-    ],
-    [
-     463,
-     1264
-    ],
-    [
-     469,
-     1264
-    ],
-    [
-     475,
-     1264
-    ],
-    [
-     481,
-     1264
-    ],
-    [
-     487,
-     1264
-    ],
-    [
-     493,
-     1264
-    ],
-    [
-     499,
-     1264
-    ],
-    [
-     505,
-     1264
+     502,
+     2131
     ],
     [
      1,
-     1273
+     2142
     ],
     [
      7,
-     1273
+     2142
     ],
     [
      13,
-     1273
+     2142
     ],
     [
      19,
-     1273
+     2142
     ],
     [
      25,
-     1273
+     2142
     ],
     [
      31,
-     1273
+     2142
     ],
     [
      37,
-     1273
+     2142
     ],
     [
      43,
-     1273
+     2142
     ],
     [
      49,
-     1273
+     2142
     ],
     [
      55,
-     1273
+     2142
     ],
     [
      61,
-     1273
+     2142
     ],
     [
      67,
-     1273
+     2142
     ],
     [
      73,
-     1273
+     2142
     ],
     [
      79,
-     1273
+     2142
     ],
     [
      85,
-     1273
+     2142
     ],
     [
      91,
-     1273
+     2142
     ],
     [
      97,
-     1273
+     2142
     ],
     [
      103,
-     1273
+     2142
     ],
     [
      109,
-     1273
+     2142
     ],
     [
      115,
-     1273
+     2142
     ],
     [
      121,
-     1273
+     2142
     ],
     [
      127,
-     1273
+     2142
     ],
     [
      133,
-     1273
+     2142
     ],
     [
      139,
-     1273
+     2142
     ],
     [
      145,
-     1273
+     2142
     ],
     [
      151,
-     1273
+     2142
     ],
     [
      157,
-     1273
+     2142
     ],
     [
      163,
-     1273
+     2142
     ],
     [
      169,
-     1273
+     2142
     ],
     [
      175,
-     1273
+     2142
     ],
     [
      181,
-     1273
+     2142
     ],
     [
      187,
-     1273
+     2142
     ],
     [
      193,
-     1273
+     2142
     ],
     [
      199,
-     1273
+     2142
     ],
     [
      205,
-     1273
+     2142
     ],
     [
      211,
-     1273
+     2142
     ],
     [
      217,
-     1273
+     2142
     ],
     [
      223,
-     1273
+     2142
     ],
     [
      229,
-     1273
+     2142
     ],
     [
      235,
-     1273
+     2142
     ],
     [
      241,
-     1273
+     2142
     ],
     [
      247,
-     1273
+     2142
     ],
     [
      253,
-     1273
+     2142
     ],
     [
      259,
-     1273
+     2142
     ],
     [
      265,
-     1273
+     2142
     ],
     [
      271,
-     1273
+     2142
     ],
     [
      277,
-     1273
+     2142
     ],
     [
      283,
-     1273
+     2142
     ],
     [
      289,
-     1273
+     2142
     ],
     [
      295,
-     1273
+     2142
     ],
     [
      301,
-     1273
+     2142
     ],
     [
      307,
-     1273
+     2142
     ],
     [
      313,
-     1273
+     2142
     ],
     [
      319,
-     1273
+     2142
     ],
     [
      325,
-     1273
+     2142
     ],
     [
      331,
-     1273
+     2142
     ],
     [
      337,
-     1273
+     2142
     ],
     [
      343,
-     1273
+     2142
     ],
     [
      349,
-     1273
+     2142
     ],
     [
      355,
-     1273
+     2142
     ],
     [
      361,
-     1273
+     2142
     ],
     [
      367,
-     1273
+     2142
     ],
     [
      373,
-     1273
+     2142
     ],
     [
      379,
-     1273
+     2142
     ],
     [
      385,
-     1273
+     2142
     ],
     [
      391,
-     1273
+     2142
     ],
     [
      397,
-     1273
+     2142
     ],
     [
      403,
-     1273
+     2142
     ],
     [
      409,
-     1273
+     2142
     ],
     [
      415,
-     1273
+     2142
     ],
     [
      421,
-     1273
+     2142
     ],
     [
      427,
-     1273
+     2142
     ],
     [
      433,
-     1273
+     2142
     ],
     [
      439,
-     1273
+     2142
     ],
     [
      445,
-     1273
+     2142
+    ],
+    [
+     451,
+     2142
+    ],
+    [
+     457,
+     2142
+    ],
+    [
+     463,
+     2142
+    ],
+    [
+     469,
+     2142
+    ],
+    [
+     475,
+     2142
+    ],
+    [
+     481,
+     2142
+    ],
+    [
+     487,
+     2142
+    ],
+    [
+     493,
+     2142
+    ],
+    [
+     499,
+     2142
+    ],
+    [
+     505,
+     2142
+    ],
+    [
+     1,
+     2152
+    ],
+    [
+     7,
+     2152
     ]
    ],
    "group": "font",
@@ -2429,7 +4960,7 @@
    ],
    "size": [
     5,
-    7
+    9
    ]
   },
   "font_8x8": {
@@ -2533,384 +5064,384 @@
    "fps": 0.0,
    "frames": [
     [
-     17,
-     1255
+     113,
+     2120
     ],
     [
-     26,
-     1255
+     122,
+     2120
     ],
     [
-     35,
-     1255
+     131,
+     2120
     ],
     [
-     44,
-     1255
+     140,
+     2120
     ],
     [
-     53,
-     1255
+     149,
+     2120
     ],
     [
-     62,
-     1255
+     158,
+     2120
     ],
     [
-     71,
-     1255
+     167,
+     2120
     ],
     [
-     80,
-     1255
+     176,
+     2120
     ],
     [
-     89,
-     1255
+     185,
+     2120
     ],
     [
-     98,
-     1255
+     194,
+     2120
     ],
     [
-     107,
-     1255
+     203,
+     2120
     ],
     [
-     116,
-     1255
+     212,
+     2120
     ],
     [
-     125,
-     1255
+     221,
+     2120
     ],
     [
-     134,
-     1255
+     230,
+     2120
     ],
     [
-     143,
-     1255
+     239,
+     2120
     ],
     [
-     152,
-     1255
+     248,
+     2120
     ],
     [
-     161,
-     1255
+     257,
+     2120
     ],
     [
-     170,
-     1255
+     266,
+     2120
     ],
     [
-     179,
-     1255
+     275,
+     2120
     ],
     [
-     188,
-     1255
+     284,
+     2120
     ],
     [
-     197,
-     1255
+     293,
+     2120
     ],
     [
-     206,
-     1255
+     302,
+     2120
     ],
     [
-     215,
-     1255
+     311,
+     2120
     ],
     [
-     224,
-     1255
+     320,
+     2120
     ],
     [
-     233,
-     1255
+     329,
+     2120
     ],
     [
-     242,
-     1255
+     338,
+     2120
     ],
     [
-     251,
-     1255
+     347,
+     2120
     ],
     [
-     260,
-     1255
+     356,
+     2120
     ],
     [
-     269,
-     1255
+     365,
+     2120
     ],
     [
-     278,
-     1255
+     374,
+     2120
     ],
     [
-     287,
-     1255
+     383,
+     2120
     ],
     [
-     296,
-     1255
+     392,
+     2120
     ],
     [
-     305,
-     1255
+     401,
+     2120
     ],
     [
-     314,
-     1255
+     410,
+     2120
     ],
     [
-     323,
-     1255
+     419,
+     2120
     ],
     [
-     332,
-     1255
+     428,
+     2120
     ],
     [
-     341,
-     1255
+     437,
+     2120
     ],
     [
-     350,
-     1255
+     446,
+     2120
     ],
     [
-     359,
-     1255
+     455,
+     2120
     ],
     [
-     368,
-     1255
+     464,
+     2120
     ],
     [
-     377,
-     1255
+     473,
+     2120
     ],
     [
-     386,
-     1255
+     482,
+     2120
     ],
     [
-     395,
-     1255
+     491,
+     2120
     ],
     [
-     404,
-     1255
-    ],
-    [
-     413,
-     1255
-    ],
-    [
-     422,
-     1255
-    ],
-    [
-     431,
-     1255
-    ],
-    [
-     440,
-     1255
-    ],
-    [
-     449,
-     1255
-    ],
-    [
-     458,
-     1255
-    ],
-    [
-     467,
-     1255
-    ],
-    [
-     476,
-     1255
-    ],
-    [
-     485,
-     1255
-    ],
-    [
-     494,
-     1255
-    ],
-    [
-     503,
-     1255
+     500,
+     2120
     ],
     [
      1,
-     1264
+     2131
     ],
     [
      10,
-     1264
+     2131
     ],
     [
      19,
-     1264
+     2131
     ],
     [
      28,
-     1264
+     2131
     ],
     [
      37,
-     1264
+     2131
     ],
     [
      46,
-     1264
+     2131
     ],
     [
      55,
-     1264
+     2131
     ],
     [
      64,
-     1264
+     2131
     ],
     [
      73,
-     1264
+     2131
     ],
     [
      82,
-     1264
+     2131
     ],
     [
      91,
-     1264
+     2131
     ],
     [
      100,
-     1264
+     2131
     ],
     [
      109,
-     1264
+     2131
     ],
     [
      118,
-     1264
+     2131
     ],
     [
      127,
-     1264
+     2131
     ],
     [
      136,
-     1264
+     2131
     ],
     [
      145,
-     1264
+     2131
     ],
     [
      154,
-     1264
+     2131
     ],
     [
      163,
-     1264
+     2131
     ],
     [
      172,
-     1264
+     2131
     ],
     [
      181,
-     1264
+     2131
     ],
     [
      190,
-     1264
+     2131
     ],
     [
      199,
-     1264
+     2131
     ],
     [
      208,
-     1264
+     2131
     ],
     [
      217,
-     1264
+     2131
     ],
     [
      226,
-     1264
+     2131
     ],
     [
      235,
-     1264
+     2131
     ],
     [
      244,
-     1264
+     2131
     ],
     [
      253,
-     1264
+     2131
     ],
     [
      262,
-     1264
+     2131
     ],
     [
      271,
-     1264
+     2131
     ],
     [
      280,
-     1264
+     2131
     ],
     [
      289,
-     1264
+     2131
     ],
     [
      298,
-     1264
+     2131
     ],
     [
      307,
-     1264
+     2131
     ],
     [
      316,
-     1264
+     2131
     ],
     [
      325,
-     1264
+     2131
     ],
     [
      334,
-     1264
+     2131
     ],
     [
      343,
-     1264
+     2131
     ],
     [
      352,
-     1264
+     2131
+    ],
+    [
+     361,
+     2131
+    ],
+    [
+     370,
+     2131
+    ],
+    [
+     379,
+     2131
+    ],
+    [
+     388,
+     2131
+    ],
+    [
+     397,
+     2131
+    ],
+    [
+     406,
+     2131
+    ],
+    [
+     415,
+     2131
+    ],
+    [
+     424,
+     2131
+    ],
+    [
+     433,
+     2131
+    ],
+    [
+     442,
+     2131
+    ],
+    [
+     451,
+     2131
     ]
    ],
    "group": "font",
@@ -2920,7 +5451,7 @@
    ],
    "size": [
     8,
-    8
+    10
    ]
   },
   "gunner": {
@@ -2931,12 +5462,12 @@
    "fps": 4,
    "frames": [
     [
-     400,
-     983
+     172,
+     1788
     ],
     [
-     433,
-     983
+     205,
+     1788
     ]
    ],
    "group": "enemy",
@@ -2957,12 +5488,12 @@
    "fps": 4,
    "frames": [
     [
-     466,
-     983
+     238,
+     1788
     ],
     [
-     1,
-     1012
+     271,
+     1788
     ]
    ],
    "group": "enemy",
@@ -2983,12 +5514,12 @@
    "fps": 4,
    "frames": [
     [
-     34,
-     1012
+     304,
+     1788
     ],
     [
-     67,
-     1012
+     337,
+     1788
     ]
    ],
    "group": "enemy",
@@ -3008,8 +5539,8 @@
    "fps": 0.0,
    "frames": [
     [
-     361,
-     1264
+     144,
+     2162
     ]
    ],
    "group": "ui",
@@ -3029,8 +5560,8 @@
    "fps": 0.0,
    "frames": [
     [
-     376,
-     1264
+     159,
+     2162
     ]
    ],
    "group": "ui",
@@ -3051,7 +5582,7 @@
    "frames": [
     [
      1,
-     659
+     1431
     ]
    ],
    "group": "ui",
@@ -3072,12 +5603,12 @@
    "fps": 12,
    "frames": [
     [
-     364,
-     1244
+     229,
+     2152
     ],
     [
-     381,
-     1244
+     246,
+     2152
     ]
    ],
    "group": "projectile",
@@ -3100,20 +5631,20 @@
    "fps": 8,
    "frames": [
     [
-     154,
-     1227
+     494,
+     2086
     ],
     [
-     171,
-     1227
+     1,
+     2103
     ],
     [
-     188,
-     1227
+     18,
+     2103
     ],
     [
-     205,
-     1227
+     35,
+     2103
     ]
    ],
    "group": "pickup",
@@ -3136,20 +5667,20 @@
    "fps": 8,
    "frames": [
     [
-     18,
-     1227
+     358,
+     2086
     ],
     [
-     35,
-     1227
+     375,
+     2086
     ],
     [
-     52,
-     1227
+     392,
+     2086
     ],
     [
-     69,
-     1227
+     409,
+     2086
     ]
    ],
    "group": "pickup",
@@ -3172,20 +5703,20 @@
    "fps": 8,
    "frames": [
     [
-     222,
-     1227
+     52,
+     2103
     ],
     [
-     239,
-     1227
+     69,
+     2103
     ],
     [
-     256,
-     1227
+     86,
+     2103
     ],
     [
-     273,
-     1227
+     103,
+     2103
     ]
    ],
    "group": "pickup",
@@ -3208,20 +5739,20 @@
    "fps": 8,
    "frames": [
     [
-     290,
-     1227
+     120,
+     2103
     ],
     [
-     307,
-     1227
+     137,
+     2103
     ],
     [
-     324,
-     1227
+     154,
+     2103
     ],
     [
-     341,
-     1227
+     171,
+     2103
     ]
    ],
    "group": "pickup",
@@ -3244,20 +5775,20 @@
    "fps": 8,
    "frames": [
     [
-     358,
-     1227
+     188,
+     2103
     ],
     [
-     375,
-     1227
+     205,
+     2103
     ],
     [
-     392,
-     1227
+     222,
+     2103
     ],
     [
-     409,
-     1227
+     239,
+     2103
     ]
    ],
    "group": "pickup",
@@ -3280,20 +5811,20 @@
    "fps": 8,
    "frames": [
     [
-     86,
-     1227
+     426,
+     2086
     ],
     [
-     103,
-     1227
+     443,
+     2086
     ],
     [
-     120,
-     1227
+     460,
+     2086
     ],
     [
-     137,
-     1227
+     477,
+     2086
     ]
    ],
    "group": "pickup",
@@ -3316,20 +5847,20 @@
    "fps": 8,
    "frames": [
     [
-     460,
-     1210
+     290,
+     2086
     ],
     [
-     477,
-     1210
+     307,
+     2086
     ],
     [
-     494,
-     1210
+     324,
+     2086
     ],
     [
-     1,
-     1227
+     341,
+     2086
     ]
    ],
    "group": "pickup",
@@ -3363,35 +5894,35 @@
    "frames": [
     [
      291,
-     659
+     1431
     ],
     [
      356,
-     659
+     1431
     ],
     [
      421,
-     659
+     1431
     ],
     [
      1,
-     697
+     1469
     ],
     [
      66,
-     697
+     1469
     ],
     [
      131,
-     697
+     1469
     ],
     [
      196,
-     697
+     1469
     ],
     [
      261,
-     697
+     1469
     ]
    ],
    "group": "fx",
@@ -3425,35 +5956,35 @@
    "frames": [
     [
      326,
-     697
+     1469
     ],
     [
      391,
-     697
+     1469
     ],
     [
      1,
-     734
+     1506
     ],
     [
      66,
-     734
+     1506
     ],
     [
      131,
-     734
+     1506
     ],
     [
      196,
-     734
+     1506
     ],
     [
      261,
-     734
+     1506
     ],
     [
      326,
-     734
+     1506
     ]
    ],
    "group": "fx",
@@ -3482,20 +6013,20 @@
    "fps": 15,
    "frames": [
     [
-     462,
-     1244
+     327,
+     2152
     ],
     [
-     478,
-     1244
+     343,
+     2152
     ],
     [
-     494,
-     1244
+     359,
+     2152
     ],
     [
-     1,
-     1255
+     375,
+     2152
     ]
    ],
    "group": "fx",
@@ -3524,20 +6055,20 @@
    "fps": 15,
    "frames": [
     [
-     148,
-     1244
+     13,
+     2152
     ],
     [
-     168,
-     1244
+     33,
+     2152
     ],
     [
-     188,
-     1244
+     53,
+     2152
     ],
     [
-     208,
-     1244
+     73,
+     2152
     ]
    ],
    "group": "fx",
@@ -3566,20 +6097,20 @@
    "fps": 15,
    "frames": [
     [
-     398,
-     1244
+     263,
+     2152
     ],
     [
-     414,
-     1244
+     279,
+     2152
     ],
     [
-     430,
-     1244
+     295,
+     2152
     ],
     [
-     446,
-     1244
+     311,
+     2152
     ]
    ],
    "group": "fx",
@@ -3608,20 +6139,20 @@
    "fps": 15,
    "frames": [
     [
-     228,
-     1244
+     93,
+     2152
     ],
     [
-     245,
-     1244
+     110,
+     2152
     ],
     [
-     262,
-     1244
+     127,
+     2152
     ],
     [
-     279,
-     1244
+     144,
+     2152
     ]
    ],
    "group": "fx",
@@ -3650,20 +6181,20 @@
    "fps": 15,
    "frames": [
     [
-     296,
-     1244
+     161,
+     2152
     ],
     [
-     313,
-     1244
+     178,
+     2152
     ],
     [
-     330,
-     1244
+     195,
+     2152
     ],
     [
-     347,
-     1244
+     212,
+     2152
     ]
    ],
    "group": "fx",
@@ -3692,20 +6223,20 @@
    "fps": 15,
    "frames": [
     [
-     464,
-     1273
+     187,
+     2162
     ],
     [
-     476,
-     1273
+     199,
+     2162
     ],
     [
-     488,
-     1273
+     211,
+     2162
     ],
     [
-     500,
-     1273
+     223,
+     2162
     ]
    ],
    "group": "fx",
@@ -3734,20 +6265,20 @@
    "fps": 15,
    "frames": [
     [
-     426,
-     1227
+     256,
+     2103
     ],
     [
-     451,
-     1227
+     281,
+     2103
     ],
     [
-     476,
-     1227
+     306,
+     2103
     ],
     [
-     1,
-     1244
+     331,
+     2103
     ]
    ],
    "group": "fx",
@@ -3776,20 +6307,20 @@
    "fps": 15,
    "frames": [
     [
-     26,
-     1244
+     356,
+     2103
     ],
     [
-     51,
-     1244
+     381,
+     2103
     ],
     [
-     76,
-     1244
+     406,
+     2103
     ],
     [
-     101,
-     1244
+     431,
+     2103
     ]
    ],
    "group": "fx",
@@ -3824,16 +6355,16 @@
    "fps": 0.0,
    "frames": [
     [
-     103,
-     1068
+     409,
+     1902
     ],
     [
-     152,
-     1068
+     458,
+     1902
     ],
     [
-     201,
-     1068
+     1,
+     1927
     ]
    ],
    "group": "ship",
@@ -3868,16 +6399,16 @@
    "fps": 0.0,
    "frames": [
     [
-     250,
-     1068
+     50,
+     1927
     ],
     [
-     299,
-     1068
+     99,
+     1927
     ],
     [
-     348,
-     1068
+     148,
+     1927
     ]
    ],
    "group": "ship",
@@ -3912,16 +6443,16 @@
    "fps": 0.0,
    "frames": [
     [
-     397,
-     1068
+     197,
+     1927
     ],
     [
-     446,
-     1068
+     246,
+     1927
     ],
     [
-     1,
-     1093
+     295,
+     1927
     ]
    ],
    "group": "ship",
@@ -3956,16 +6487,16 @@
    "fps": 0.0,
    "frames": [
     [
-     107,
-     1041
+     425,
+     1875
     ],
     [
-     158,
-     1041
+     1,
+     1902
     ],
     [
-     209,
-     1041
+     52,
+     1902
     ]
    ],
    "group": "ship",
@@ -4000,16 +6531,16 @@
    "fps": 0.0,
    "frames": [
     [
-     260,
-     1041
+     103,
+     1902
     ],
     [
-     311,
-     1041
+     154,
+     1902
     ],
     [
-     362,
-     1041
+     205,
+     1902
     ]
    ],
    "group": "ship",
@@ -4044,16 +6575,16 @@
    "fps": 0.0,
    "frames": [
     [
-     413,
-     1041
+     256,
+     1902
     ],
     [
-     1,
-     1068
+     307,
+     1902
     ],
     [
-     52,
-     1068
+     358,
+     1902
     ]
    ],
    "group": "ship",
@@ -4106,16 +6637,16 @@
    "fps": 0.0,
    "frames": [
     [
-     100,
-     1012
+     436,
+     1846
     ],
     [
-     153,
-     1012
+     1,
+     1875
     ],
     [
-     206,
-     1012
+     54,
+     1875
     ]
    ],
    "group": "ship",
@@ -4168,16 +6699,16 @@
    "fps": 0.0,
    "frames": [
     [
-     259,
-     1012
+     107,
+     1875
     ],
     [
-     312,
-     1012
+     160,
+     1875
     ],
     [
-     365,
-     1012
+     213,
+     1875
     ]
    ],
    "group": "ship",
@@ -4230,16 +6761,16 @@
    "fps": 0.0,
    "frames": [
     [
-     418,
-     1012
+     266,
+     1875
     ],
     [
-     1,
-     1041
+     319,
+     1875
     ],
     [
-     54,
-     1041
+     372,
+     1875
     ]
    ],
    "group": "ship",
@@ -4292,16 +6823,16 @@
    "fps": 0.0,
    "frames": [
     [
-     367,
-     952
+     123,
+     1757
     ],
     [
-     424,
-     952
+     180,
+     1757
     ],
     [
-     1,
-     983
+     237,
+     1757
     ]
    ],
    "group": "ship",
@@ -4354,16 +6885,16 @@
    "fps": 0.0,
    "frames": [
     [
-     58,
-     983
+     294,
+     1757
     ],
     [
-     115,
-     983
+     351,
+     1757
     ],
     [
-     172,
-     983
+     408,
+     1757
     ]
    ],
    "group": "ship",
@@ -4416,16 +6947,16 @@
    "fps": 0.0,
    "frames": [
     [
-     229,
-     983
+     1,
+     1788
     ],
     [
-     286,
-     983
+     58,
+     1788
     ],
     [
-     343,
-     983
+     115,
+     1788
     ]
    ],
    "group": "ship",
@@ -4469,16 +7000,16 @@
    "fps": 0.0,
    "frames": [
     [
-     326,
-     919
+     83,
+     1724
     ],
     [
-     387,
-     919
+     144,
+     1724
     ],
     [
-     448,
-     919
+     205,
+     1724
     ]
    ],
    "group": "ship",
@@ -4522,16 +7053,16 @@
    "fps": 0.0,
    "frames": [
     [
-     1,
-     952
+     266,
+     1724
     ],
     [
-     62,
-     952
+     327,
+     1724
     ],
     [
-     123,
-     952
+     388,
+     1724
     ]
    ],
    "group": "ship",
@@ -4575,16 +7106,16 @@
    "fps": 0.0,
    "frames": [
     [
-     184,
-     952
+     449,
+     1724
     ],
     [
-     245,
-     952
+     1,
+     1757
     ],
     [
-     306,
-     952
+     62,
+     1757
     ]
    ],
    "group": "ship",
@@ -4647,15 +7178,15 @@
    "frames": [
     [
      223,
-     882
+     1654
     ],
     [
      288,
-     882
+     1654
     ],
     [
      353,
-     882
+     1654
     ]
    ],
    "group": "ship",
@@ -4718,15 +7249,15 @@
    "frames": [
     [
      418,
-     882
+     1654
     ],
     [
      1,
-     919
+     1691
     ],
     [
      66,
-     919
+     1691
     ]
    ],
    "group": "ship",
@@ -4789,15 +7320,15 @@
    "frames": [
     [
      131,
-     919
+     1691
     ],
     [
      196,
-     919
+     1691
     ],
     [
      261,
-     919
+     1691
     ]
    ],
    "group": "ship",
@@ -4818,12 +7349,12 @@
    "fps": 5,
    "frames": [
     [
-     151,
-     1168
+     476,
+     2002
     ],
     [
-     180,
-     1168
+     1,
+     2027
     ]
    ],
    "group": "enemy",
@@ -4844,12 +7375,12 @@
    "fps": 5,
    "frames": [
     [
-     209,
-     1168
+     30,
+     2027
     ],
     [
-     238,
-     1168
+     59,
+     2027
     ]
    ],
    "group": "enemy",
@@ -4870,12 +7401,12 @@
    "fps": 5,
    "frames": [
     [
-     267,
-     1168
+     88,
+     2027
     ],
     [
-     296,
-     1168
+     117,
+     2027
     ]
    ],
    "group": "enemy",

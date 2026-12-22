@@ -118,9 +118,12 @@ def test_flash_senza_neri_interni():
 
     entries = build_assets.expand(build_assets.load_defs())
     for key, (d, frames) in entries.items():
-        if not key.endswith(":flash"):
+        if not (key.endswith(":flash") or key.endswith("_flash")):
             continue
-        for raw, f in zip(d.frames, frames):
+        var = key.split(":", 1)[1][:-len("flash")].rstrip("_")
+        # fasi dei boss: il flash di `<fase>_flash` parte dai frame della fase
+        raw_frames = d.variants[var] if var else d.frames
+        for raw, f in zip(raw_frames, frames):
             for y, row in enumerate(f):
                 for x, c in enumerate(row):
                     if raw[y][x] is not None:
@@ -134,6 +137,9 @@ def test_font(atlas):
     small = BitmapFont(atlas, "small")
     big = BitmapFont(atlas, "display")
     assert small.size("ABC") == (17, 7)
+    # i discendenti non cambiano le metriche dei layout
+    assert small.size("gjpqy,;") == small.size("ABCDEFG") == (41, 7)
+    assert big.size("gy") == big.size("AB")
     s = big.render("SCORE 0123", pal.COLORS["ye3"], shadow=pal.COLORS["n0"])
     assert s.get_width() > 60
     # carattere fuori intervallo -> '?', nessuna eccezione

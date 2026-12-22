@@ -6,7 +6,7 @@
   hit-flash) o i segnaposto della palette;
 - `on_events(events, tick)` ascolta gli eventi del passo (src/sim/world.py):
   esplosioni (effetti del renderer, non piu' sprite della simulazione),
-  particelle, shake e flash;
+  particelle, shake, flash e telegraph;
 - `step(world)` avanza effetti e sfondo di un passo di simulazione: con la
   pausa e l'hit-stop non viene chiamato e tutto resta fermo;
 - `draw(target, world, overlay)` disegna sfondo, entita', scudi e campi,
@@ -15,6 +15,10 @@
 Lo sfondo e' il gestore dei 7 biomi neon (src/parallax.py): in rotazione col
 timer di ripiego, oppure fisso (`biome=`); segue l'evento `biome_change`
 quando la simulazione lo emette (`on_biome_change`, `set_biome`).
+
+Telegraph: `telegraph_start` apre una linea tratteggiata animata dal nemico
+al bersaglio (piu' il lampeggio del nemico in `items`), disegnata come
+primitiva del view: resta visibile con le particelle spente.
 
 Effetti, sfondo e particelle hanno RNG propri (Fx, biomi): accenderli o
 spegnerli non cambia la simulazione. Niente allocazioni per frame: scudo,
@@ -48,6 +52,29 @@ ENEMY_HIT_FLASH_TICKS = 4   # lampo di un nemico o asteroide colpito e vivo
 HIT_FLASH_TICKS = 8         # variante 'flash' della nave dopo un colpo
 SHIELD_RADIUS = 16
 FIELD_RADIUS = 40
+
+# Telegraph (linea del view, non particelle): tratti di TELEGRAPH_DASH px
+# ogni TELEGRAPH_PERIOD, che avanzano di TELEGRAPH_SPEED px a passo verso il
+# bersaglio; la linea parte a TELEGRAPH_GAP px dal nemico; dall'ultimo terzo
+# (TELEGRAPH_HOT) lampeggia piu' chiara; mirino di TELEGRAPH_RETICLE px.
+TELEGRAPH_DASH = 4
+TELEGRAPH_PERIOD = 8
+TELEGRAPH_SPEED = 1
+TELEGRAPH_GAP = 8
+TELEGRAPH_HOT = 0.66
+TELEGRAPH_RETICLE = 9
+
+
+class Telegraph:
+    """Un telegraph in corso (evento `telegraph_start`), in tick del view."""
+
+    __slots__ = ("x", "y", "tx", "ty", "start", "ticks", "end", "kind")
+
+    def __init__(self, x, y, tx, ty, start, ticks, kind=None):
+        self.x, self.y, self.tx, self.ty = x, y, tx, ty
+        self.start, self.ticks, self.end = start, ticks, start + ticks
+        self.kind = kind
+
 
 # Colori HUD per categoria di potenziamento
 POWERUP_COLORS = {
@@ -110,6 +137,7 @@ class WorldView:
         """Nuova partita: niente esplosioni, particelle, shake o flash."""
         self.explosions = []     # [x, y, tick di inizio, sprite]
         self.hit_flash = {}      # indice nave -> tick di fine
+        self.telegraphs = []     # Telegraph attivi (evento telegraph_start)
         self.scroll = 0.0
         self.tick = 0
         self.fx.particles.clear()
@@ -172,17 +200,10 @@ class WorldView:
                 if parts:
                     fx.burst(x, y, 22, ramp="cy" if ship == 0 else "gr", speed=(0.8, 3.0))
             elif etype == 'telegraph_start':
-                # Linea del telegraph: puntini rossi fermi dal nemico verso il
-                # bersaglio (Gunner) o lungo la corsia (Charger), per la durata
-                if parts:
-                    tx, ty = data['tx'], data['ty']
-                    life = max(6, data['ticks'])
-                    dx, dy = tx - x, ty - y
-                    n = max(4, min(24, int((dx * dx + dy * dy) ** 0.5) // 14))
-                    for i in range(1, n + 1):
-                        t = i / n
-                        fx.burst(x + dx * t, y + dy * t, 1, ramp="rd", speed=(0.0, 0.0), size=2,
-                                 life=(life, life), drag=1.0)
+                # Linea del telegraph: primitiva del view, indipendente dalle
+                # particelle (sempre visibile, anche con particles=False)
+                self.telegraphs.append(Telegraph(x, y, data['tx'], data['ty'], tick,
+                                                 max(1, data['ticks']), data.get('kind')))
             elif etype == 'enemy_hit':
                 if parts:
                     fx.burst(x, y, 3, ramp="ye", speed=(0.3, 1.0), life=(4, 8))
@@ -233,6 +254,8 @@ class WorldView:
         esplosioni e particelle finiscono, lo sfondo resta fermo."""
         self.tick += 1
         self.fx.update()
+        if self.telegraphs:
+            self.telegraphs = [g for g in self.telegraphs if self.tick < g.end]
 
     def step(self, world):
         """Avanza effetti e sfondo di un passo (dopo World.step)."""
@@ -258,6 +281,8 @@ class WorldView:
         t = self.tick
         if self.explosions and t - self.explosions[0][2] >= EXPLOSION_MAX_TICKS:
             self.explosions = [e for e in self.explosions if t - e[2] < EXPLOSION_MAX_TICKS]
+        if self.telegraphs:
+            self.telegraphs = [g for g in self.telegraphs if t < g.end]
 
     # ── scena ──
 
@@ -308,10 +333,87 @@ class WorldView:
                 app((kind, (x, y, 0, 0), None, age // per))
         return out
 
+    # ── telegraph ──
+
+    def _live_telegraphs(self, world):
+        """Telegraph da disegnare: (origine x, y, Telegraph).
+
+        Per gli archetipi l'origine segue il nemico che sta mirando (stessa
+        mira `aim_point`, `telegraphing` acceso); se il nemico e' morto o ha
+        gia' sparato la linea sparisce subito. Gli altri emettitori (boss)
+        restano col punto di emissione fino alla fine della durata.
+        """
+        out = []
+        tick = self.tick
+        for g in self.telegraphs:
+            if tick >= g.end:
+                continue
+            if g.kind in EXPLOSION_FOR:
+                src = None
+                for e in world.enemies:
+                    if (e.kind == g.kind and getattr(e, "telegraphing", False)
+                            and getattr(e, "aim_point", None) == (g.tx, g.ty)):
+                        src = e.rect.center
+                        break
+                if src is None:
+                    continue
+                out.append((src[0], src[1], g))
+            else:
+                out.append((g.x, g.y, g))
+        return out
+
+    def _draw_telegraphs(self, target, emissive, offset, world):
+        """Linea tratteggiata che scorre verso il bersaglio, piu' accesa e
+        lampeggiante nell'ultimo terzo, e mirino che si stringe sul
+        bersaglio (solo per i colpi mirati: la carica del Charger va lungo la
+        corsia fino al bordo sinistro)."""
+        ox, oy = offset
+        tick = self.tick
+        line = pygame.draw.line
+        base, dash_c, hot_c = C["rd1"], C["rd3"], C["rd4"]
+        for sx, sy, g in self._live_telegraphs(world):
+            x0, y0 = sx + ox, sy + oy
+            x1, y1 = g.tx + ox, g.ty + oy
+            dx, dy = x1 - x0, y1 - y0
+            dist = (dx * dx + dy * dy) ** 0.5
+            if dist < 1:
+                continue
+            ux, uy = dx / dist, dy / dist
+            frac = (tick - g.start) / g.ticks          # 0 -> 1 durante il telegraph
+            late = frac >= TELEGRAPH_HOT
+            col = hot_c if late and (tick // 2) % 2 == 0 else dash_c
+            # filo scuro continuo: si legge anche sopra gli sfondi chiari
+            start = TELEGRAPH_GAP
+            if dist > start:
+                line(target, base, (x0 + ux * start, y0 + uy * start), (x1, y1))
+            # tratti che scorrono dal nemico al bersaglio
+            s = start + (tick * TELEGRAPH_SPEED) % TELEGRAPH_PERIOD
+            while s < dist:
+                e = min(dist, s + TELEGRAPH_DASH)
+                a = (round(x0 + ux * s), round(y0 + uy * s))
+                b = (round(x0 + ux * e), round(y0 + uy * e))
+                line(target, col, a, b)
+                if emissive is not None:
+                    line(emissive, col, a, b)
+                s += TELEGRAPH_PERIOD
+            if g.tx > 0:
+                # mirino: quattro angoli che si stringono sul bersaglio
+                r = round(TELEGRAPH_RETICLE * (1.0 - 0.6 * min(1.0, frac)))
+                cx, cy = round(x1), round(y1)
+                for sx_, sy_ in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    px, py = cx + sx_ * r, cy + sy_ * r
+                    line(target, col, (px, py), (px - sx_ * 2, py))
+                    line(target, col, (px, py), (px, py - sy_ * 2))
+                    if emissive is not None:
+                        line(emissive, col, (px, py), (px - sx_ * 2, py))
+
     def _draw_extra(self, target, emissive, offset):
-        """Scudi e campi della bomba (dopo gli item, prima di bloom e HUD)."""
+        """Telegraph, scudi e campi della bomba (dopo gli item, prima di bloom
+        e HUD)."""
         world = self._world
         ox, oy = offset
+        if self.telegraphs:
+            self._draw_telegraphs(target, emissive, offset, world)
         for ship in world.ships:
             p = ship.player
             if ship.eliminated or not p.visible:

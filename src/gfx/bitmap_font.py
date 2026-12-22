@@ -4,6 +4,11 @@ I glifi nell'atlas sono bianchi; `BitmapFont` ne prepara copie tinte per
 colore (cache per colore) moltiplicando l'RGB, cosi' il bianco diventa il
 colore richiesto e il grigio delle ultime righe del display una sua ombra.
 I caratteri fuori intervallo diventano `?`.
+
+Metriche: `cell` e' la cella sopra la linea di base (5x7, 8x8) e `size()`
+misura con quella, come prima dei discendenti; i glifi sono alti
+`cell[1] + descent` e `g j p q y , ;` scendono nelle `descent` righe sotto,
+dentro l'interlinea (`line`). `render()` lascia spazio al discendente.
 """
 
 import pygame
@@ -17,6 +22,7 @@ class BitmapFont:
         self.cell = tuple(info["cell"])
         self.advance = info["advance"]
         self.line = info["line"]
+        self.descent = info.get("descent", 0)
         self.first = info["first"]
         self.last = info["last"]
         self._tinted = {}
@@ -74,6 +80,6 @@ class BitmapFont:
     def render(self, text, color=(230, 236, 255), shadow=None):
         """Surface SRCALPHA con il testo."""
         w, h = self.size(text)
-        surf = pygame.Surface((w + 1, h + 1), pygame.SRCALPHA)
+        surf = pygame.Surface((w + 1, h + 1 + self.descent), pygame.SRCALPHA)
         self.render_to(surf, (0, 0), text, color, shadow)
         return surf
