@@ -476,7 +476,7 @@ class AudioManager:
         self._dim_db = 0.0           # attenuazione attuale della musica in pausa
         self._dim_target = 0.0
         self._dim_last = None
-        self.stats ={"played": 0, "dropped": 0, "stolen": 0, "throttled": 0}
+        self.stats = {"played": 0, "dropped": 0, "stolen": 0, "throttled": 0}
         self._load(manifest_path or resource_path(*MANIFEST_REL))
 
     # ── caricamento ──
@@ -758,7 +758,8 @@ class AudioManager:
 
     # ── aggiornamento ──
 
-    def _update_fades(self, now: int) -> None:
+    def _update_fades(self, now: int, duck: bool = True) -> None:
+        """Fade dei deck e, con `duck`, il ducking (fermo nella pausa)."""
         last = self._last_update if self._last_update is not None else now
         dt = max(0, now - last)
         self._last_update = now
@@ -770,6 +771,8 @@ class AudioManager:
             if d.stop_at_zero and d.gain <= 0.0:
                 self.backend.channel(c).stop()
                 del self._decks[c]
+        if not duck:
+            return
         # ducking: attacco e rilascio lineari in dB
         target = self._duck_target if now < self._duck_until else 0.0
         if now >= self._duck_until:
@@ -800,11 +803,14 @@ class AudioManager:
 
         In pausa piena non fa niente; nella pausa con la musica attenuata
         (`pause(music_db=...)`) avanzano solo l'attenuazione e i fade dei
-        deck (il ducking resta congelato come le voci).
+        deck (il ducking resta congelato come le voci): un crossfade di
+        bioma o uno stop_music in corso all'apertura della pausa finisce,
+        invece di lasciare due brani sovrapposti per tutta la pausa.
         """
         now = self.clock() if now is None else now
         if self._paused:
             if self._pause_dim:
+                self._update_fades(now, duck=False)
                 self._update_dim(now)
                 self._apply_music_volume()
             return

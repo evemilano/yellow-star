@@ -315,6 +315,29 @@ def test_pause_dims_music_instead_of_stopping():
     assert am._music_gain() == pytest.approx(full)
 
 
+def test_biome_crossfade_completes_during_pause():
+    """Un crossfade di bioma in corso all'apertura della pausa finisce
+    (niente due brani sovrapposti per tutta la pausa); il ducking resta fermo."""
+    clock = Clock()
+    am = audio.AudioManager(clock=clock, seed=1)
+    am.play_music("stage_c", fade_ms=0)
+    am.update()
+    am.play_music("stage_b", fade_ms=1200)
+    clock.t += 300
+    am.update()
+    am.duck(-10.0, 100)
+    am.play_music("stage_b")                       # stesso brano: nessun effetto
+    g = GameAudio(am)
+    g.pause()
+    duck = am.duck_db
+    for _ in range(100):
+        clock.t += 16
+        am.update()
+    assert am.deck_gains() == {"stage_b": pytest.approx(1.0)}
+    assert am.duck_db == duck
+    g.resume()
+
+
 def test_full_pause_still_available():
     clock = Clock()
     am = audio.AudioManager(clock=clock, seed=1)

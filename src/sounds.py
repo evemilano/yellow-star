@@ -33,6 +33,8 @@ la nave `human`, "alleata" ogni altra nave, l'AI in coop):
                         da solo dopo 8 s); alleata: muto
     extra_life          giocatore: extra_life (ferma l'allarme)
     ship_eliminated     alleata: ally_down
+    weapon_down         niente (cade con ship_hit: lo copre player_hit)
+    hazard_start        niente per ora (avviso solo visivo, nessun effetto S3)
     game_over           stop dell'allarme, player_death, stinger game_over
     boss_warning        stinger boss_warning (abbassa la musica)
     boss_spawn          musica boss (boss_final per l'Eclipse)

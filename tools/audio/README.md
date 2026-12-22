@@ -91,6 +91,8 @@ giocatore, le altre sono l'alleato AI in coop.
 | ingresso nell'ultima vita | giocatore (evento `ship_hit` o stato `lives` passato da Game) | `play("low_life_alarm")`: due bip ogni 1.6 s per 8 s, poi tace da solo (`loop_count`); non va riarmato a tempo |
 | `extra_life` | giocatore | `extra_life`; `stop("low_life_alarm")` se le vite tornano > 1 |
 | `ship_eliminated` | nave alleata | `ally_down` |
+| `weapon_down` | | niente (cade con `ship_hit`, coperto da `player_hit`) |
+| `hazard_start` | campo di asteroidi | niente per ora (avviso solo visivo; nessun effetto dedicato in S3) |
 | `game_over` | | `stop("low_life_alarm")`, `player_death`, poi lo stinger `game_over` e `stop_music(1500)` |
 | record superato | stato `score` passato da Game, una volta per partita | `new_record` |
 | `boss_warning` | campagna | stinger `boss_warning` (abbassa la musica) |
