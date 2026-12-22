@@ -6,7 +6,9 @@
 Passi per ogni `SpriteDef`:
 1. outline n0 (se richiesto) su ogni frame;
 2. varianti di palette (`swaps`) e frame di hit-flash (`:flash`: sagoma n7
-   con il solo outline esterno n0);
+   con il solo outline esterno n0); le SpriteDef con `variants` (fasi dei
+   boss, assets_src/bosses.py) aggiungono `nome:<var>` con i propri swap
+   (`nome:<var>_<swap>`) e flash (`nome:<var>_flash`);
 3. impacchettamento a scaffali di tutti i frame in `sprites.png` (padding di
    1 px), con la stessa disposizione in `sprites_e.png` che contiene solo i
    pixel dei toni emissivi (pagina emissiva per il bloom);
@@ -61,19 +63,35 @@ def expand(defs):
         for i, f in enumerate(d.frames):
             if pk.size(f) != (w, h):
                 raise ValueError(f"{d.name}: frame {i} {pk.size(f)} != canvas {(w, h)}")
-        base = [pk.outline(f) if d.outline else pk.copy(f) for f in d.frames]
-        out[d.name] = (d, base)
-        for var, mapping in d.swaps.items():
-            out[f"{d.name}:{var}"] = (d, [pk.swap_ramps(f, mapping) for f in base])
-        if d.flash:
-            # sagoma piena n7 con il solo outline esterno: i pixel n0 interni
-            # (dettagli scuri, toni specchiati) diventano bianchi anche loro
-            if d.outline:
-                flash = [pk.outline(pk.silhouette(f, "n7")) for f in d.frames]
-            else:
-                flash = [pk.silhouette(f, "n7") for f in base]
-            out[f"{d.name}:flash"] = (d, flash)
+        _expand_one(out, d, d.name, d.frames, d.swaps, "")
+        # varianti a frame espliciti (fasi dei boss, assets_src/bosses.py):
+        # `<nome>:<var>` con i propri swap (`<var>_<swap>`) e flash (`<var>_flash`)
+        variants = getattr(d, "variants", None) or {}
+        vswaps = getattr(d, "variant_swaps", None) or {}
+        for var, frames in variants.items():
+            for i, f in enumerate(frames):
+                if pk.size(f) != (w, h):
+                    raise ValueError(f"{d.name}:{var}: frame {i} {pk.size(f)} != canvas {(w, h)}")
+            _expand_one(out, d, f"{d.name}:{var}", frames, vswaps.get(var, d.swaps), f"{var}_")
     return out
+
+
+def _expand_one(out, d, key, raw, swaps, prefix):
+    """Una serie di frame: base (outline), swap di palette e flash."""
+    from tools import pixelkit as pk
+
+    base = [pk.outline(f) if d.outline else pk.copy(f) for f in raw]
+    out[key] = (d, base)
+    for var, mapping in swaps.items():
+        out[f"{d.name}:{prefix}{var}"] = (d, [pk.swap_ramps(f, mapping) for f in base])
+    if d.flash:
+        # sagoma piena n7 con il solo outline esterno: i pixel n0 interni
+        # (dettagli scuri, toni specchiati) diventano bianchi anche loro
+        if d.outline:
+            flash = [pk.outline(pk.silhouette(f, "n7")) for f in raw]
+        else:
+            flash = [pk.silhouette(f, "n7") for f in base]
+        out[f"{d.name}:{prefix}flash"] = (d, flash)
 
 
 def pack(sizes, width=ATLAS_WIDTH, pad=PAD):
@@ -149,6 +167,7 @@ def build():
     for fname, f in font_src.FONTS.items():
         meta["fonts"][fname] = {"sprite": f["sprite"], "cell": list(f["cell"]),
                                 "advance": f["advance"], "line": f["line"],
+                                "descent": f.get("descent", 0),
                                 "first": font_src.FIRST, "last": font_src.LAST}
 
     files = {

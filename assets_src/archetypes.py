@@ -102,3 +102,82 @@ def tier_for_weapon(level):
     Uguale a src/player.py weapon_tier: un tier per livello.
     """
     return 1 + max(0, min(5, level))
+
+
+# --------------------------------------------------------------------------
+# Boss (A4, kit grafico per M6)
+# --------------------------------------------------------------------------
+# telaio -> spec grafica. Misure in pixel logici, sullo sprite girato col
+# muso a sinistra come lo disegna il renderer (centrato sul rect):
+# - `canvas`: dimensione dello sprite; `hitbox`: hitbox consigliata del
+#   corpo (w, h), centrata come per gli archetipi (finisce in sprites.json);
+# - `core`: punto debole consigliato (dx, dy, w, h), con (dx, dy) = centro
+#   rispetto al centro del canvas; e' anche l'ancora `core` dello sprite, a
+#   cui e' agganciato il nucleo animato `boss_<telaio>_core`;
+# - `muzzles`: bocche di fuoco consigliate (ancore `muzzle<i>` nello
+#   sprite), (dx, dy) dal centro del canvas; `muzzle0` e' sempre l'arma
+#   principale sull'asse;
+# - `accent` / `enrage`: rampe dell'identita' e scambio della variante
+#   `enrage` (oltre a `flash`, generata dalla pipeline).
+# Il Serpent ha testa, segmenti e coda come sprite separati (la simulazione
+# muove i segmenti). L'Eclipse ha tre fasi: la fase 1 e' lo sprite base, le
+# altre sono le varianti `phase2` e `phase3` (ciascuna con `_flash` ed
+# `_enrage`); `phases` da' hitbox e punto debole consigliati per fase.
+BOSSES = {
+    "frigate": {
+        "canvas": (96, 56), "hitbox": (72, 28),
+        "core": (8, 0, 10, 6),
+        "muzzles": ((-48, 0), (-11, -23), (-11, 22)),
+        "accent": ("mg", "bl"), "enrage": {"mg": "rd", "bl": "or"},
+        "role": "nave da guerra lunga a prua affilata; torrette dorsale e "
+                "ventrale, reattore magenta sull'asse",
+    },
+    "carrier": {
+        "canvas": (128, 72), "hitbox": (108, 52),
+        "core": (6, 0, 12, 8),
+        "muzzles": ((-25, 0), (-15, -34), (-15, 33)),
+        "accent": ("or", "mg"), "enrage": {"or": "rd", "mg": "rd"},
+        "role": "portaerei piatta e massiccia; hangar aperto a prua da cui "
+                "escono i droni (muzzle0), ponte con luci di pista",
+    },
+    "serpent": {
+        "canvas": (40, 32), "hitbox": (30, 22),
+        "core": (-10, 0, 8, 4),
+        "muzzles": ((-14, 0),),
+        "accent": ("vi", "mg"), "enrage": {"vi": "rd", "mg": "or"},
+        "segment": {"canvas": (24, 20), "hitbox": (16, 14)},
+        "tail": {"canvas": (20, 16), "hitbox": (12, 10)},
+        "role": "serpente meccanico: testa a fauci aperte con occhi rossi, "
+                "segmenti ad anello con luce viola, coda a pinna",
+    },
+    "fortress": {
+        "canvas": (112, 96), "hitbox": (84, 68),
+        "core": (2, 0, 18, 18),
+        "muzzles": ((-56, 0), (6, -46), (6, 45), (-35, -31), (-35, 30)),
+        "accent": ("mg", "or"), "enrage": {"mg": "rd", "or": "rd"},
+        "role": "cittadella volante a gradoni; due torri, cinque cannoni, "
+                "grande reattore arancio al centro",
+    },
+    "eclipse": {
+        "canvas": (160, 128), "hitbox": (108, 92),
+        "core": (-5, 0, 20, 20),
+        "muzzles": ((-58, 0), (-12, -56), (-12, 55)),
+        "accent": ("vi", "mg"), "enrage": {"vi": "rd", "mg": "rd"},
+        "phases": {
+            "phase1": {"hitbox": (108, 92), "core": (-5, 0, 20, 20)},
+            "phase2": {"hitbox": (96, 84), "core": (-5, 0, 24, 24)},
+            "phase3": {"hitbox": (80, 80), "core": (-5, 0, 28, 28)},
+        },
+        "phase_enrage": {"phase2": {"vi": "rd", "mg": "rd", "or": "rd"},
+                         "phase3": {"or": "rd", "ye": "rd", "mg": "rd", "vi": "rd"}},
+        "role": "finale: sfera scura eclissata con corona e lame a mezzaluna; "
+                "fase 2 perde la corazza frontale, fase 3 e' incrinata e "
+                "incandescente",
+    },
+}
+
+# Kind degli sprite dei boss: varianti 'flash' ed 'enrage' per tutti, piu'
+# 'phase2', 'phase3', 'phase2_flash', 'phase2_enrage', 'phase3_flash' e
+# 'phase3_enrage' per l'Eclipse.
+BOSS_KINDS = ("boss_frigate", "boss_carrier", "boss_serpent", "boss_serpent_segment",
+              "boss_serpent_tail", "boss_fortress", "boss_eclipse")

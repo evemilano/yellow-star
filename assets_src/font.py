@@ -5,6 +5,15 @@ separate da spazi). Il font display e' derivato in pipeline: tratto
 ispessito di un pixel verso destra (6x7 in una cella 8x8) e ultime due righe
 un tono piu' scure, cosi' tinto dal renderer ha una sfumatura dall'alto.
 I glifi sono bianchi (n7): `src/gfx/bitmap_font.py` li tinge a runtime.
+
+Discendenti (A4): `g j p q y , ;` scendono di DESCENT (2) righe sotto la
+linea di base (`GLYPHS_DESC`, 9 righe). La cella delle metriche resta 5x7
+(8x8 nel display) e l'interlinea non cambia: i frame dell'atlas sono alti
+`cell + descent` e il discendente occupa lo spazio tra due righe, quindi i
+layout (che misurano con `cell` e `line`) restano identici. La `g` ha la
+pancia chiusa sulla linea di base e la coda sotto: non si legge piu' come
+un 9; la virgola ha la coda sotto la linea di base e si distingue dal punto
+anche nel font display a 1x.
 """
 
 from tools import pixelkit as pk
@@ -111,22 +120,39 @@ GLYPHS_5X7 = {
     "~": "..... ..... .#... #.#.# ...#. ..... .....",
 }
 
+# Glifi con discendente: 9 righe, le ultime 2 sotto la linea di base (riga 6).
+GLYPHS_DESC = {
+    ",": "..... ..... ..... ..... ..... .##.. .##.. ..#.. .#...",
+    ";": "..... .##.. .##.. ..... ..... .##.. .##.. ..#.. .#...",
+    "g": "..... ..... .#### #...# #...# #...# .#### ....# .###.",
+    "j": "...#. ..... ..##. ...#. ...#. ...#. ...#. #..#. .##..",
+    "p": "..... ..... ####. #...# #...# #...# ####. #.... #....",
+    "q": "..... ..... .#### #...# #...# #...# .#### ....# ....#",
+    "y": "..... ..... #...# #...# #...# #...# .#### ....# .###.",
+}
+DESCENT = 2
+
 # Metriche esportate in sprites.json (sezione "fonts").
 FONTS = {
-    "small": {"sprite": "font_5x7", "cell": (5, 7), "advance": 6, "line": 9},
-    "display": {"sprite": "font_8x8", "cell": (8, 8), "advance": 7, "line": 10},
+    "small": {"sprite": "font_5x7", "cell": (5, 7), "advance": 6, "line": 9,
+              "descent": DESCENT},
+    "display": {"sprite": "font_8x8", "cell": (8, 8), "advance": 7, "line": 10,
+                "descent": DESCENT},
 }
 
 
 def _glyph(ch):
-    rows = GLYPHS_5X7[ch].split()
-    assert len(rows) == 7 and all(len(r) == 5 for r in rows), ch
+    """Glifo 5x9: 7 righe sopra la linea di base piu' DESCENT righe sotto."""
+    rows = GLYPHS_DESC.get(ch, GLYPHS_5X7[ch]).split()
+    assert len(rows) in (7, 7 + DESCENT) and all(len(r) == 5 for r in rows), ch
+    rows = rows + ["....."] * (7 + DESCENT - len(rows))
     return [["n7" if c == "#" else None for c in r] for r in rows]
 
 
 def _bold(g):
-    out = pk.new(8, 8)
-    for y in range(7):
+    """Glifo display 8x10 (cella 8x8 piu' il discendente)."""
+    out = pk.new(8, 8 + DESCENT)
+    for y in range(7 + DESCENT):
         for x in range(5):
             if g[y][x] is not None:
                 c = "n6" if y >= 5 else "n7"
@@ -138,6 +164,7 @@ def _bold(g):
 def sprites():
     chars = [chr(c) for c in range(FIRST, LAST + 1)]
     assert set(chars) == set(GLYPHS_5X7), set(chars) ^ set(GLYPHS_5X7)
+    assert set(GLYPHS_DESC) <= set(GLYPHS_5X7)
     small = [_glyph(ch) for ch in chars]
     return [
         pk.SpriteDef(name="font_5x7", frames=small, hitbox=(0, 0),
