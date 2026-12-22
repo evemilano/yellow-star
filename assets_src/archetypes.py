@@ -169,7 +169,7 @@ BOSSES = {
             "phase3": {"hitbox": (80, 80), "core": (-5, 0, 28, 28)},
         },
         "phase_enrage": {"phase2": {"vi": "rd", "mg": "rd", "or": "rd"},
-                         "phase3": {"or": "rd", "ye": "rd", "mg": "rd"}},
+                         "phase3": {"or": "rd", "ye": "rd", "mg": "rd", "vi": "rd"}},
         "role": "finale: sfera scura eclissata con corona e lame a mezzaluna; "
                 "fase 2 perde la corazza frontale, fase 3 e' incrinata e "
                 "incandescente",

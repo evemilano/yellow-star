@@ -162,7 +162,7 @@ def build_sheet(biomes_=("city", "space")):
         # nel secondo bioma: boss in enrage e l'Eclipse in fase 2/3
         variants = None
         if bi == 1:
-            variants = {"boss_eclipse": "phase3", "boss_fortress": "enrage",
+            variants = {"boss_eclipse": "phase3", "boss_fortress": "enrage", "boss_carrier": "enrage",
                         "boss_frigate": "enrage", "boss_serpent": "enrage",
                         "boss_serpent_segment": "enrage", "boss_serpent_tail": "enrage"}
         frame = scene(atlas, biome, tick=40 + bi * 7, variants=variants)

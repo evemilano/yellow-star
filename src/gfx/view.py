@@ -406,6 +406,7 @@ class WorldView:
                     line(target, col, (px, py), (px, py - sy_ * 2))
                     if emissive is not None:
                         line(emissive, col, (px, py), (px - sx_ * 2, py))
+                        line(emissive, col, (px, py), (px, py - sy_ * 2))
 
     def _draw_extra(self, target, emissive, offset):
         """Telegraph, scudi e campi della bomba (dopo gli item, prima di bloom
