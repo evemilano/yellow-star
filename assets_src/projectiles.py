@@ -6,6 +6,7 @@ fa da alone. Quello nemico ha l'outline scuro, che lo stacca anche sopra le
 insegne luminose degli sfondi (leggibilita' del pericolo prima di tutto).
 """
 
+from assets_src.bosses import BossDef
 from assets_src.legend import LEGEND
 from tools import pixelkit as pk
 
@@ -104,8 +105,80 @@ def _missile(top):
     return pk.mirror_half_v(g, shade_delta=-1)
 
 
+# Laser dei boss: tassello 64x10 ripetuto dal cannone verso sinistra
+# (src/gfx/view.py). Alto quanto la hitbox (dims.BOSS_LASER_H): quello che si
+# vede e' quello che colpisce. Nucleo bianco, corpo rosso-magenta e creste
+# che corrono verso sinistra: 4 frame da 4 px, periodo 16.
+LASER_W, LASER_H = 64, 10
+LASER_ROWS = ("rd2", "rd3", "mg3", "rd4", "n7")
+# Brilla solo il rosso: col magenta e il rosa il bloom sbianca tutto il raggio
+LASER_GLOW = frozenset({"rd3"})
+
+
+def _laser(f):
+    g = pk.new(LASER_W, LASER_H)
+    for x in range(LASER_W):
+        crest = (x + 4 * f) % 16
+        for u, tone in enumerate(LASER_ROWS):
+            if u == 0 and crest < 7:
+                tone = "rd3"
+            elif u == 1 and 1 <= crest < 6:
+                tone = "mg3"
+            elif u == 2 and 2 <= crest < 5:
+                tone = "rd4"
+            g[u][x] = g[LASER_H - 1 - u][x] = tone
+    return g
+
+
+def _laser_warn(f):
+    """Avviso: i due bordi della corsia che il raggio occupera' (la linea
+    tratteggiata al centro e' il telegraph del view)."""
+    g = pk.new(LASER_W, LASER_H)
+    for x in range(LASER_W):
+        g[0][x] = g[LASER_H - 1][x] = "rd2" if (x + 4 * f) % 16 < 10 else "rd1"
+    return g
+
+
+def _laser_muzzle(f):
+    """Bagliore alla bocca del cannone: disco con quattro punte."""
+    n = 24
+    g = pk.new(n, n)
+    for y in range(n):
+        for x in range(n):
+            dx, dy = abs(x + 0.5 - n / 2), abs(y + 0.5 - n / 2)
+            d = (dx * dx + dy * dy) ** 0.5 + 0.35 * min(dx, dy) - f
+            if d < 4:
+                g[y][x] = "n7"
+            elif d < 6:
+                g[y][x] = "rd4"
+            elif d < 8:
+                g[y][x] = "mg3"
+            elif d < 9.5:
+                g[y][x] = "rd3"
+    return g
+
+
 def sprites():
     return [
+        BossDef(
+            name="boss_laser",
+            frames=[_laser(f) for f in range(4)],
+            variants={"warn": [_laser_warn(f) for f in range(4)]},
+            hitbox=(LASER_W, LASER_H),
+            outline=False,
+            fps=20,
+            emissive_colors=LASER_GLOW,
+            group="projectile",
+        ),
+        pk.SpriteDef(
+            name="boss_laser_muzzle",
+            frames=[_laser_muzzle(f) for f in (0, 1)],
+            hitbox=(0, 0),
+            outline=False,
+            fps=15,
+            emissive_colors=LASER_GLOW,
+            group="projectile",
+        ),
         pk.SpriteDef(
             name="missile",
             frames=[_missile(t) for t in MISSILE_TOP],
@@ -139,5 +212,7 @@ def sprites():
             frames=[pk.from_ascii(f, LEGEND, width=10) for f in ENEMY_BULLET],
             hitbox=(4, 4),
             fps=10,
+            # colpi dei boss: guscio rosso, stesso nucleo bianco
+            swaps={"boss": {"mg": "rd"}},
         ),
     ]

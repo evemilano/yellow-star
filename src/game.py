@@ -49,6 +49,10 @@ MAX_SIM_STEPS = 5
 
 # Hit-stop: passi di simulazione saltati quando la nave umana perde una vita
 HITSTOP_STEPS = 5
+# Morte di un boss: fermo immagine e poi rallentatore a meta' velocita'
+# (passi di _advance; il World salta passi interi, come nell'hit-stop)
+BOSS_HITSTOP_STEPS = 8
+BOSS_SLOWMO_STEPS = 60
 
 # Indici delle navi nel World
 HUMAN_SHIP = 0
@@ -92,6 +96,7 @@ class Game:
         self._sim_acc_ms = 0.0  # tempo reale non ancora simulato (ms)
         self.running = True     # False: la sessione chiede di tornare al menu
         self.paused = False
+        self.slowmo = 0   # passi di rallentatore rimasti (morte di un boss)
         self.hitstop = 0  # passi di simulazione ancora da saltare
         self.game_over = False
         self.game_over_steps = 0  # passi (di soli effetti) dopo il game over
@@ -270,6 +275,10 @@ class Game:
         if self.hitstop > 0:
             self.hitstop -= 1
             return
+        if self.slowmo > 0:
+            self.slowmo -= 1
+            if self.slowmo % 2:
+                return
         self._update(1.0)
 
     # ── azioni ──
@@ -383,6 +392,9 @@ class Game:
             final = data.get('final', True)
             self.music = self.stage.boss_music if final else "boss"
         elif etype == 'boss_death':
+            if not data.get('escaped'):
+                self.hitstop = BOSS_HITSTOP_STEPS
+                self.slowmo = BOSS_SLOWMO_STEPS
             if self.world.director.phase == "waves":
                 # boss di meta' stage: si torna allo stage
                 self.music = self.stage.music
@@ -617,6 +629,7 @@ class Game:
         self.paused = False
         self.running = True
         self.hitstop = 0
+        self.slowmo = 0
         self.ai_dead_msg_timer = 0.0
         self.input.clear_pulses()
         self._load_hi_score()

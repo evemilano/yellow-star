@@ -184,9 +184,15 @@ Boss HP is x0.8 on Easy and x1.2 on Hard.
   cancels the current attack and lasers; **ramming** a boss hurts you and
   not the boss.
 - **Telegraphs**: every attack is announced for at least 0.5 s (1.5x on
-  Easy): the boss parts blink and dotted red lines show where the shots or
-  the charge will go; lasers show a thin warning line for the whole
-  telegraph before the beam turns on.
+  Easy): the outline of the hull and guns lights up red (blinking at 3 Hz,
+  steady with *Reduced flashes*) while the core stays readable, and dotted
+  red lines show where the shots or the charge will go; lasers mark the two
+  edges of their lane for the whole telegraph before the beam turns on, and
+  the beam is exactly as thick as the area that hurts.
+- **Hit feedback**: a damaging hit throws yellow sparks and flashes the part
+  white; a hit absorbed by the armour only throws grey sparks. A phase change
+  sends out a shockwave and wreckage. The killing blow freezes the game for a
+  moment, then runs at half speed for about a second while the boss breaks up.
 - **Enrage**: after 120 s of fighting the boss enrages (an ENRAGED label
   blinks next to the bar): shorter pauses between attacks, tighter
   volleys, faster bullets and movement.

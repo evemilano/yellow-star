@@ -8,7 +8,9 @@ Passi per ogni `SpriteDef`:
 2. varianti di palette (`swaps`) e frame di hit-flash (`:flash`: sagoma n7
    con il solo outline esterno n0); le SpriteDef con `variants` (fasi dei
    boss, assets_src/bosses.py) aggiungono `nome:<var>` con i propri swap
-   (`nome:<var>_<swap>`) e flash (`nome:<var>_flash`);
+   (`nome:<var>_<swap>`) e flash (`nome:<var>_flash`). Nemici e boss
+   hanno anche `<nome>_charge` (e `<nome>_charge:<var>`): solo il contorno
+   acceso, che il renderer sovrappone allo sprite durante il telegraph;
 3. impacchettamento a scaffali di tutti i frame in `sprites.png` (padding di
    1 px), con la stessa disposizione in `sprites_e.png` che contiene solo i
    pixel dei toni emissivi (pagina emissiva per il bloom);
@@ -20,6 +22,7 @@ Scrive anche `palette.png` e le icone `icon_16/32/48/256.png` + `icon.ico`.
 L'uscita e' deterministica: `--check` ricostruisce in memoria e confronta.
 """
 
+import dataclasses
 import importlib
 import io
 import json
@@ -36,6 +39,8 @@ OUT_DIR = os.path.join(ROOT, "assets", "gfx")
 ATLAS_WIDTH = 512
 PAD = 1
 FORMAT_VERSION = 1
+CHARGE_GROUPS = ("enemy", "boss")
+CHARGE_COLOR = "rd3"
 
 
 def load_defs():
@@ -92,6 +97,13 @@ def _expand_one(out, d, key, raw, swaps, prefix):
         else:
             flash = [pk.silhouette(f, "n7") for f in base]
         out[f"{d.name}:{prefix}flash"] = (d, flash)
+    if d.flash and d.outline and d.group in CHARGE_GROUPS:
+        # contorno acceso da solo: niente hitbox, agganci o sagoma piena
+        cd = dataclasses.replace(d, hitbox=(0, 0), anchors={}, attach=[], allow_orphans=True)
+        ring = [[[CHARGE_COLOR if a is None and b is not None else None
+                  for a, b in zip(ra, rb)] for ra, rb in zip(f, o)]
+                for f, o in zip(raw, base)]
+        out[f"{d.name}_charge" + (f":{prefix[:-1]}" if prefix else "")] = (cd, ring)
 
 
 def pack(sizes, width=ATLAS_WIDTH, pad=PAD):

@@ -21,7 +21,7 @@ animati a tempo. Ogni frame con pixel emissivi viene scritto anche nel
 buffer emissivo, che il bloom trasforma in alone sommato alla scena.
 
 Ordine di `draw()`: sfondo (o tinta unita), item nell'ordine dato,
-particelle, bloom, flash. Lo shake di `fx` sposta tutto tranne il cielo.
+particelle, item `top` (colpi nemici: mai coperti), bloom, flash. Lo shake di `fx` sposta tutto tranne il cielo.
 """
 
 import pygame
@@ -135,12 +135,13 @@ class Renderer:
                              (cx - bw // 2 + offset[0], cy - bh // 2 + offset[1], bw, bh), 1)
 
     def draw(self, target, items, background=None, scroll=0, fx=None, tick=0,
-             overlay=None, extra=None):
+             overlay=None, extra=None, top=()):
         """Disegna una scena completa su `target` (surface logica 640x360).
 
         `extra(target, emissive, offset)`, se dato, e' chiamato dopo gli item
         e prima delle particelle (scudi, campi: `emissive` e' None col bloom
-        spento). `overlay(target)`, se dato, e' chiamato dopo il bloom e
+        spento). `top`: item disegnati sopra le particelle (i colpi nemici).
+        `overlay(target)`, se dato, e' chiamato dopo il bloom e
         prima del flash (HUD: testo nitido, senza alone).
         """
         self._count = 0
@@ -159,6 +160,8 @@ class Renderer:
             extra(target, self.emissive if bloom_on else None, offset)
         if fx is not None:
             fx.draw(target, self.emissive if bloom_on else None, offset)
+        for kind, rect, variant, frame in top:
+            self.draw_item(target, kind, rect, variant, frame, tick, offset, bloom_on)
         if bloom_on:
             self.bloom.apply(self.emissive, target)
         if overlay is not None:

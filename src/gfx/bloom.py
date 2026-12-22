@@ -6,21 +6,56 @@ Pipeline:
    (BLEND_ADD satura per canale), perche' la media a 1/4 spegne gli sprite
    piccoli;
 3. sfocatura a catena di mip: il buffer scende a 1/2 e 1/4 della propria
-   dimensione e risale con `smoothscale` (bilineare): ogni livello e' un
-   filtro a tenda sempre piu' largo, e la loro somma da' un alone stretto e
-   luminoso piu' una coda larga e tenue. Costa ~0.15 ms contro ~0.5 ms di un
-   solo `box_blur` a 160x90, e l'alone e' rotondo invece che quadrato;
-4. risalita a piena risoluzione in due tempi: `smoothscale` a meta'
-   risoluzione (bilineare) e poi `scale` x2 (nearest), somma sul target con
-   BLEND_ADD. L'alone e' morbido, i blocchi 2x2 non si vedono e il passo
-   costa meno della meta' di uno `smoothscale` a 640x360 (~0.1 ms contro
-   ~0.23). Il bloom aggiunge solo l'alone: gli sprite sono gia' disegnati.
+   dimensione; ogni livello risale con `smoothscale` (bilineare) a meta'
+   della risoluzione piena: e' un filtro a tenda sempre piu' largo, e la
+   somma da' un alone stretto e luminoso piu' una coda larga e tenue;
+4. `scale` x2 (nearest) a piena risoluzione e somma sul target con
+   BLEND_ADD. I blocchi 2x2 non si vedono e il passo costa meno di uno
+   `smoothscale` a 640x360. Il bloom aggiunge solo l'alone: gli sprite sono
+   gia' disegnati.
+
+Allineamento: in ingrandimento `smoothscale` legge il pixel `x` da
+`x * (sw - 1) / dw`, cioe' fa combaciare gli angoli e non i centri: usato
+direttamente sposta l'alone fino a 10 px verso il bordo destro. `_Upscale`
+chiede un rapporto esatto k (destinazione larga k * (sw - 1)) e corregge i
+(k - 1) / 2 px restanti con la posizione del blit; il bordo del livello e'
+replicato di un pixel, cosi' l'alone arriva fino ai margini dello schermo.
+L'errore medio e' sotto il pixel; sul singolo sprite restano al massimo ~2 px
+dovuti alla griglia dei livelli piccoli (tests/test_gfx_fx.py).
 
 Lo spike display (docs/spikes/display_640x360.md) ha misurato ~1.1 ms per la
 versione con box_blur; questa sta sotto gli 0.8 ms sulla stessa macchina.
 """
 
+import math
+
 import pygame
+
+
+class _Upscale:
+    """Ingrandimento bilineare centrato di un livello su una destinazione."""
+
+    def __init__(self, src, dst, up):
+        self.src = src
+        w, h = src.get_size()
+        kx, ky = dst.get_width() / w, dst.get_height() / h
+        self.pad = pygame.Surface((w + 2, h + 2))
+        self.tmp = pygame.Surface((round(kx * (w + 1)), round(ky * (h + 1))))
+        # arrotondamento alternato (`up`): gli errori di mezzo pixel dei
+        # livelli si compensano invece di sommarsi
+        rnd = math.ceil if up else math.floor
+        self.pos = (rnd((kx - 1) / 2 - kx), rnd((ky - 1) / 2 - ky))
+
+    def add_to(self, dst):
+        src, pad = self.src, self.pad
+        w, h = src.get_size()
+        pad.blit(src, (1, 1))
+        pad.blit(src, (0, 1), (0, 0, 1, h))
+        pad.blit(src, (w + 1, 1), (w - 1, 0, 1, h))
+        pad.blit(pad, (0, 0), (0, 1, w + 2, 1))
+        pad.blit(pad, (0, h + 1), (0, h, w + 2, 1))
+        pygame.transform.smoothscale(pad, self.tmp.get_size(), self.tmp)
+        dst.blit(self.tmp, self.pos, special_flags=pygame.BLEND_ADD)
 
 
 class Bloom:
@@ -30,14 +65,13 @@ class Bloom:
         self.gain = gain
         self.small_size = (max(1, self.size[0] // div), max(1, self.size[1] // div))
         self.small = pygame.Surface(self.small_size)
-        self.acc = pygame.Surface(self.small_size)
-        self.up = pygame.Surface(self.small_size)
         self.mips = []
         w, h = self.small_size
         for _ in range(levels):
             w, h = max(1, w // 2), max(1, h // 2)
             self.mips.append(pygame.Surface((w, h)))
         self.half = pygame.Surface((max(1, self.size[0] // 2), max(1, self.size[1] // 2)))
+        self.ups = [_Upscale(m, self.half, i % 2 == 1) for i, m in enumerate(self.mips)]
         self.big = pygame.Surface(self.size)
         self.enabled = True
 
@@ -48,14 +82,11 @@ class Bloom:
         sm(emissive, self.small_size, self.small)
         for _ in range(self.gain):
             self.small.blit(self.small, (0, 0), special_flags=pygame.BLEND_ADD)
-        # livello 0: il buffer piccolo stesso, risalito da 1/2 per ammorbidirlo
         src = self.small
-        self.acc.fill((0, 0, 0))
-        for mip in self.mips:
+        self.half.fill((0, 0, 0))
+        for mip, up in zip(self.mips, self.ups):
             sm(src, mip.get_size(), mip)
-            sm(mip, self.small_size, self.up)
-            self.acc.blit(self.up, (0, 0), special_flags=pygame.BLEND_ADD)
+            up.add_to(self.half)
             src = mip
-        sm(self.acc, self.half.get_size(), self.half)
         pygame.transform.scale(self.half, self.size, self.big)
         target.blit(self.big, dest, special_flags=pygame.BLEND_ADD)

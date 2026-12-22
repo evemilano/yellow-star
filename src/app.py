@@ -256,6 +256,7 @@ class App:
         view.bloom = v["bloom"]
         view.fx.shake_enabled = v["screen_shake"]
         view.fx.flash_enabled = True
+        view.reduced_flashes = v["reduced_flashes"]
         base = self._flash
         if v["reduced_flashes"]:
             # Flash ridotti: stessa durata, intensita' a un terzo

@@ -93,7 +93,9 @@ def build_sheet():
         s2 = big.render("YELLOW STAR  SCORE 012345  HI-SCORE\nPRESS START  GAME OVER  STAGE 1", C["ye3"], shadow=C["or1"])
         surf.blit(pygame.transform.scale_by(s2, 3), (MARGIN, y2 + 40))
 
-    font_h = 36 + font.size(sample)[1] * 3 + 12 + 40 + big.size("A\nB")[1] * 3 + 20
+    # `render` e' piu' alto di `size`: ombra (1 px) e discendenti
+    font_h = (36 + (font.size(sample)[1] + 1 + font.descent) * 3 + 12
+              + 40 + (big.size("A\nB")[1] + 1 + big.descent) * 3 + 20)
     rows.append((font_h, draw_fonts))
 
     ah = atlas.image.get_height()
