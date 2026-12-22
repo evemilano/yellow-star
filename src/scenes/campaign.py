@@ -282,6 +282,11 @@ class StageIntroScene(Scene):
 class CampaignGameScene(GameScene):
     """Uno stage della campagna su Game(mode='campaign')."""
 
+    # La musica della campagna la decide la scena (brano dello stage, poi
+    # Game.music sui boss): attributo semplice che mette in ombra la property
+    # di GameScene (che legge GameAudio.track, la scelta dell'Endless).
+    music = None
+
     def __init__(self, app, run):
         super().__init__(app, difficulty=run.difficulty, seed=run.seed, record=False)
         self.run = run

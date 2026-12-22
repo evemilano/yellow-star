@@ -268,5 +268,8 @@ class SilentSfx:
     def stop_music(self, *a, **k):
         pass
 
+    def stop(self, *a, **k):
+        return 0
+
     def __getattr__(self, name):
         return getattr(self.am, name)

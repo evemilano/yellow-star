@@ -632,7 +632,7 @@ Yellow-Star/
 │   ├── upgrades.py          # UpgradeManager — 4 tracks × 5 levels
 │   ├── parallax.py          # Background manager: biome rotation, crossfade, prebuild
 │   ├── scores.py            # Leaderboards, schema 2 with migration
-│   ├── sounds.py            # GameAudio: simulation events -> sound effects
+│   ├── sounds.py            # GameAudio: simulation events -> effects, biome music
 │   ├── ship_sprites.py      # Old player ship sprites (unused)
 │   ├── game_env.py          # GameEnv — training wrapper on World, per-step reward
 │   ├── neat_trainer.py      # NeatTrainer — evolution loop, multiprocessing (I/O via TrainerUI)
@@ -735,7 +735,17 @@ Enemy archetypes, the director and the difficulty table are module constants of 
 
 ### Audio
 
-Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, with a `manifest.json` and automatic analysis). `AudioManager` (`src/audio.py`) plays them with 24 channels (8 reserved), master/music/sfx buses, per-sound voice limits, stereo pan by x position and music ducking on strong events; it falls back to a silent backend when the mixer cannot open. `GameAudio` (`src/sounds.py`) is the listener of the simulation events: shots of the human ship (per weapon tier when `shoot_t1`..`shoot_t6` exist, otherwise `shoot`), explosions of bullet and missile kills, missile, bomb, pickups, level up, shield hit/break, life lost, game over. Each scene declares its music: `title` on the Title screen and in Endless, `menu` in the menus, in the campaign the stage track (`stage_a`..`stage_d` by biome) switching to `boss` / `boss_final` when the boss enters (continue and stage clear are silent, left to the stingers; the victory screen brings back `title`) (the two stems of the same group crossfade in time), silence during training; pause suspends all audio. Volumes come from Options > Audio.
+Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, with a `manifest.json` and automatic analysis). `AudioManager` (`src/audio.py`) plays them with 24 channels (8 reserved), master/music/sfx buses, per-sound voice limits, stereo pan by x position and music ducking on strong events; it falls back to a silent backend when the mixer cannot open.
+
+`GameAudio` (`src/sounds.py`) is the listener of the simulation events (the full event-to-sound table is in its docstring and in `tools/audio/README.md`):
+- **your ship**: shots per weapon tier (`shoot_t1`..`shoot_t6`), missile, non-lethal hits on enemies and asteroids (`missile_hit` for a missile), pickups per type (engine, weapon, shield, bomb, missile), extra life, shield hit/break, life lost, death and the game over stinger;
+- **the AI ally** in co-op: quieter shots and missiles (`ally_shoot`, `ally_missile`) and `ally_down` when it is out; its hits, pickups and shield are silent;
+- **the world**: enemy shots (soft, at most 4 voices), explosions sized by enemy (small, elite medium, Bulwark large; none for bomb and ram kills, the bomb and the hit cover them), asteroid breaks, telegraphs of chargers and gunners, bomb, level up;
+- **last life**: a two-beep alarm starts once when you enter your last life and stops by itself after 8 s (or at once with an extra life or at game over);
+- **new record**: a stinger the first time in a run your score passes the table's best;
+- **campaign** (events ready for the boss stages): boss warning stinger with ducking, boss music on spawn (`boss_final` for the Eclipse), boss hit, phase change, boss death, stage clear and victory stingers.
+
+Music: `title` on the Title screen (the attract mode demo is silent), `menu` in the menus, results, name entry and leaderboards (the two stems of the same group crossfade in time), silence during training. In Endless the music follows the biome: Mountain/Jungle `stage_a`, Sea/Arctic `stage_b`, City/Desert `stage_c`, Space `stage_d`, with a 1.2 s crossfade at each biome change (a run starts in the City). In the campaign each stage plays its own track (`stage_a`..`stage_d` by biome), switching to `boss` / `boss_final` when the boss enters; continue and stage clear are silent, left to the stingers, and the victory screen brings back `title`. Pause suspends the effects and lowers the music by 12 dB instead of stopping it, with `pause_in` / `pause_out` (a biome crossfade already under way still completes during the pause). Menus have interface sounds (focus, confirm, back, disabled item, sliders and tabs), name entry has a key click per letter and the Results score counts up with a tick. Volumes come from Options > Audio.
 
 ### Legacy assets
 

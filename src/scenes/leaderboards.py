@@ -13,7 +13,7 @@ from src.scenes.results import draw_score_table
 from src.ui import layout as L
 from src.ui import text as T
 from src.ui import theme
-from src.ui.widgets import Tabs
+from src.ui.widgets import Tabs, feedback
 
 MODES = ("solo", "coop", "campaign")
 DIFFICULTIES = ("easy", "normal", "hard")
@@ -56,7 +56,7 @@ class LeaderboardsScene(MenuScene):
             changed = self.mode_tabs.handle(inp.UI_LEFT if action == inp.UI_UP else inp.UI_RIGHT)
         elif isinstance(action, inp.UIEvent) and action.kind == inp.CLICK:
             changed = self.mode_tabs.handle(action) or self.diff_tabs.handle(action)
-        if changed:
+        if feedback(changed):
             self._load()
 
     def hints(self):

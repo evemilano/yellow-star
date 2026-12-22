@@ -21,6 +21,10 @@ Il trainer NEAT e' bloccante: durante il training la sua TrainerUI
 `update(dt)` (ms), `draw(surface)`, `transparent` (si vede la scena sotto:
 pausa, dialoghi) e `music` (brano della scena, None = quello della scena
 sotto, '' = silenzio). La musica la sceglie l'App a ogni cambio di pila.
+
+Suoni d'interfaccia: `App.ui_sound(evento)` e' l'aggancio unico (i widget
+di src/ui/widgets.py lo chiamano con `feedback`); un UI_BACK che cambia la
+scena in cima senza aver suonato niente suona `ui_back` (SceneManager.dispatch).
 """
 
 import os
@@ -30,6 +34,7 @@ import pygame
 from settings import FPS
 from src import display
 from src import input as inp
+from src.ui import widgets
 from src.ui.widgets import Toasts
 
 FADE_MS = 150
@@ -160,6 +165,14 @@ class SceneManager:
         for a in actions:
             if not scene.active or self.top is not scene:
                 break
+            if a == inp.UI_BACK:
+                before = self.app.sound_marker()
+                scene.handle(a)
+                # indietro che chiude o cambia scena: ui_back, se la scena
+                # non ha gia' suonato il suo (pause_out, dialogo, ...)
+                if self.top is not scene and self.app.sound_marker() == before:
+                    self.app.ui_sound("ui_back")
+                continue
             scene.handle(a)
 
     def update(self, dt):
@@ -206,6 +219,8 @@ class App:
         self.clock = pygame.time.Clock()
         self.running = True
         self.frame_count = 0
+        self.ui_sounds = 0          # suoni d'interfaccia richiesti (test, dispatch)
+        widgets.set_ui_sound(self.ui_sound)
         self._city = None
         self._backdrop = None
         self._view = None
@@ -308,6 +323,20 @@ class App:
         if hasattr(self.input, "bindings"):
             self.settings.data["controls"] = self.input.bindings()
         self.settings.save()
+
+    def ui_sound(self, event):
+        """Suono d'interfaccia (ui_move, ui_accept, ui_back, ui_error, ...)."""
+        self.ui_sounds += 1
+        play = getattr(self.audio, "play", None)
+        if play is not None:
+            play(event)
+
+    def sound_marker(self):
+        """Contatore che cambia a ogni suono richiesto (dall'App o da altri,
+        come pause_out di GameAudio, sull'AudioManager)."""
+        stats = getattr(self.audio, "stats", None)
+        total = sum(stats.values()) if isinstance(stats, dict) else 0
+        return self.ui_sounds + total
 
     def toast(self, text, color=None):
         from src.ui import theme

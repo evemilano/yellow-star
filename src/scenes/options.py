@@ -19,7 +19,8 @@ from src.scenes.common import MenuScene, arrows_glyph, back_glyph, confirm, conf
 from src.ui import layout as L
 from src.ui import text as T
 from src.ui import theme
-from src.ui.widgets import BindingRow, Button, Choice, Form, Label, Slider, Tabs, Toggle
+from src.ui.widgets import (BindingRow, Button, Choice, Form, Label, Slider, Tabs, Toggle,
+                            feedback, ui_sound)
 
 TABS = ("audio", "video", "controls", "gameplay", "data")
 TAB_LABELS = (S.TAB_AUDIO, S.TAB_VIDEO, S.TAB_CONTROLS, S.TAB_GAMEPLAY, S.TAB_DATA)
@@ -123,17 +124,17 @@ class OptionsScene(MenuScene):
             return
         item = self.form.focused
         if item is self.tabs and action in (inp.UI_LEFT, inp.UI_RIGHT):
-            if self.tabs.handle(action):
+            if feedback(self.tabs.handle(action)):
                 self._build()
             return
         if action in (inp.UI_PREV, inp.UI_NEXT):
-            self.tabs.handle(action)
+            feedback(self.tabs.handle(action))
             self._build()
             return
         if isinstance(action, inp.UIEvent) and action.kind == inp.CLICK \
                 and self.tabs.rect.collidepoint(action.value):
             self.form.focus = 0
-            if self.tabs.handle(action):
+            if feedback(self.tabs.handle(action)):
                 self._build()
             return
         super().handle(action)
@@ -193,6 +194,7 @@ class OptionsScene(MenuScene):
         app = self.app
         if action.kind == inp.CAPTURE_CANCEL:
             self._end_capture()
+            ui_sound("ui_back")
         elif action.kind == inp.CAPTURED:
             device, code = action.value
             if device == "key" and row.capturing == 0:
@@ -204,6 +206,7 @@ class OptionsScene(MenuScene):
             else:
                 return
             self._end_capture()
+            ui_sound("ui_error" if result == "reserved" else "ui_accept")
             if result == "swapped":
                 app.toast(S.CONTROLS_SWAPPED.format(other=S.ACTION_LABELS[other]), theme.WARN)
             elif result == "reserved":
