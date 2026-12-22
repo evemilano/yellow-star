@@ -101,6 +101,7 @@ from src.sim.director import EndlessDirector, _weighted
 from src.sim.enemies import Enemy
 from src.sim.obs import build_observation
 from src.sim.ship import Ship
+from src.sim.sprites import SimGroup, first_collide
 
 MS_PER_FRAME = 1000.0 / FPS  # ~16.7 ms a 60 FPS
 
@@ -206,11 +207,12 @@ class World:
             raise ValueError("pulse_inputs deve avere un valore per nave")
         self.difficulty = get_difficulty(difficulty)
 
-        # Gruppi di sprite condivisi (proiettili e missili sono per nave)
-        self.enemies = pygame.sprite.Group()
-        self.asteroids = pygame.sprite.Group()
-        self.powerups = pygame.sprite.Group()
-        self.enemy_bullets = pygame.sprite.Group()
+        # Gruppi di sprite condivisi (proiettili e missili sono per nave);
+        # SimGroup: stessa semantica di pygame.sprite.Group, piu' veloce
+        self.enemies = SimGroup()
+        self.asteroids = SimGroup()
+        self.powerups = SimGroup()
+        self.enemy_bullets = SimGroup()
 
         self.ships = [Ship(i, pulse_inputs=pulse_inputs[i]) for i in range(n_ships)]
         self.rng = random.Random()
@@ -715,7 +717,7 @@ class World:
         # Speronamento: il nemico muore (meta' punti, niente drop), la nave
         # prende il colpo
         if not player.invincible and not bomb_field_active:
-            hit_enemy = pygame.sprite.spritecollideany(player, self.enemies)
+            hit_enemy = first_collide(player.rect, self.enemies)
             if hit_enemy:
                 self.damage_enemy(hit_enemy, hit_enemy.hp, 'ram', ship)
                 if not self._take_hit(ship, now, 'enemy'):
@@ -723,16 +725,16 @@ class World:
 
         # Collisione nave-asteroide (l'asteroide resta in gioco)
         if not player.invincible and not bomb_field_active:
-            hit_ast = pygame.sprite.spritecollideany(player, self.asteroids)
+            hit_ast = first_collide(player.rect, self.asteroids)
             if hit_ast:
                 # Uscendo non conta come schivata per questa nave
-                hit_ast._hit_mask = getattr(hit_ast, '_hit_mask', 0) | ship.bit
+                hit_ast._hit_mask |= ship.bit
                 if not self._take_hit(ship, now, 'asteroid'):
                     return False
 
         # Collisione proiettile nemico -> nave
         if not player.invincible and not bomb_field_active:
-            eb_hit = pygame.sprite.spritecollideany(player, self.enemy_bullets)
+            eb_hit = first_collide(player.rect, self.enemy_bullets)
             if eb_hit:
                 eb_hit.kill()
                 if not self._take_hit(ship, now, 'bullet'):
@@ -794,20 +796,25 @@ class World:
         CPython riusa gli indirizzi degli oggetti liberati) e serve anche alle
         schivate.
         """
-        px = ship.player.rect.centerx
-        py = ship.player.rect.centery
+        px, py = ship.player.rect.center
         bit = ship.bit
         near_d2 = _NEAR_MISS_D2
+        found = 0
+        # Solo letture e attributi degli sprite: si itera sui dict dei gruppi
+        # senza copiarli (stesso ordine di pygame)
         for group in (self.enemy_bullets, self.enemies, self.asteroids):
-            for sprite in group:
-                mask = getattr(sprite, '_near_mask', 0)
+            for sprite in group.spritedict:
+                mask = sprite._near_mask
                 if mask & bit:
                     continue
-                dx = sprite.rect.centerx - px
-                dy = sprite.rect.centery - py
+                cx, cy = sprite.rect.center
+                dx = cx - px
+                dy = cy - py
                 if dx * dx + dy * dy < near_d2:
                     sprite._near_mask = mask | bit
-                    ship.near_misses += 1
+                    found += 1
+        if found:
+            ship.near_misses += found
 
     def _use_bomb(self, ship, auto=False):
         """Bomba di `ship`, con i suoi livelli bomba.

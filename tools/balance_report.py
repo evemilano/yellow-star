@@ -8,7 +8,13 @@ media, mediana, minima e massima in secondi, punteggio e rank medi.
 Target di Normal (piano, M3):
     random     25-40 s di media
     shoot      30-50 s
-    threshold  120-240 s su 20 seed (il gioco e' vincibile a lungo da chi schiva)
+    threshold  150-300 s su 20 seed (il gioco e' vincibile a lungo da chi schiva)
+
+La fascia della politica a soglie era 120-240 s con l'osservazione v3
+(media 167 s); con la v4 (M4: corsie a tempo d'impatto, telegraph) la stessa
+idea di politica arriva a ~250 s sulle stesse regole, quindi la fascia e'
+salita: il limite basso e' anche il cancello del training (la politica a
+soglie sul vettore definitivo deve giocare almeno come quella della v3).
 
 Uso (dalla root del repo):
     venv/Scripts/python.exe tools/balance_report.py              # 20 seed, tutte
@@ -36,7 +42,7 @@ SEED_BASE = 5000          # seed diversi da quelli del golden
 TARGETS = {               # Normal: (min, max) della sopravvivenza media in s
     "random": (25, 40),
     "shoot": (30, 50),
-    "threshold": (120, 240),
+    "threshold": (150, 300),
 }
 
 

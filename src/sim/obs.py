@@ -1,159 +1,416 @@
-"""Vettore di osservazione delle reti (build_observation, OBS_VERSION 2).
+"""Vettore di osservazione delle reti (build_observation, OBS_VERSION 4).
 
 Unica fonte del vettore: lo usano GameEnv, World.observation (nave AI in
-coop) e HumanRecorder. `src/game_env.py` riesporta questi nomi.
+coop, demo) e il replay delle sessioni umane (HumanRecorder). `src/game_env.py`
+riesporta questi nomi. Il layout e' nella docstring di build_observation.
 """
 
-import heapq
-from settings import SCREEN_WIDTH, SCREEN_HEIGHT, PLAYER_LIVES
+import math
+
+from settings import SCREEN_WIDTH, SCREEN_HEIGHT, LIVES_CAP, MISSILE_CAP, MISSILE_DAMAGE
 from src.missile import MissilePowerUp
-from src.upgrades import MAX_UPGRADE_LEVEL
+from src.upgrades import MAX_UPGRADE_LEVEL, BOMB_CAPACITY
+from src.sim.enemies import CHARGE_SPEED_CAP, DIVER_VY, GUNNER_LEAVE_SPEED
+
+# Versione del layout di build_observation: cambia quando cambiano numero,
+# ordine o significato dei valori. Genomi e checkpoint di un'altra versione
+# non sono utilizzabili (vedi NeatTrainer e Game._load_ai_genome); le
+# sessioni umane v4 non salvano osservazioni e restano valide.
+# 1: 52 valori (oggetti piu' vicini per tipo); 2: 28 valori a 1280x740
+# (corsie a distanza); 3 (M2): il layout v2 sul mondo a 640x360; 4 (M4,
+# definitiva): 36 valori, corsie a tempo d'impatto, corsie bersaglio,
+# valore di un missile, minaccia sullo schermo, telegraph mirati alla nave
+OBS_VERSION = 4
+OBS_SIZE = 36
+
+# Corsie: fasce orizzontali alte LANE_HEIGHT px logici centrate sulla nave
+# (corsia 0) e sopra/sotto (-3..+3)
+LANE_HEIGHT = 20
+LANE_COUNT = 7
+# Orizzonte del tempo d'impatto (passi): una minaccia che arriva tra
+# IMPACT_HORIZON passi o piu' vale 0, una gia' sovrapposta 1. 90 passi =
+# 1.5 s: piu' del tempo minimo di reazione garantito (0.5 s, SPEED_CAP) e
+# del tempo per spostarsi di due corsie alla velocita' base (40 px a 3 px/passo)
+IMPACT_HORIZON = 90
+# Velocita' di avvicinamento minima (px/passo) di nemici e asteroidi: un
+# corpo fermo davanti alla nave (Gunner in sosta, Charger che mira) pesa
+# solo quando e' vicino (45 px a 1.5 s). I proiettili nemici non hanno
+# minimo: uno che si allontana non conta
+MIN_CLOSING = 0.5
+# Distanza a cui la corsia bersaglio scende a 0 (tutta la larghezza)
+TARGET_RANGE = SCREEN_WIDTH
+# Velocita' di avvicinamento massima di un nemico (carica del Charger): oltre
+# IMPACT_HORIZON x CLOSING_CAP px un nemico non puo' arrivare entro l'orizzonte
+CLOSING_CAP = CHARGE_SPEED_CAP
+# Rank normalizzato sul soft cap del director (oltre resta 1)
+RANK_OBS_CAP = 30
+# Minacce sullo schermo (nemici + proiettili nemici + asteroidi) che valgono 1
+SCREEN_THREAT_CAP = 30
+# Telegraph: un Gunner minaccia la nave se mira entro TELEGRAPH_AIM_DIST px
+# dal suo centro; un Charger se la sua quota e' entro meta' delle due altezze
+# piu' TELEGRAPH_LANE_MARGIN px
+TELEGRAPH_AIM_DIST = 24
+TELEGRAPH_LANE_MARGIN = 4
+
+# Indici notevoli (threshold_policy, test, strumenti)
+IDX_LANES = 12          # 12..18, corsia della nave = 15
+IDX_TARGETS = 19        # 19..25, corsia della nave = 22
+IDX_ENEMY = 26
+IDX_POWERUP = 28
+IDX_MISSILE_PICKUP = 31
+IDX_MISSILE_VALUE = 33
+IDX_SCREEN_THREAT = 34
+IDX_TELEGRAPH = 35
+
+# Compatibilita' (nomi della v3 letti da test e strumenti)
+LANE_RANGE = SCREEN_WIDTH / 2
+LEVEL_OBS_CAP = RANK_OBS_CAP
+
+_HALF = LANE_COUNT // 2
+_BOMB_MAX = max(BOMB_CAPACITY)
+_INV_W = 1.0 / SCREEN_WIDTH
+_INV_H = 1.0 / SCREEN_HEIGHT
+_INV_HORIZON = 1.0 / IMPACT_HORIZON
+_TELEGRAPH_D2 = TELEGRAPH_AIM_DIST * TELEGRAPH_AIM_DIST
+_ZEROS = [0.0] * LANE_COUNT
 
 
 def _nearest_n(sprites, px, py, n):
-    """Trova gli n sprite piu' vicini a (px, py)."""
-    items = sprites.sprites()
-    if len(items) <= n:
-        items.sort(key=lambda s: (s.rect.centerx - px) ** 2 + (s.rect.centery - py) ** 2)
-        return items
-    return heapq.nsmallest(
-        n, items,
-        key=lambda s: (s.rect.centerx - px) ** 2 + (s.rect.centery - py) ** 2
-    )
+    """Gli n sprite piu' vicini a (px, py), in ordine di distanza."""
+    items = list(sprites)
+    items.sort(key=lambda s: (s.rect.centerx - px) ** 2 + (s.rect.centery - py) ** 2)
+    return items[:n]
 
 
-# Versione del layout di build_observation: cambia quando cambiano numero,
-# ordine o significato dei valori. Genomi, checkpoint e sessioni umane di
-# un'altra versione non sono utilizzabili (vedi NeatTrainer e HumanRecorder).
-# v3 (M2, provvisoria): stesso layout a 28 valori della v2, ma sul mondo a
-# 640x360 con hitbox fisse (src/dims.py), corsie alte 20 px e velocita'
-# dimezzate: le posizioni sono normalizzate sulle dimensioni logiche, ma
-# distanze relative, corsie e tempi d'impatto hanno un altro significato,
-# quindi i genomi v2 non sono riusabili. Il vettore v3 definitivo (36 valori)
-# arriva con M4
-OBS_VERSION = 3
-OBS_SIZE = 28
+def _vel_straight(e):
+    return -e.speed, 0.0
 
-# Sensori a corsie: fasce orizzontali alte LANE_HEIGHT px logici centrate
-# sulla nave (corsia 0) e sopra/sotto (-3..+3). Nemici e asteroidi si muovono
-# solo in orizzontale, quindi una minaccia in una corsia resta in quella corsia
-LANE_HEIGHT = 20
-LANE_COUNT = 7
-LANE_RANGE = SCREEN_WIDTH / 2  # 320 px: distanza a cui la vicinanza scende a 0
-LEVEL_OBS_CAP = 20
+
+def _vel_charger(e):
+    state = e.state
+    if state == 'charge':
+        return -e.charge_speed, 0.0
+    return (-e.speed, 0.0) if state == 'enter' else (0.0, 0.0)
+
+
+def _vel_gunner(e):
+    state = e.state
+    if state == 'hold':
+        return 0.0, 0.0
+    return (-e.speed, 0.0) if state == 'enter' else (-GUNNER_LEAVE_SPEED, 0.0)
+
+
+def _vel_diver(e):
+    return -e.speed, DIVER_VY * e.side
+
+
+def _vel_other(e):
+    vx = getattr(e, 'vx', None)
+    if vx is not None:
+        return vx, getattr(e, 'vy', 0.0)
+    return -getattr(e, 'speed', 1.0), 0.0
+
+
+_VELOCITY = {'drone': _vel_straight, 'weaver': _vel_straight, 'bulwark': _vel_straight,
+             'charger': _vel_charger, 'gunner': _vel_gunner, 'diver': _vel_diver}
+
+
+def _enemy_velocity(e):
+    """Velocita' (vx, vy) in px per passo di un nemico, dal suo stato.
+
+    I nemici non tengono una velocita' esplicita: la si ricava da archetipo e
+    stato (src/sim/enemies.py; Weaver e Charger in avvicinamento hanno anche
+    un moto verticale lento, trascurato). Un nemico di un altro tipo (boss
+    della campagna) usa `vx`/`vy` se li ha, altrimenti -speed in orizzontale.
+    """
+    return _VELOCITY.get(e.kind, _vel_other)(e)
+
+
+def _mark(danger, rect, vx, vy, s_left, s_right, lo_band, min_closing):
+    """Segna in `danger` l'impatto di una minaccia (vedi _lane_danger)."""
+    if rect.right < s_left:
+        return
+    gap = rect.left - s_right
+    if gap <= 0:
+        value = 1.0
+        top = rect.top
+        bottom = rect.bottom
+    else:
+        closing = -vx
+        if closing < min_closing:
+            if min_closing <= 0.0:
+                return
+            closing = min_closing
+        t = gap / closing
+        if t >= IMPACT_HORIZON:
+            return
+        value = 1.0 - t * _INV_HORIZON
+        dy = vy * t
+        top = rect.top + dy
+        bottom = rect.bottom + dy
+    rel_top = top - lo_band
+    rel_bottom = bottom - lo_band
+    span = LANE_COUNT * LANE_HEIGHT
+    if rel_bottom <= 0 or rel_top >= span:
+        return
+    k0 = int(rel_top // LANE_HEIGHT) if rel_top > 0 else 0
+    k1 = min(LANE_COUNT - 1, int(math.ceil(rel_bottom / LANE_HEIGHT)) - 1)
+    for k in range(k0, k1 + 1):
+        if value > danger[k]:
+            danger[k] = value
 
 
 def _lane_danger(player_rect, threats):
-    """Vicinanza (0-1) della minaccia piu' vicina davanti in ogni corsia.
+    """Urgenza (0-1) dell'impatto piu' vicino nel tempo in ogni corsia.
 
-    Per ogni corsia k in -3..+3, la fascia [cy + (k - 0.5) * LANE_HEIGHT,
-    cy + (k + 0.5) * LANE_HEIGHT]: 1 - distanza / LANE_RANGE della minaccia
-    (rect) che la interseca e non e' ancora passata dietro la nave
-    (right >= left della nave), 1 se e' gia' sovrapposta in orizzontale.
-    Le corsie fuori dallo schermo valgono 1 (bloccate).
+    `threats`: tuple (rect, vx, vy, min_closing). Per ogni corsia k in
+    -3..+3 (fascia [cy + (k - 0.5) * LANE_HEIGHT, cy + (k + 0.5) * LANE_HEIGHT])
+    vale 1 - t / IMPACT_HORIZON della minaccia che arriva prima e che, in
+    quel momento, interseca la fascia: t = passi prima che il bordo sinistro
+    della minaccia raggiunga il bordo destro della nave, alla velocita' di
+    avvicinamento -vx (almeno `min_closing`), quota proiettata con vy. 1 se
+    e' gia' sovrapposta in orizzontale; non contano le minacce passate dietro
+    la nave, quelle che si allontanano e quelle oltre l'orizzonte. Le corsie
+    fuori dallo schermo valgono 1 (bloccate).
     """
     cy = player_rect.centery
-    left, right = player_rect.left, player_rect.right
-    half = LANE_COUNT // 2
-    bands = [(cy + (k - 0.5) * LANE_HEIGHT, cy + (k + 0.5) * LANE_HEIGHT)
-             for k in range(-half, half + 1)]
-    danger = [1.0 if top >= SCREEN_HEIGHT or bottom <= 0 else 0.0 for top, bottom in bands]
-    lo_band, hi_band = bands[0][0], bands[-1][1]
-    for r in threats:
-        if r.right < left or r.bottom <= lo_band or r.top >= hi_band:
-            continue
-        gap = r.left - right
-        prox = 1.0 if gap <= 0 else 1.0 - gap / LANE_RANGE
-        if prox <= 0.0:
-            continue
-        for i, (top, bottom) in enumerate(bands):
-            if r.bottom > top and r.top < bottom and prox > danger[i]:
-                danger[i] = prox
+    s_left, s_right = player_rect.left, player_rect.right
+    lo_band = cy - (_HALF + 0.5) * LANE_HEIGHT
+    danger = list(_ZEROS)
+    for k in range(LANE_COUNT):
+        top = lo_band + k * LANE_HEIGHT
+        if top >= SCREEN_HEIGHT or top + LANE_HEIGHT <= 0:
+            danger[k] = 1.0
+    for rect, vx, vy, min_closing in threats:
+        _mark(danger, rect, vx, vy, s_left, s_right, lo_band, min_closing)
     return danger
 
 
 def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
                       level_manager, now_ms):
-    """Estrae OBS_SIZE (28) valori normalizzati dallo stato di gioco.
+    """Estrae OBS_SIZE (36) valori normalizzati dallo stato di gioco.
 
-    Funzione standalone usata da GameEnv, da HumanRecorder e dalla nave AI in
-    coop (World.observation): e' l'unica fonte del vettore di osservazione.
+    Funzione standalone usata da GameEnv, dal replay delle sessioni umane e
+    dalla nave AI in coop (World.observation): e' l'unica fonte del vettore.
+    Legge solo lo stato pubblico delle entita' (non lo modifica).
 
     Args:
-        player: Player con rect, lives, shield_hp, upgrades, missiles, bombs, last_shot
-        enemies: sprite Group di nemici
-        asteroids: sprite Group di asteroidi
-        enemy_bullets: sprite Group di proiettili nemici
-        powerups: sprite Group di power-up (potenziamenti e missili)
+        player: Player con rect, lives, shield_hp, upgrades, missiles, bombs,
+            last_shot, invincible
+        enemies, asteroids, enemy_bullets, powerups: gruppi di sprite
         level_manager: il director del World (.level = rank dell'Endless)
         now_ms: tempo corrente in millisecondi (tempo virtuale del World)
 
-    Posizioni normalizzate sulle dimensioni logiche (SCREEN_WIDTH x
-    SCREEN_HEIGHT, 640x360). Layout (OBS_VERSION 3, uguale alla 2):
-      [0..11]  nave: x, y, vite, scudo/max, invincibile, missili/3, bombe/3,
-               rank/20, cooldown dello sparo, livelli arma, motore, scudo /5
-               (rules v3: tracce a 5 livelli)
-      [12..18] pericolo nelle 7 corsie dall'alto (-3) al basso (+3), corsia
-               della nave al centro: vicinanza 0-1 di nemici, asteroidi e
-               proiettili nemici davanti (_lane_danger)
-      [19..22] 2 nemici piu' vicini: dx, dy
-      [23..25] potenziamento (arma/motore/scudo) piu' vicino: presente, dx, dy
-      [26..27] pickup missili piu' vicino: dx, dy
-    Totale: 28. La versione 1 (52 valori: 3 nemici, 3 asteroidi e 3 proiettili
-    per distanza, un solo power-up di qualsiasi tipo) lasciava alle reti il
-    calcolo di "minaccia nella mia corsia": la popolazione restava ferma al
-    bordo sinistro e non inseguiva i power-up.
+    Posizioni e distanze normalizzate sulle dimensioni logiche (640x360),
+    dx/dy relativi al centro della nave. Layout (OBS_VERSION 4, definitiva):
+
+      [0..11]  nave: x, y, vite/LIVES_CAP (5), scudo/massimo, invincibile
+               (0/1), missili/MISSILE_CAP (5), bombe/2, rank/30, cooldown
+               dello sparo (1 = appena sparato, 0 = pronto), livelli di
+               arma, motore e scudo /5
+      [12..18] pericolo nelle 7 corsie alte 20 px, dall'alto (-3) al basso
+               (+3), corsia della nave al centro (15): 1 - tempo
+               d'impatto / 1.5 s della prima minaccia (nemici, asteroidi,
+               proiettili nemici) che arriva nella corsia, con la quota
+               proiettata al momento dell'impatto (proiettili mirati, Diver,
+               asteroidi in deriva); 1 se gia' sovrapposta in orizzontale o
+               se la corsia e' fuori schermo (_lane_danger)
+      [19..25] corsie bersaglio, stesse fasce (nave = 22): 1 - distanza /
+               640 del nemico piu' vicino davanti nella corsia, cioe' dove un
+               colpo dritto lo prenderebbe; 0 se nessuno
+      [26..27] nemico piu' vicino: dx, dy (0, 0 se nessuno)
+      [28..30] potenziamento piu' vicino (arma/motore/scudo/bomba):
+               presente (0/1), dx, dy
+      [31..32] pickup missili piu' vicino: dx, dy (0, 0 se nessuno)
+      [33]     missile_value: HP dei nemici sullo schermo davanti alla nave
+               / danno di un missile (5), al massimo 1: quanto renderebbe un
+               missile adesso
+      [34]     screen_threat: (nemici + proiettili nemici + asteroidi sullo
+               schermo) / 30, al massimo 1: quanto renderebbe una bomba
+      [35]     telegraph: 0 se nessun telegraph in corso minaccia la nave,
+               altrimenti 0.5 + 0.5 x avanzamento del piu' avanzato (1 =
+               sta per sparare o caricare): Gunner che mirano entro 24 px
+               dal centro della nave, Charger allineati alla sua quota
+
+    Rispetto alla v3 (28 valori): le corsie misurano il tempo d'impatto e
+    non la distanza (un proiettile veloce lontano e un asteroide lento vicino
+    valevano uguale, i corpi fermi bloccavano la corsia per sempre e i colpi
+    mirati non comparivano nella corsia dove sarebbero arrivati), le corsie
+    bersaglio dicono dove allinearsi per colpire, e missile_value,
+    screen_threat e telegraph danno alla rete i segnali per missili, bombe e
+    colpi telegrafati; il secondo nemico piu' vicino non c'e' piu'.
     """
     rect = player.rect
-    px = rect.centerx
-    py = rect.centery
+    px, py = rect.center
+    s_left = rect.left
+    s_right = rect.right
+    upgrades = player.upgrades
+    levels = upgrades.levels
 
-    shield_max = max(1, player.upgrades.shield_max)
-    shoot_delay = player.upgrades.shoot_delay
-    shoot_cooldown = max(0.0, 1.0 - (now_ms - player.last_shot) / shoot_delay)
-    levels = player.upgrades.levels
+    shield_max = upgrades.shield_max
+    cooldown = 1.0 - (now_ms - player.last_shot) / upgrades.shoot_delay
+    rank = level_manager.level
     obs = [
-        px / SCREEN_WIDTH,
-        py / SCREEN_HEIGHT,
-        player.lives / PLAYER_LIVES,
-        player.shield_hp / shield_max,
+        px * _INV_W,
+        py * _INV_H,
+        min(player.lives, LIVES_CAP) / LIVES_CAP,
+        player.shield_hp / shield_max if shield_max > 0 else 0.0,
         1.0 if player.invincible else 0.0,
-        min(player.missiles, 3) / 3.0,
-        min(player.bombs, 3) / 3.0,
-        min(level_manager.level, LEVEL_OBS_CAP) / LEVEL_OBS_CAP,
-        shoot_cooldown,
+        min(player.missiles, MISSILE_CAP) / MISSILE_CAP,
+        min(player.bombs, _BOMB_MAX) / _BOMB_MAX,
+        (rank if rank < RANK_OBS_CAP else RANK_OBS_CAP) / RANK_OBS_CAP,
+        cooldown if cooldown > 0.0 else 0.0,
         levels["weapon"] / MAX_UPGRADE_LEVEL,
         levels["engine"] / MAX_UPGRADE_LEVEL,
         levels["shield"] / MAX_UPGRADE_LEVEL,
     ]
 
-    threats = [s.rect for s in enemies]
-    threats += [s.rect for s in asteroids]
-    threats += [s.rect for s in enemy_bullets]
-    obs.extend(_lane_danger(rect, threats))
+    # Fasce delle corsie
+    lo_band = py - (_HALF + 0.5) * LANE_HEIGHT
+    danger = list(_ZEROS)
+    for k in range(LANE_COUNT):
+        top = lo_band + k * LANE_HEIGHT
+        if top >= SCREEN_HEIGHT or top + LANE_HEIGHT <= 0:
+            danger[k] = 1.0
+    targets = list(_ZEROS)
+    span = LANE_COUNT * LANE_HEIGHT
 
-    nearest_enemies = _nearest_n(enemies, px, py, 2)
-    for e in nearest_enemies:
-        obs.append((e.rect.centerx - px) / SCREEN_WIDTH)
-        obs.append((e.rect.centery - py) / SCREEN_HEIGHT)
-    obs.extend([0.0, 0.0] * (2 - len(nearest_enemies)))
+    on_screen = 0
+    hp_ahead = 0
+    telegraph = 0.0
+    nearest_e = None
+    nearest_d = 0
+    horizon = IMPACT_HORIZON
+    reach = horizon * CLOSING_CAP
+    velocity = _VELOCITY
+    for e in getattr(enemies, 'spritedict', enemies):
+        er = e.rect
+        left = er.left
+        right = er.right
+        top = er.top
+        bottom = er.bottom
+        dx = ((left + right) >> 1) - px
+        dy = ((top + bottom) >> 1) - py
+        d = dx * dx + dy * dy
+        if nearest_e is None or d < nearest_d:
+            nearest_e, nearest_d = e, d
+        if right > 0 and left < SCREEN_WIDTH:
+            on_screen += 1
+            if dx > 0:
+                hp_ahead += getattr(e, 'hp', 1)
+        if right >= s_left:
+            gap = left - s_right
+            # Pericolo (filtro rapido: oltre l'orizzonte anche alla
+            # velocita' massima di un nemico)
+            if gap < reach:
+                if gap <= 0:
+                    value = 1.0
+                    rel_top = top - lo_band
+                    rel_bottom = bottom - lo_band
+                else:
+                    vx, vy = velocity.get(e.kind, _vel_other)(e)
+                    closing = -vx
+                    if closing < MIN_CLOSING:
+                        closing = MIN_CLOSING
+                    t = gap / closing
+                    if t < horizon:
+                        value = 1.0 - t * _INV_HORIZON
+                        shift = vy * t - lo_band
+                        rel_top = top + shift
+                        rel_bottom = bottom + shift
+                    else:
+                        value = 0.0
+                if value > 0.0 and rel_bottom > 0 and rel_top < span:
+                    k0 = int(rel_top // LANE_HEIGHT) if rel_top > 0 else 0
+                    k1 = -int(-rel_bottom // LANE_HEIGHT) - 1
+                    if k1 >= LANE_COUNT:
+                        k1 = LANE_COUNT - 1
+                    for k in range(k0, k1 + 1):
+                        if value > danger[k]:
+                            danger[k] = value
+            # Corsia bersaglio: nemico davanti (anche appena fuori dal bordo
+            # destro), alla quota attuale
+            if gap > 0:
+                rel_top = top - lo_band
+                rel_bottom = bottom - lo_band
+                if rel_bottom > 0 and rel_top < span:
+                    value = 1.0 - gap / TARGET_RANGE
+                    if value > 0.0:
+                        k0 = int(rel_top // LANE_HEIGHT) if rel_top > 0 else 0
+                        k1 = -int(-rel_bottom // LANE_HEIGHT) - 1
+                        if k1 >= LANE_COUNT:
+                            k1 = LANE_COUNT - 1
+                        for k in range(k0, k1 + 1):
+                            if value > targets[k]:
+                                targets[k] = value
+        # Telegraph in corso verso la nave
+        until = getattr(e, 'telegraph_until', -1)
+        if until >= 0 and e.age < until:
+            threatened = False
+            if e.kind == 'charger':
+                threatened = abs(dy) <= (bottom - top + rect.height) / 2 + TELEGRAPH_LANE_MARGIN
+            else:
+                aim = e.aim_point
+                if aim is not None:
+                    ax = aim[0] - px
+                    ay = aim[1] - py
+                    threatened = ax * ax + ay * ay <= _TELEGRAPH_D2
+            if threatened:
+                total = e.telegraph or 1
+                value = 0.5 + 0.5 * (1.0 - (until - e.age) / total)
+                if value > telegraph:
+                    telegraph = value
 
-    upgrades, missiles = [], []
-    for s in powerups:
-        (missiles if isinstance(s, MissilePowerUp) else upgrades).append(s)
-    nearest = min(upgrades, key=lambda s: (s.rect.centerx - px) ** 2 + (s.rect.centery - py) ** 2,
-                  default=None)
-    if nearest is not None:
-        obs.extend([1.0, (nearest.rect.centerx - px) / SCREEN_WIDTH,
-                    (nearest.rect.centery - py) / SCREEN_HEIGHT])
+    for a in getattr(asteroids, 'spritedict', asteroids):
+        ar = a.rect
+        right = ar.right
+        if right > 0 and ar.left < SCREEN_WIDTH:
+            on_screen += 1
+        if right >= s_left:
+            gap = ar.left - s_right
+            if gap <= 0 or gap < horizon * max(-a.vx, MIN_CLOSING):
+                _mark(danger, ar, a.vx, a.vy, s_left, s_right, lo_band, MIN_CLOSING)
+
+    for b in getattr(enemy_bullets, 'spritedict', enemy_bullets):
+        on_screen += 1
+        br = b.rect
+        if br.right >= s_left:
+            gap = br.left - s_right
+            if gap <= 0 or gap < -horizon * b.vx:
+                _mark(danger, br, b.vx, b.vy, s_left, s_right, lo_band, 0.0)
+
+    obs.extend(danger)
+    obs.extend(targets)
+
+    if nearest_e is not None:
+        er = nearest_e.rect
+        obs.append((er.centerx - px) * _INV_W)
+        obs.append((er.centery - py) * _INV_H)
     else:
-        obs.extend([0.0, 0.0, 0.0])
-    nearest = min(missiles, key=lambda s: (s.rect.centerx - px) ** 2 + (s.rect.centery - py) ** 2,
-                  default=None)
-    if nearest is not None:
-        obs.extend([(nearest.rect.centerx - px) / SCREEN_WIDTH,
-                    (nearest.rect.centery - py) / SCREEN_HEIGHT])
-    else:
-        obs.extend([0.0, 0.0])
+        obs.extend((0.0, 0.0))
 
+    best_u = best_m = None
+    du = dm = 0
+    for s in getattr(powerups, 'spritedict', powerups):
+        sx, sy = s.rect.center
+        d = (sx - px) ** 2 + (sy - py) ** 2
+        if isinstance(s, MissilePowerUp):
+            if best_m is None or d < dm:
+                best_m, dm = s, d
+        elif best_u is None or d < du:
+            best_u, du = s, d
+    if best_u is not None:
+        sx, sy = best_u.rect.center
+        obs.extend((1.0, (sx - px) * _INV_W, (sy - py) * _INV_H))
+    else:
+        obs.extend((0.0, 0.0, 0.0))
+    if best_m is not None:
+        sx, sy = best_m.rect.center
+        obs.extend(((sx - px) * _INV_W, (sy - py) * _INV_H))
+    else:
+        obs.extend((0.0, 0.0))
+
+    obs.append(min(1.0, hp_ahead / MISSILE_DAMAGE))
+    obs.append(min(1.0, on_screen / SCREEN_THREAT_CAP))
+    obs.append(telegraph)
     return obs

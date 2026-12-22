@@ -2,6 +2,7 @@
 
 import math
 import pygame
+from src.sim.sprites import SimSprite
 from settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT,
     MISSILE_SPEED, MISSILE_TURN_DEG, MISSILE_DAMAGE, MISSILE_LIFETIME,
@@ -15,7 +16,7 @@ _TWO_PI = 2 * math.pi
 _MARGIN = 24
 
 
-class MissilePowerUp(pygame.sprite.Sprite):
+class MissilePowerUp(SimSprite):
     """Pickup che da' un missile: entra da destra a una quota estratta con
     l'RNG del mondo, scorre a sinistra ed esce dallo schermo."""
 
@@ -39,7 +40,7 @@ class MissilePowerUp(pygame.sprite.Sprite):
             self.kill()
 
 
-class Missile(pygame.sprite.Sprite):
+class Missile(SimSprite):
     """Missile homing leggero e perforante.
 
     Parte verso destra e a ogni passo vira al massimo di MISSILE_TURN_DEG

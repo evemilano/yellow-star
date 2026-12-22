@@ -9,8 +9,10 @@ Wrapper sottile sul nucleo unico `src.sim.world.World` con una nave:
   (src/gfx/view.py, lo stesso di Game) su una surface logica 640x360,
   scalata sullo schermo se e' piu' grande (training visuale)
 
-Le regole di gioco stanno solo in World: qui ci sono il reward per passo e
-il disegno. Gli attributi letti da trainer, golden e strumenti (gruppi di
+Le regole di gioco stanno solo in World: qui ci sono il reward per passo,
+il disegno, il partner scriptato opzionale (seconda nave del World guidata
+da una politica, per gli episodi "coop" del training) e due contatori della
+fitness che il World non tiene (missili e bombe sprecati). Gli attributi letti da trainer, golden e strumenti (gruppi di
 sprite, player, level_manager, contatori statistici) sono gli stessi
 oggetti del World; i contatori sono proprieta' che leggono World e nave 0.
 """
@@ -39,16 +41,26 @@ def _ship_attr(name, ship_name=None):
 class GameEnv:
     """Ambiente di gioco steppabile per AI (una nave del World)."""
 
-    def __init__(self, render=False, screen=None, fx=True, difficulty="normal"):
+    def __init__(self, render=False, screen=None, fx=True, difficulty="normal",
+                 partner=None):
+        """`partner`: politica obs -> azioni della nave 1 (episodi coop del
+        training: src/ai/controller.py threshold_policy) o None (una nave).
+        La rete resta la nave 0, la primaria: l'episodio finisce quando perde
+        l'ultima vita; il partner eliminato smette di giocare."""
         self.render_mode = render
         self.screen = screen
+        self.partner = partner
 
         # Con il render il World raccoglie gli eventi per effetti ed
         # esplosioni; senza, emit e' un no-op
         # Il training usa Normal; le altre difficolta' servono agli strumenti
         # (tools/balance_report.py)
-        self.world = World(n_ships=1, listen=render, difficulty=difficulty)
+        self.world = World(n_ships=2 if partner is not None else 1,
+                           listen=render, difficulty=difficulty)
         self._ship = self.world.ships[0]
+        self._partner_ship = self.world.ships[1] if partner is not None else None
+        self.missiles_wasted = 0
+        self.bombs_wasted = 0
 
         # Stessi oggetti del World, come attributi d'istanza: il golden
         # (tools/record_golden.py) li trova con vars(env)
@@ -116,6 +128,8 @@ class GameEnv:
         """Reset completo del gioco (RNG del World da `seed`). Ritorna
         l'osservazione iniziale."""
         self.world.reset(seed)
+        self.missiles_wasted = 0
+        self.bombs_wasted = 0
         if self.view is not None:
             self.view.reset()
         return self.get_observation()
@@ -151,8 +165,31 @@ class GameEnv:
         prev_level = world.level_manager.level
         prev_upgrades = ship.total_upgrade_levels
         prev_near = ship.near_misses
+        # Missili e bombe sprecati (fitness): missili in volo prima del passo,
+        # bersagli che una bomba di questo passo potrebbe cancellare
+        live_missiles = list(ship.missiles.spritedict) if ship.missiles else None
+        prev_bombs = ship.bombs_used
+        prev_bomb_kills = ship.bomb_kills
+        prev_asteroids = ship.asteroids_destroyed
+        bullets_before = len(world.enemy_bullets)
 
-        done = world.step((actions,))
+        partner = self._partner_ship
+        if partner is not None:
+            partner_actions = (None if partner.eliminated
+                               else self.partner(world.observation(1)))
+            done = world.step((actions, partner_actions))
+        else:
+            done = world.step((actions,))
+
+        if live_missiles is not None:
+            # Uscito dal gruppo senza aver colpito nessuno: fuori schermo o a
+            # fine vita
+            for m in live_missiles:
+                if not m.hit and not m.alive():
+                    self.missiles_wasted += 1
+        if (ship.bombs_used > prev_bombs and ship.bomb_kills == prev_bomb_kills
+                and ship.asteroids_destroyed == prev_asteroids and bullets_before == 0):
+            self.bombs_wasted += 1
         # Effetti e sfondo hanno RNG propri: ascoltare gli eventi non tocca
         # la simulazione
         if self.view is not None:

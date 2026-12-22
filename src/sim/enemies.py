@@ -30,6 +30,7 @@ import math
 from collections import namedtuple
 
 import pygame
+from src.sim.sprites import SimSprite
 
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, FPS
 from src.dims import ENEMY
@@ -94,7 +95,7 @@ def telegraph_ticks(ms, mult=1.0):
     return max(MIN_TELEGRAPH_TICKS, int(math.ceil(ms * mult / MS_PER_FRAME)))
 
 
-class Enemy(pygame.sprite.Sprite):
+class Enemy(SimSprite):
     """Nemico di un archetipo; vedi la docstring del modulo.
 
     Args:

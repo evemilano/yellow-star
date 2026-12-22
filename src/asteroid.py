@@ -7,6 +7,7 @@ comparire il director a "campi" (src/sim/director.py).
 """
 
 import pygame
+from src.sim.sprites import SimSprite
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, ASTEROID_HP
 from src.dims import ASTEROID
 
@@ -14,7 +15,7 @@ from src.dims import ASTEROID
 _MARGIN = 40
 
 
-class Asteroid(pygame.sprite.Sprite):
+class Asteroid(SimSprite):
     """Asteroide di taglia `size` con centro (x, y) e velocita' (vx, vy).
 
     `variant` e' estetico (forma della roccia, da un contatore del mondo,
