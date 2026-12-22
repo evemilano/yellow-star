@@ -111,6 +111,10 @@ class Enemy(pygame.sprite.Sprite):
         x: ascissa del centro (default: appena fuori dal bordo destro)
     """
 
+    # Un nemico normale non e' la parte di un boss (src/sim/boss.py BossPart):
+    # World.damage_enemy delega al boss solo se e' valorizzato
+    boss = None
+
     def __init__(self, world, kind, y, now, rng, elite=False, side=1,
                  speed_mult=1.0, fire_mult=1.0, telegraph_mult=1.0, x=None):
         super().__init__()

@@ -266,7 +266,10 @@ class WorldView:
 
         Kind della simulazione = chiavi dell'atlas: archetipi (`drone`...
         `bulwark`, variante `elite`), asteroidi `asteroid_<taglia>` piu' la
-        forma (0-2), pickup `pickup_<tipo>`. Un nemico in telegraph lampeggia
+        forma (0-2), pickup `pickup_<tipo>`, boss della campagna
+        `boss_<telaio>` con le parti `_core`/`_turret` (variante della palette
+        dell'incontro), laser `boss_laser` (`warn` in avviso) e colpi dei boss
+        `bullet_enemy:boss`. Un nemico in telegraph lampeggia
         (variante `flash` a passi alterni), un nemico o un asteroide appena
         colpito mostra `flash` per ENEMY_HIT_FLASH_TICKS passi.
         """
@@ -280,7 +283,21 @@ class WorldView:
             app((f"{a.kind}{a.variant % 3}", a.rect, v, None))
         for p in world.powerups:
             app((p.kind, p.rect, None, None))
+        # Boss della campagna (world.boss): parti nell'ordine di disegno (scafo
+        # sotto), variante della palette dell'incontro (`mk2`), `flash` dopo
+        # un colpo, durante il telegraph e nell'agonia
+        boss = getattr(world, "boss", None)
+        if boss is not None:
+            dying = not boss.alive
+            for part in boss.parts:
+                v = part.variant
+                if (wtick - part.hit_tick < ENEMY_HIT_FLASH_TICKS
+                        or ((boss.telegraphing or dying) and (tick // 4) % 2 == 0)):
+                    v = "flash"
+                app((part.kind, part.rect, v, None))
         for e in world.enemies:
+            if e.boss is not None:
+                continue
             v = e.variant
             if wtick - e.hit_tick < ENEMY_HIT_FLASH_TICKS or (e.telegraphing and (tick // 4) % 2 == 0):
                 v = "flash"
@@ -290,8 +307,15 @@ class WorldView:
                 app(("missile", m.rect, None, None))
             for b in ship.bullets:
                 app(("bullet_player", b.rect, f"t{b.tier}", None))
+        # Laser dei boss: `boss_laser` (variante `warn` durante l'avviso)
+        # (in avviso un filo sottile: il segnaposto e' dimensionato sul rect)
+        for laser in getattr(world, "boss_hazards", ()):
+            app((laser.kind, laser.rect if laser.active else laser.warn_rect,
+                 laser.variant, None))
+        # Colpi nemici: variante `boss` per quelli dei boss (sprite base se
+        # l'atlas non ha la variante)
         for b in world.enemy_bullets:
-            app(("bullet_enemy", b.rect, None, None))
+            app(("bullet_enemy", b.rect, b.variant, None))
         for ship in world.ships:
             p = ship.player
             if ship.eliminated or not p.visible:

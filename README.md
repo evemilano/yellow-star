@@ -44,7 +44,8 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 
 ## Features
 
-- **Full menu UI**: Title with attract mode, Main Menu, Endless setup (Solo or Co-op with AI, Easy/Normal/Hard), Pause, Results, arcade Name Entry, Leaderboards, Options (audio, video, controls with rebinding, gameplay, data), How to Play, Credits and the AI Lab (co-op, watch the AI, training, dashboard), all at 640x360 with the bitmap font and the neon palette
+- **Campaign**: 7 scripted stages of about 3:30 (Mountain, Sea, Jungle, Desert, Arctic, City, Space), 7 boss encounters on 4 airframes plus the 3-phase Eclipse finale, checkpoints, 3 continues per run, stage unlocks and per-stage records in `save.json` (details in [docs/GAMEPLAY.md](docs/GAMEPLAY.md))
+- **Full menu UI**: Title with attract mode, Main Menu, Campaign select, Endless setup (Solo or Co-op with AI, Easy/Normal/Hard), Pause, Results, arcade Name Entry, Leaderboards, Options (audio, video, controls with rebinding, gameplay, data), How to Play, Credits and the AI Lab (co-op, watch the AI, training, dashboard), all at 640x360 with the bitmap font and the neon palette
 - **NEAT Neuroevolution**: Evolving neural network topologies with speciation and crossover
 - **Imitation Learning**: Human gameplay sessions are recorded and used to guide evolution
 - **Multiprocess Training**: Parallel genome evaluation on `cpu_count - 1` worker processes (headless mode)
@@ -99,7 +100,7 @@ run.bat
 python main.py
 ```
 
-The game opens on the **Title** screen (`PRESS START`; after 20 s without input an attract-mode demo plays, any input returns to the title). The **Main Menu** offers *Campaign* (disabled: coming soon), *Endless*, *AI Lab*, *Leaderboards*, *Options*, *How to Play*, *Credits* and *Quit* (with confirmation). Disabled entries stay visible and explain why when focused or selected.
+The game opens on the **Title** screen (`PRESS START`; after 20 s without input an attract-mode demo plays, any input returns to the title). The **Main Menu** offers *Campaign*, *Endless*, *AI Lab*, *Leaderboards*, *Options*, *How to Play*, *Credits* and *Quit* (with confirmation). Disabled entries stay visible and explain why when focused or selected.
 
 | Key | Gamepad | Action |
 |-----|---------|--------|
@@ -115,6 +116,11 @@ The menu keys are fixed: rebinding the game controls can never lock you out of t
 ---
 
 ## Game Modes
+
+### 0. Campaign
+*Campaign* opens **Campaign Select**: the difficulty (Easy, Normal, Hard, saved in `save.json`) and the 7 stages, each with its best end-of-stage score; locked stages say which stage to clear first. A run goes **Stage Intro** (name, tagline, target boss) → the stage (scripted waves, asteroid fields and drops on a fixed biome with its music track; then a WARNING banner, the boss and its health bar with phase ticks in a slower-scrolling arena) → **Stage Clear** (score, clear and no-miss bonuses, time, kills; unlocks the next stage and saves the record) → the next intro, and after stage 7 **Mission Complete** → Results → Name Entry → the `campaign:<difficulty>:solo` leaderboard. Score, lives and upgrades carry over between stages. Losing the last life opens **Continue?** (10 s countdown, 3 continues per run): continuing restarts from the last checkpoint (stage start, or the boss warning) with full lives and the score reset to zero; giving up ends the run. The campaign is single player and is not recorded for the AI.
+
+Stages are dataclasses in `src/content/stages.py` played by the `StageDirector` (`src/sim/stage_director.py`); bosses are data in `src/content/bosses.py` driven by `src/sim/boss.py`: parts sharing one health pool (hull, weak point, turrets or segments), phases at health thresholds that can never be skipped, attacks (aimed, fan, spiral, rain, laser, minions, dash) always telegraphed for at least 0.5 s, bombs limited to 4% of the boss's health, enrage at 120 s, and an escape at 200 s so a stage can never softlock. The full design (stage table, difficulty curve, every boss and its phases, scoring, checkpoints) is in **[docs/GAMEPLAY.md](docs/GAMEPLAY.md)**.
 
 ### 1. Endless (Solo)
 *Endless* opens the setup screen: *Players* (Solo, or Co-op with AI, disabled with the reason when there is no compatible trained genome) and *Difficulty* (Easy, Normal, Hard). The difficulty is saved in `settings.json` and passed to the simulation when it supports it; until the endless director arrives every run uses the Normal rules (the setup says so) and scores go to the Normal tables.
@@ -166,7 +172,7 @@ Options has five tabs: **Audio** (master, music and effects volume), **Video** (
 
 ### HUD
 
-Top left: lives and shield segments (in co-op the AI panel below). Top center: level with a progress bar towards the next one (the same slot will hold the boss bar). Top right: 7-digit score with dimmed leading zeros and the high score. Bottom left: missiles and bombs with the key glyph. Bottom right: the four upgrades with 10 level pips. A pickup label rises next to the ship, a red vignette pulses on the last life (steady with reduced flashes), toasts report "ALLY DOWN".
+Top left: lives and shield segments (in co-op the AI panel below). Top center: level (rank in Endless, `STAGE n` with the stage progress in the campaign) with a progress bar; during a boss fight the same slot holds the boss bar (name, health, a tick for every phase threshold, a blinking ENRAGED after 120 s). Top right: 7-digit score with dimmed leading zeros and the high score. Bottom left: missiles and bombs with the key glyph. Bottom right: the four upgrades with 10 level pips. A pickup label rises next to the ship, a red vignette pulses on the last life (steady with reduced flashes), toasts report "ALLY DOWN".
 
 Each simulation step is a `World.step` (the same one `GameEnv` uses): movement first, then shot, missile and bomb (missile/bomb presses are collected once per rendered frame and applied at the next step), then the rest of the world moves. Human missiles and bombs follow the presses (one per press, no minimum interval). **Pause** and **hit-stop** (5 steps frozen when the human ship loses a life) simply do not call `World.step`: every game timer is in simulation ticks, so they stay frozen.
 
@@ -532,6 +538,8 @@ Yellow-Star/
 ├── run.bat                  # Windows launcher (activates venv + runs main.py)
 ├── scores.json              # Leaderboards (schema 2, generated, not versioned)
 ├── settings.json            # User settings (generated, not versioned)
+├── save.json                # Campaign progress (generated, not versioned)
+├── docs/GAMEPLAY.md         # Modes, campaign stages, bosses and mechanics
 ├── generate_enemies.py      # Utility: procedurally generates 16 enemy sprites (overwrites the PNGs)
 ├── CLAUDE.md                # Guidance for Claude Code (commands, architecture notes)
 ├── dashboard/
@@ -546,7 +554,13 @@ Yellow-Star/
 │   │   ├── director.py      # EndlessDirector — rank, waves, asteroid fields, missile pickups
 │   │   ├── patterns.py      # Reusable formations (line, column, vee, stagger, pincer)
 │   │   ├── difficulty.py    # Easy / Normal / Hard table
+│   │   ├── stage_director.py  # StageDirector (campaign script, boss, checkpoints), Loadout
+│   │   ├── boss.py          # Boss engine: parts, phases, attacks, lasers, enrage, timeout
 │   │   └── obs.py           # build_observation — the 28-value network input
+│   ├── content/
+│   │   ├── stages.py        # The 7 campaign stages (timed waves, fields, drops, mid-boss)
+│   │   └── bosses.py        # The 8 boss fights (airframes, parts, phases, attacks)
+│   ├── save.py              # save.json: unlocked stages, per-stage records, campaign settings
 │   ├── ai/
 │   │   └── controller.py    # decode_actions, NetworkController, threshold_policy
 │   ├── gfx/                 # Renderer, atlas, bitmap font, bloom, fx, biomes/, City biome,
@@ -556,7 +570,8 @@ Yellow-Star/
 │   ├── input.py             # InputManager: keyboard + gamepad -> abstract actions
 │   ├── audio.py             # AudioManager: pre-generated SFX and music, buses, ducking
 │   ├── app.py               # App (one loop, one event.get, one flip), Scene, SceneManager
-│   ├── scenes/              # Title, menu, endless setup, gameplay, pause, results,
+│   ├── scenes/              # Title, menu, campaign (select, intro, stage clear, continue,
+│   │                        # victory), endless setup, gameplay, pause, results,
 │   │                        # leaderboards, options, info pages, AI Lab, training, tour
 │   ├── ui/                  # UI kit: theme, text, layout (8 px grid), widgets, hud.py
 │   ├── strings.py           # Every UI string (English)
@@ -672,11 +687,11 @@ Enemy archetypes, the director and the difficulty table are module constants of 
 - the background is the biome manager (`src/parallax.py`: 7 neon biomes of 5 layers, own RNG each, rotated every 60 s with a 3 s crossfade or fixed by a `biome_change` event); shield bubble, bomb field and the dark veil of pause and game over are pre-rendered, so drawing a frame allocates no surfaces. A full game frame takes about 1.7 ms on average (2.7 ms p95) on the development machine;
 - the HUD uses the bitmap fonts of the atlas (`src/gfx/bitmap_font.py`): score and hi-score, level (the rank), upgrade levels, lives, shield, missiles and bombs, AI lives in Coop.
 
-`python main.py --shots DIR` runs the App headless (dummy video driver, silent audio, settings in memory, user data redirected to a temporary folder) and saves a PNG of every scene at 1x and 2x: title, attract mode, menu, quit dialog, endless setup, gameplay (solo, action, last life, co-op, ally down), pause, options over the pause, results, name entry, leaderboard, leaderboards, the five options tabs, how to play, credits, AI Lab (with and without a genome), how it works, the training confirmation, and the three training screens (stats, watch, validation). It then walks the scene graph with synthetic actions (`src/scenes/tour.py`, also run by the tests): every scene must be reachable and leavable.
+`python main.py --shots DIR` runs the App headless (dummy video driver, silent audio, settings in memory, user data redirected to a temporary folder) and saves a PNG of every scene at 1x and 2x: title, attract mode, menu, quit dialog, endless setup, gameplay (solo, action, last life, co-op, ally down), pause, options over the pause, results, name entry, leaderboard, leaderboards, the five options tabs, how to play, credits, AI Lab (with and without a genome), how it works, the training confirmation, the three training screens (stats, watch, validation), and the campaign (select, stage intro, a stage, the boss warning, a boss fight with its bar, stage clear, continue, campaign results, the final boss and the victory screen). It then walks the scene graph with synthetic actions (`src/scenes/tour.py`, also run by the tests): every scene must be reachable and leavable.
 
 ### Audio
 
-Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, with a `manifest.json` and automatic analysis). `AudioManager` (`src/audio.py`) plays them with 24 channels (8 reserved), master/music/sfx buses, per-sound voice limits, stereo pan by x position and music ducking on strong events; it falls back to a silent backend when the mixer cannot open. `GameAudio` (`src/sounds.py`) is the listener of the simulation events: shots of the human ship (per weapon tier when `shoot_t1`..`shoot_t6` exist, otherwise `shoot`), explosions of bullet and missile kills, missile, bomb, pickups, level up, shield hit/break, life lost, game over. Each scene declares its music: `title` on the Title screen and in game, `menu` in the menus (the two stems of the same group crossfade in time), silence during training; pause suspends all audio. Volumes come from Options > Audio.
+Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, with a `manifest.json` and automatic analysis). `AudioManager` (`src/audio.py`) plays them with 24 channels (8 reserved), master/music/sfx buses, per-sound voice limits, stereo pan by x position and music ducking on strong events; it falls back to a silent backend when the mixer cannot open. `GameAudio` (`src/sounds.py`) is the listener of the simulation events: shots of the human ship (per weapon tier when `shoot_t1`..`shoot_t6` exist, otherwise `shoot`), explosions of bullet and missile kills, missile, bomb, pickups, level up, shield hit/break, life lost, game over. Each scene declares its music: `title` on the Title screen and in Endless, `menu` in the menus, in the campaign the stage track (`stage_a`..`stage_d` by biome) switching to `boss` / `boss_final` when the boss enters (continue and stage clear are silent, left to the stingers; the victory screen brings back `title`) (the two stems of the same group crossfade in time), silence during training; pause suspends all audio. Volumes come from Options > Audio.
 
 ### Legacy assets
 

@@ -21,6 +21,10 @@ scores_v1.json
 settings.json
 settings.json.tmp
 settings.json.bak
+# Progressi della campagna (src/save.py)
+save.json
+save.json.tmp
+save.json.bak
 ai/neat-checkpoint-tmp
 ai/*.tmp
 ai/human_sessions/*.tmp

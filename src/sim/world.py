@@ -66,6 +66,19 @@ Tipi (EVENT_TYPES):
     hazard_start     None, None, None, {'ticks'} (campo di asteroidi)
     game_over        centro nave 0, 0, {'score'}
 
+Eventi della campagna (mode='campaign', src/sim/stage_director.py e
+src/sim/boss.py; nell'Endless non compaiono mai):
+    boss_warning     None, None, None, {'boss', 'final', 'ticks'} (avviso,
+                     checkpoint "boss" se e' il boss dello stage)
+    boss_spawn       centro, None, {'boss', 'hp_max', 'final', 'name'}
+    boss_hit         parte colpita, nave, {'boss', 'hp', 'hp_max'} (con
+                     'blocked' se assorbito)
+    boss_phase       punto debole, None, {'boss', 'phase'} (con 'enrage')
+    boss_death       punto debole, nave o None, {'boss', 'points'} (con
+                     'escaped' se il boss fugge allo scadere del tempo)
+    stage_clear      None, None, None, {'stage', 'bonus', 'no_miss', 'boss'}
+    campaign_victory None, None, None, {} (dopo l'ultimo stage)
+
 Ordine di un passo:
 1. per ogni nave attiva, in ordine di indice: movimento, invincibilita',
    sparo, missile, bomba (_apply_actions);
@@ -130,7 +143,11 @@ EVENT_TYPES = (
     'telegraph_start', 'asteroid_hit', 'asteroid_destroyed', 'shield_hit',
     'shield_break', 'ship_hit', 'weapon_down', 'extra_life', 'ship_eliminated',
     'pickup_collected', 'level_up', 'biome_change', 'hazard_start', 'game_over',
+    # campagna (M6)
+    'boss_warning', 'boss_spawn', 'boss_hit', 'boss_phase', 'boss_death',
+    'stage_clear', 'campaign_victory',
 )
+MODES = ("endless", "campaign")
 
 # Azioni di una nave senza input (resta ferma; l'invincibilita' scorre)
 _NO_ACTIONS = {}
@@ -193,31 +210,53 @@ class World:
         listen: True per raccogliere gli eventi in `events`
         difficulty: 'easy', 'normal' (default, quella del training), 'hard'
             o una Difficulty (src/sim/difficulty.py)
+        mode: 'endless' (default, EndlessDirector) o 'campaign'
+            (StageDirector dello stage `stage`, dal checkpoint `section`:
+            'start' o 'boss'); `loadout` (stage_director.Loadout) applicato a
+            ogni reset: nave, punteggio e vite portati dallo stage prima
+
+    Campagna: `boss` e' il boss in gioco (src/sim/boss.py) o None, letto
+    dall'HUD; `boss_hazards` i suoi laser; `cleared` diventa True a fine
+    stage (evento stage_clear). Nell'Endless `boss` resta None e
+    `boss_hazards` vuoto: le regole sono identiche bit per bit.
 
     La nave 0 e' la nave "primaria": quando perde l'ultima vita la partita
     finisce (done). Le altre vengono solo eliminate.
     """
 
     def __init__(self, n_ships=1, pulse_inputs=None, seed=None, listen=False,
-                 difficulty="normal"):
+                 difficulty="normal", mode="endless", stage=1, section="start",
+                 loadout=None):
         if pulse_inputs is None:
             pulse_inputs = (False,) * n_ships
         if len(pulse_inputs) != n_ships:
             raise ValueError("pulse_inputs deve avere un valore per nave")
         self.difficulty = get_difficulty(difficulty)
+        if mode not in MODES:
+            raise ValueError(f"modalita' sconosciuta: {mode!r}")
+        self.mode = mode
+        self.loadout = loadout
 
         # Gruppi di sprite condivisi (proiettili e missili sono per nave)
         self.enemies = pygame.sprite.Group()
         self.asteroids = pygame.sprite.Group()
         self.powerups = pygame.sprite.Group()
         self.enemy_bullets = pygame.sprite.Group()
+        # Campagna: laser dei boss (vuoto nell'Endless)
+        self.boss_hazards = pygame.sprite.Group()
+        self.boss = None
+        self.cleared = False
 
         self.ships = [Ship(i, pulse_inputs=pulse_inputs[i]) for i in range(n_ships)]
         self.rng = random.Random()
         self.events = []
         self.listen = listen
         self.tick = 0
-        self.director = EndlessDirector(self)
+        if mode == "campaign":
+            from src.sim.stage_director import StageDirector
+            self.director = StageDirector(self, stage, section)
+        else:
+            self.director = EndlessDirector(self)
         # Compatibilita': HUD, trainer e strumenti leggono level_manager.level
         # (il rank del director)
         self.level_manager = self.director
@@ -281,8 +320,14 @@ class World:
         self.enemies_spawned = 0
         self.asteroids_spawned = 0
         self.done = False
+        self.boss = None
+        self.boss_hazards.empty()
+        self.cleared = False
+        self._missed = False
         self.events.clear()
         self.director.reset()
+        if self.loadout is not None:
+            self.loadout.apply(self)
 
     def now_ms(self):
         """Tempo virtuale in ms: tick * (1000 / FPS), troncato."""
@@ -322,6 +367,7 @@ class World:
         self.asteroids.empty()
         self.powerups.empty()
         self.enemy_bullets.empty()
+        self.boss_hazards.empty()
         self.director.pending.clear()
 
     # ── Servizi per director ed entita' ──
@@ -349,11 +395,18 @@ class World:
                                     variant=self.asteroids_spawned % ASTEROID_VARIANTS))
         self.asteroids_spawned += 1
 
-    def enemy_fire(self, x, y, angle):
-        """Proiettile nemico, se sotto il tetto ENEMY_BULLET_CAP. True se sparato."""
+    def enemy_fire(self, x, y, angle, speed=None, variant=None):
+        """Proiettile nemico, se sotto il tetto ENEMY_BULLET_CAP. True se sparato.
+
+        `speed` (default: quella del director) e `variant` (solo estetica,
+        'boss' per i colpi dei boss) servono ai boss della campagna.
+        """
         if len(self.enemy_bullets) >= ENEMY_BULLET_CAP:
             return False
-        self.enemy_bullets.add(EnemyBullet(x, y, angle, self.director.bullet_speed))
+        b = EnemyBullet(x, y, angle, self.director.bullet_speed if speed is None else speed)
+        if variant is not None:
+            b.variant = variant
+        self.enemy_bullets.add(b)
         return True
 
     # ── Passo ──
@@ -544,6 +597,9 @@ class World:
         speronamento), contatore dell'arma sulla nave, drop (non allo
         speronamento), evento enemy_killed.
         """
+        if enemy.boss is not None:
+            # Parte di un boss (campagna): danno, fasi e punti del boss
+            return enemy.boss.damage(enemy, amount, cause, ship)
         if enemy.hp <= 0:
             return False
         enemy.hp -= amount
@@ -737,6 +793,15 @@ class World:
                 eb_hit.kill()
                 if not self._take_hit(ship, now, 'bullet'):
                     return False
+
+        # Laser dei boss attivi (campagna; nell'Endless il gruppo e' vuoto)
+        if self.boss_hazards and not player.invincible and not bomb_field_active:
+            prect = player.rect
+            for laser in self.boss_hazards:
+                if laser.active and laser.rect.colliderect(prect):
+                    if not self._take_hit(ship, now, 'laser'):
+                        return False
+                    break
         return True
 
     def _take_hit(self, ship, now, source):
@@ -830,6 +895,8 @@ class World:
                 kills += 1
 
         self.enemy_bullets.empty()
+        if self.boss is not None:
+            self.boss.on_bomb()
 
         for ast in list(self.asteroids):
             self._destroy_asteroid(ast, ship, 'bomb', split=False)

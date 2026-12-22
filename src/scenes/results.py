@@ -7,6 +7,10 @@
   l'ultimo nome usato (settings.json, profile.last_name);
 - `LeaderboardScene`: la top 10 della tabella con la riga del giocatore
   evidenziata, poi PLAY AGAIN o MAIN MENU.
+
+Stessa catena per la campagna (summary con mode 'campaign' e lo stage
+raggiunto, tabella `campaign:<difficolta'>:solo`): PLAY AGAIN torna alla
+selezione degli stage.
 """
 
 import pygame
@@ -36,9 +40,11 @@ def mode_label(summary_or_table):
     else:
         table = summary_or_table
     try:
-        _mode, diff, players = table.split(":")
+        mode, diff, players = table.split(":")
     except ValueError:
         return table.upper()
+    if mode == "campaign":
+        players = "campaign"
     return f"{S.MODE_LABELS.get(players, players.upper())} - " \
            f"{S.DIFFICULTY_LABELS.get(diff, diff.upper())}"
 
@@ -88,8 +94,13 @@ class ResultsScene(MenuScene):
             T.draw(surface, (cx, panel.y + L.g(7)), S.RESULTS_TOP10, theme.GOOD,
                    align="center")
         acc = s.get("accuracy")
+        if s.get("mode") == "campaign":
+            level_row = (S.RESULTS_STAGE, S.RESULTS_STAGE_VALUE.format(
+                n=s.get("stage", s["level"]), name=s.get("stage_name", "")))
+        else:
+            level_row = (S.RESULTS_LEVEL, str(s["level"]))
         rows = [
-            (S.RESULTS_LEVEL, str(s["level"])),
+            level_row,
             (S.RESULTS_TIME, _fmt_time(s["seconds"])),
             (S.RESULTS_KILLS, str(s["kills"])),
             (S.RESULTS_ACCURACY, f"{acc * 100:.0f}%" if acc is not None else "-"),
@@ -280,6 +291,13 @@ class LeaderboardScene(MenuScene):
         if kind != "activate":
             return
         if key == "again":
+            if self.replay.get("mode") == "campaign":
+                # campagna: di nuovo dalla selezione degli stage
+                from src.scenes.campaign import CampaignSelectScene
+                if not isinstance(self.app.scenes.pop_to(CampaignSelectScene),
+                                  CampaignSelectScene):
+                    self.app.scenes.replace(CampaignSelectScene(self.app))
+                return
             from src.scenes.gameplay import GameScene
             self.app.scenes.replace(GameScene(self.app, **self.replay))
         else:

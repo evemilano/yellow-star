@@ -1,5 +1,5 @@
-"""Main Menu: Campaign (in arrivo), Endless, AI Lab, Leaderboards, Options,
-How to Play, Credits, Quit (con conferma)."""
+"""Main Menu: Campaign, Endless, AI Lab, Leaderboards, Options, How to Play,
+Credits, Quit (con conferma)."""
 
 from src import strings as S
 from src.scenes.common import MenuScene, confirm
@@ -23,13 +23,8 @@ class MainMenuScene(MenuScene):
 
     def __init__(self, app):
         super().__init__(app)
-        items = []
-        for key, label in self.ITEMS:
-            enabled = key != "campaign"
-            items.append(Button(label, key, enabled=enabled,
-                                reason=None if enabled else S.CAMPAIGN_REASON,
-                                desc=S.MENU_DESC[key]))
-        self.form = Menu(items, L.centered(30, 2 * len(items), row=12), focus=1)
+        items = [Button(label, key, desc=S.MENU_DESC[key]) for key, label in self.ITEMS]
+        self.form = Menu(items, L.centered(30, 2 * len(items), row=12), focus=0)
 
     def on_back(self):
         confirm(self.app, S.QUIT_TITLE, S.QUIT_MESSAGE, self.app.quit)
@@ -39,7 +34,10 @@ class MainMenuScene(MenuScene):
         if kind != "activate":
             return
         app = self.app
-        if key == "endless":
+        if key == "campaign":
+            from src.scenes.campaign import CampaignSelectScene
+            app.scenes.push(CampaignSelectScene(app))
+        elif key == "endless":
             from src.scenes.endless import EndlessSetupScene
             app.scenes.push(EndlessSetupScene(app))
         elif key == "ai_lab":

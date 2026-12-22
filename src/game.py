@@ -12,6 +12,16 @@ Game non ha un proprio ciclo ne' legge eventi pygame: la scena di gioco
 (src/scenes/gameplay.py) gli passa il tempo trascorso (`update(dt_ms)`) e
 le azioni (`_on_actions`) e lo disegna (`draw(surface)`); l'App fa il solo
 flip. Game over, risultati, nome e classifica sono scene (src/scenes/results.py).
+
+Campagna (`mode='campaign'`, M6): il World usa lo StageDirector dello stage
+`stage` dal checkpoint `section` ('start' o 'boss') con il `loadout` portato
+dallo stage prima. Game reagisce agli eventi della campagna: all'avviso del
+boss salva il loadout del checkpoint "boss" (`checkpoint_loadout`) e rallenta
+lo sfondo (arena, `set_scroll_scale(0.3)`); all'ingresso chiede il brano del
+boss (`music`, che la scena applica); a fine stage (`world.cleared`) si
+ferma come al game over e la scena passa alla schermata di fine stage.
+`continue_run()` riparte dall'ultimo checkpoint con il punteggio azzerato.
+Niente coop ne' registrazione delle sessioni nella campagna.
 """
 
 import inspect
@@ -27,6 +37,7 @@ from src.sounds import GameAudio
 from src.ai.controller import NetworkController, decode_actions
 from src.sim.obs import OBS_VERSION
 from src.sim.world import World, MS_PER_FRAME
+from src.sim.stage_director import Loadout
 from src.ui import hud as hud_mod
 from src import palette as pal
 
@@ -47,6 +58,7 @@ NAME_MAX_LEN = 10
 
 PICKUP_TEXT_SECONDS = 1.4
 TOAST_SECONDS = 3.0
+ARENA_SCROLL = 0.3          # scorrimento dello sfondo durante i boss
 
 
 def _world_accepts(name):
@@ -60,7 +72,7 @@ def _world_accepts(name):
 class Game:
     def __init__(self, screen=None, record_for_ai=False, coop_ai=False, sound=None,
                  input_manager=None, view=None, seed=None, difficulty="normal",
-                 demo=False, mode="endless"):
+                 demo=False, mode="endless", stage=1, section="start", loadout=None):
         """Partita su un World a 1 nave (umano) o 2 (umano + AI in coop).
 
         `sound`: AudioManager (o un finto con play/play_music/stop_music/
@@ -87,6 +99,24 @@ class Game:
         self.demo = demo
         self.difficulty = difficulty
         self.difficulty_applied = _world_accepts("difficulty")
+        self.campaign = mode == "campaign"
+        if self.campaign:
+            from src.content.stages import get_stage
+            coop_ai = False
+            record_for_ai = False
+            self.stage = get_stage(stage)
+        else:
+            self.stage = None
+        self.section = section
+        self.loadout = loadout
+        # Campagna: loadout al checkpoint del boss, brano richiesto, fine stage
+        self.checkpoint_loadout = None
+        self.music = self.stage.music if self.campaign else None
+        self.stage_cleared = False
+        self.clear_steps = 0
+        self.warning_timer = 0.0
+        self.warning_name = ""
+        self.clear_info = None
 
         self.input = input_manager if input_manager is not None else inp.InputManager()
         self.view = view if view is not None else WorldView()
@@ -137,6 +167,9 @@ class Game:
         # Missile e bomba dell'umano arrivano come impulsi (pulse_inputs); la
         # nave 0 di una demo e' guidata da una politica come una rete
         pulses = (not self.demo, False)[:n_ships]
+        if self.campaign:
+            kwargs.update(mode="campaign", stage=self.stage.number, section=self.section,
+                          loadout=self.loadout)
         self.world = World(n_ships=n_ships, pulse_inputs=pulses, seed=seed, listen=True,
                            **kwargs)
         human = self.world.ships[HUMAN_SHIP]
@@ -156,6 +189,19 @@ class Game:
             self.ai_ship = None
             self.ai_player = None
         self.view.reset()
+        self._setup_view()
+
+    def _setup_view(self):
+        """Sfondo della partita: bioma fisso dello stage (campagna) o rotazione,
+        scorrimento normale (un'arena precedente l'aveva rallentato)."""
+        bg = getattr(self.view, "background", None)
+        if bg is None:
+            return
+        if self.campaign and hasattr(bg, "fixed"):
+            bg.fixed(self.stage.biome, fade=False)
+        if hasattr(bg, "set_scroll_scale"):
+            bg.set_scroll_scale(1.0)
+            bg.scale = 1.0
 
     @property
     def score(self):
@@ -207,6 +253,10 @@ class Game:
                 # Mondo fermo: finiscono solo esplosioni e particelle
                 self.view.idle_step()
                 self.game_over_steps += 1
+                continue
+            if self.stage_cleared:
+                self.view.idle_step()
+                self.clear_steps += 1
                 continue
             self._advance()
 
@@ -280,6 +330,8 @@ class Game:
             self.ai_dead_msg_timer -= dt / FPS
         if self.ai_error_msg_timer > 0:
             self.ai_error_msg_timer -= dt / FPS
+        if self.warning_timer > 0:
+            self.warning_timer -= dt / FPS
 
         done = world.step(actions, dt)
 
@@ -290,6 +342,8 @@ class Game:
 
         if done:
             self._trigger_game_over()
+        elif world.cleared and not self.stage_cleared:
+            self._trigger_stage_clear()
 
     def _react(self, events):
         """Messaggi e hit-stop dagli eventi del passo."""
@@ -303,6 +357,43 @@ class Game:
             elif etype == 'ship_eliminated':
                 if ship == AI_SHIP:
                     self.ai_dead_msg_timer = TOAST_SECONDS
+            elif self.campaign:
+                self._react_campaign(etype, data)
+
+    def _react_campaign(self, etype, data):
+        """Checkpoint, arena e musica dagli eventi della campagna."""
+        bg = getattr(self.view, "background", None)
+        if etype == 'boss_warning':
+            from src.content.bosses import BOSSES
+            self.warning_timer = max(1.5, data.get('ticks', 180) / FPS)
+            self.warning_name = BOSSES[data['boss']].name
+            if data.get('final', True):
+                # Checkpoint prima del boss: la nave com'e' ora
+                self.checkpoint_loadout = Loadout.from_world(self.world)
+            if bg is not None and hasattr(bg, "set_scroll_scale"):
+                bg.set_scroll_scale(ARENA_SCROLL)
+        elif etype == 'boss_spawn':
+            final = data.get('final', True)
+            self.music = self.stage.boss_music if final else "boss"
+        elif etype == 'boss_death':
+            if self.world.director.phase == "waves":
+                # boss di meta' stage: si torna allo stage
+                self.music = self.stage.music
+                if bg is not None and hasattr(bg, "set_scroll_scale"):
+                    bg.set_scroll_scale(1.0)
+
+    def _trigger_stage_clear(self):
+        """Fine stage: il mondo si ferma (restano gli effetti), la scena passa
+        alla schermata di fine stage dopo qualche secondo."""
+        self.stage_cleared = True
+        self.clear_steps = 0
+        self.input.clear_pulses()
+        info = {}
+        for etype, _x, _y, _ship, data in self.world.events:
+            if etype == 'stage_clear':
+                info = dict(data)
+        self.clear_info = info
+        self.audio.stop_music(600)
 
     def _trigger_game_over(self):
         """Attiva il game over (una volta per partita) e salva la sessione."""
@@ -332,7 +423,13 @@ class Game:
         """Dati della partita per la schermata dei risultati."""
         ship = self.world.ships[HUMAN_SHIP]
         shots = ship.shots_fired
-        return {
+        extra = {}
+        if self.campaign:
+            d = self.world.director
+            extra = {"stage": self.stage.number, "stage_name": self.stage.name,
+                     "bosses": list(d.bosses), "cleared": self.stage_cleared,
+                     "clear": dict(self.clear_info or {})}
+        return {**extra,
             "score": self.score,
             "level": self.level_manager.level,
             "seconds": self.world.tick / FPS,
@@ -388,6 +485,17 @@ class Game:
                    align="center")
         if self.game_over:
             T.draw(surf, (cx, cy - 8), S.GAME_OVER, C["rd3"], "big", align="center")
+        elif self.stage_cleared:
+            T.draw(surf, (cx, cy - 8), S.STAGE_CLEAR_BANNER, C["ye3"], "big", align="center")
+        elif self.warning_timer > 0:
+            # Avviso del boss: fascia lampeggiante con il nome
+            if int(self.warning_timer * 4) % 2 == 0:
+                band = pygame.Rect(0, cy - 22, surf.get_width(), 36)
+                surf.fill(C["rd1"], band)
+                pygame.draw.line(surf, C["rd3"], band.topleft, band.topright)
+                pygame.draw.line(surf, C["rd3"], band.bottomleft, band.bottomright)
+                T.draw(surf, (cx, cy - 18), S.BOSS_WARNING, C["rd3"], "big", align="center")
+                T.draw(surf, (cx, cy + 2), self.warning_name, C["n7"], align="center")
 
     # ── AI Coop ──
 
@@ -445,10 +553,37 @@ class Game:
             return None
         return self.ai_controller(self._get_ai_observation())
 
-    def _restart(self, seed=None):
+    def continue_run(self, seed=None):
+        """Continue della campagna: dall'ultimo checkpoint, punteggio a 0.
+
+        Il checkpoint e' "boss" se l'avviso del boss e' gia' arrivato (con la
+        nave di quel momento), altrimenti l'inizio dello stage; vite, scudo e
+        bombe tornano pieni.
+        """
+        base = self.checkpoint_loadout
+        self.section = "boss" if base is not None else "start"
+        base = base or self.loadout or Loadout()
+        self.loadout = base.copy(score=0, lives=None, bombs=None, shield=None, missed=True,
+                                 extra_lives=0)
+        self._make_world(1, seed)
+        self._restart(seed, reset_world=False)
+        if self.section == "boss":
+            self.checkpoint_loadout = self.loadout
+
+    def _restart(self, seed=None, reset_world=True):
         """Ricomincia il gioco: nuova partita del World e stato della sessione."""
-        self.world.reset(seed)
+        if reset_world:
+            self.world.reset(seed)
         self.view.reset()
+        self._setup_view()
+        if self.campaign:
+            self.music = self.stage.music
+            self.stage_cleared = False
+            self.clear_steps = 0
+            self.warning_timer = 0.0
+            self.clear_info = None
+            if self.section == "start":
+                self.checkpoint_loadout = None
         self.powerup_msg_timer = 0.0
         self.game_over = False
         self.game_over_steps = 0
@@ -461,5 +596,6 @@ class Game:
         self.input.clear_pulses()
         self._load_hi_score()
         self._start_recording()
-        self.audio.start_music()
+        if not self.campaign:
+            self.audio.start_music()
         self.reset_clock()

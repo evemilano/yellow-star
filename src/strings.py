@@ -42,7 +42,7 @@ MENU_HOW_TO_PLAY = "HOW TO PLAY"
 MENU_CREDITS = "CREDITS"
 MENU_QUIT = "QUIT"
 MENU_DESC = {
-    "campaign": "Seven stages, seven bosses and an ending",
+    "campaign": "Seven stages, eight boss fights and an ending",
     "endless": "Survive as long as you can and chase the high score",
     "ai_lab": "Train the neural network, watch it play, fly with it",
     "leaderboards": "Local high scores by mode and difficulty",
@@ -51,7 +51,6 @@ MENU_DESC = {
     "credits": "Who made this",
     "quit": "Back to the desktop",
 }
-CAMPAIGN_REASON = "Coming soon: the campaign arrives with the next update"
 QUIT_TITLE = "QUIT GAME?"
 QUIT_MESSAGE = "Close Yellow Star and return to the desktop."
 
@@ -125,8 +124,94 @@ LEADERBOARD_EMPTY = "No scores yet. Be the first!"
 LEADERBOARD_YOUR_SCORE = "YOUR SCORE {score}"
 PLAY_AGAIN = "PLAY AGAIN"
 MAIN_MENU = "MAIN MENU"
-MODE_LABELS = {"solo": "SOLO", "coop": "CO-OP"}
+MODE_LABELS = {"solo": "SOLO", "coop": "CO-OP", "campaign": "CAMPAIGN"}
 LEADERBOARDS_HELP = "LEFT/RIGHT DIFFICULTY   UP/DOWN MODE"
+RESULTS_STAGE = "STAGE"
+RESULTS_STAGE_VALUE = "{n} {name}"
+
+# ── Campaign ──
+HUD_STAGE = "STAGE"
+HUD_ENRAGED = "ENRAGED"
+BOSS_WARNING = "WARNING"
+STAGE_CLEAR_BANNER = "STAGE CLEAR"
+CAMPAIGN_TITLE = "CAMPAIGN"
+CAMPAIGN_DIFFICULTY = "DIFFICULTY"
+CAMPAIGN_STAGE = "STAGE {n}"
+CAMPAIGN_LOCKED = "Clear stage {n} to unlock it"
+CAMPAIGN_BEST = "BEST {score}"
+CAMPAIGN_NOT_CLEARED = "-"
+CAMPAIGN_CLEARED = "CAMPAIGN CLEARED ON {difficulty}"
+CAMPAIGN_HINT = "3 continues per run. A continue resets your score to zero."
+CAMPAIGN_STAGE_DESC = "{tagline}  -  BOSS: {boss}"
+CAMPAIGN_START_DESC = "Start from stage {n}"
+STAGE_INTRO_TOP = "STAGE {n} OF {total}"
+STAGE_INTRO_BOSS = "TARGET: {boss}"
+STAGE_INTRO_READY = "GET READY"
+STAGE_INTRO_SKIP = "SKIP"
+STAGE_CLEAR_TITLE = "STAGE {n} CLEAR"
+CLEAR_SCORE = "SCORE"
+CLEAR_BONUS = "CLEAR BONUS"
+CLEAR_NO_MISS = "NO MISS"
+CLEAR_NO_MISS_YES = "PERFECT"
+CLEAR_NO_MISS_NO = "-"
+CLEAR_TIME = "TIME"
+CLEAR_KILLS = "KILLS"
+CLEAR_BOSS = "BOSS"
+CLEAR_BOSS_DOWN = "DESTROYED"
+CLEAR_BOSS_ESCAPED = "ESCAPED"
+CLEAR_NEW_BEST = "NEW STAGE BEST!"
+CLEAR_UNLOCKED = "STAGE {n} UNLOCKED"
+CLEAR_NEXT = "NEXT STAGE"
+CLEAR_FINISH = "CONTINUE"
+CONTINUE_TITLE = "CONTINUE?"
+CONTINUE_LEFT = "{n} CONTINUES LEFT"
+CONTINUE_LAST = "LAST CONTINUE"
+CONTINUE_YES = "CONTINUE"
+CONTINUE_NO = "GIVE UP"
+CONTINUE_NOTE = "Your score resets to zero"
+CONTINUE_FROM_BOSS = "You restart just before the boss"
+CONTINUE_FROM_START = "You restart from the beginning of the stage"
+VICTORY_TITLE = "MISSION COMPLETE"
+VICTORY_LINES = (
+    "The Eclipse goes dark and the swarm falls silent.",
+    "Seven skies are clear again.",
+    "",
+    "Thank you for flying Yellow Star.",
+)
+VICTORY_SCORE = "FINAL SCORE"
+VICTORY_CONTINUES = "CONTINUES USED {n}"
+VICTORY_CONTINUE = "CONTINUE"
+RESTART_STAGE_TITLE = "RESTART STAGE?"
+RESTART_STAGE_MESSAGE = "The stage starts again from your last checkpoint."
+# Nomi a schermo di stage e boss (src/content/stages.py e bosses.py)
+STAGE_NAMES = {
+    "mountain": "MOUNTAIN PASS",
+    "sea": "OPEN SEA",
+    "jungle": "DEEP JUNGLE",
+    "desert": "DUNE SEA",
+    "arctic": "FROZEN SHELF",
+    "city": "NEON CITY",
+    "space": "ECLIPSE",
+}
+STAGE_TAGLINES = {
+    "mountain": "Break through the ridge patrol",
+    "sea": "The carrier fleet holds the strait",
+    "jungle": "Something long moves under the canopy",
+    "desert": "A fortress buried in the sand",
+    "arctic": "The heron returns, colder",
+    "city": "The sky fortress over the towers",
+    "space": "Beyond the sky, the source of the swarm",
+}
+BOSS_NAMES = {
+    "heron": "HERON FRIGATE",
+    "leviathan": "LEVIATHAN",
+    "mamba": "MAMBA",
+    "bastion": "BASTION",
+    "glacier": "GLACIER FRIGATE",
+    "skyhold": "SKYHOLD",
+    "hydra": "HYDRA",
+    "eclipse": "ECLIPSE",
+}
 
 # ── Options ──
 OPTIONS_TITLE = "OPTIONS"
