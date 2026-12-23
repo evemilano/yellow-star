@@ -1,4 +1,4 @@
-"""Vettore di osservazione delle reti (build_observation, OBS_VERSION 4).
+"""Vettore di osservazione delle reti (build_observation, OBS_VERSION 5).
 
 Unica fonte del vettore: lo usano GameEnv, World.observation (nave AI in
 coop, demo) e il replay delle sessioni umane (HumanRecorder). `src/game_env.py`
@@ -18,10 +18,13 @@ from src.sim.enemies import CHARGE_SPEED_CAP, DIVER_VY, GUNNER_LEAVE_SPEED
 # sessioni umane v4 non salvano osservazioni e restano valide.
 # 1: 52 valori (oggetti piu' vicini per tipo); 2: 28 valori a 1280x740
 # (corsie a distanza); 3 (M2): il layout v2 sul mondo a 640x360; 4 (M4,
-# definitiva): 36 valori, corsie a tempo d'impatto, corsie bersaglio,
-# valore di un missile, minaccia sullo schermo, telegraph mirati alla nave
-OBS_VERSION = 4
-OBS_SIZE = 36
+# corsie a tempo d'impatto): 36 valori, corsie bersaglio, valore di un
+# missile, minaccia sullo schermo, telegraph mirati alla nave; 5: 40 valori,
+# in piu' la nave alleata (presente, dx, dy, piu' vicina al potenziamento);
+# missile_value e screen_threat non saturano piu' (n / (n + costante): la v4
+# li tagliava a 1 nel 91% e nel 45% dei passi di una buona partita)
+OBS_VERSION = 5
+OBS_SIZE = 40
 
 # Corsie: fasce orizzontali alte LANE_HEIGHT px logici centrate sulla nave
 # (corsia 0) e sopra/sotto (-3..+3)
@@ -44,8 +47,10 @@ TARGET_RANGE = SCREEN_WIDTH
 CLOSING_CAP = CHARGE_SPEED_CAP
 # Rank normalizzato sul soft cap del director (oltre resta 1)
 RANK_OBS_CAP = 30
-# Minacce sullo schermo (nemici + proiettili nemici + asteroidi) che valgono 1
-SCREEN_THREAT_CAP = 30
+# Saturazione dolce n / (n + costante): valgono 0.5 con MISSILE_DAMAGE punti
+# vita davanti alla nave e con SCREEN_THREAT_HALF minacce sullo schermo
+# (nemici + proiettili nemici + asteroidi)
+SCREEN_THREAT_HALF = 15
 # Telegraph: un Gunner minaccia la nave se mira entro TELEGRAPH_AIM_DIST px
 # dal suo centro; un Charger se la sua quota e' entro meta' delle due altezze
 # piu' TELEGRAPH_LANE_MARGIN px
@@ -61,6 +66,8 @@ IDX_MISSILE_PICKUP = 31
 IDX_MISSILE_VALUE = 33
 IDX_SCREEN_THREAT = 34
 IDX_TELEGRAPH = 35
+IDX_ALLY = 36           # presente, dx, dy
+IDX_ALLY_CLOSER = 39
 
 # Compatibilita' (nomi della v3 letti da test e strumenti)
 LANE_RANGE = SCREEN_WIDTH / 2
@@ -187,8 +194,8 @@ def _lane_danger(player_rect, threats):
 
 
 def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
-                      level_manager, now_ms):
-    """Estrae OBS_SIZE (36) valori normalizzati dallo stato di gioco.
+                      level_manager, now_ms, ally=None):
+    """Estrae OBS_SIZE (40) valori normalizzati dallo stato di gioco.
 
     Funzione standalone usata da GameEnv, dal replay delle sessioni umane e
     dalla nave AI in coop (World.observation): e' l'unica fonte del vettore.
@@ -200,9 +207,10 @@ def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
         enemies, asteroids, enemy_bullets, powerups: gruppi di sprite
         level_manager: il director del World (.level = rank dell'Endless)
         now_ms: tempo corrente in millisecondi (tempo virtuale del World)
+        ally: Player dell'altra nave in gioco (coop), None da soli
 
     Posizioni e distanze normalizzate sulle dimensioni logiche (640x360),
-    dx/dy relativi al centro della nave. Layout (OBS_VERSION 4, definitiva):
+    dx/dy relativi al centro della nave. Layout (OBS_VERSION 5):
 
       [0..11]  nave: x, y, vite/LIVES_CAP (5), scudo/massimo, invincibile
                (0/1), missili/MISSILE_CAP (5), bombe/2, rank/30, cooldown
@@ -222,15 +230,19 @@ def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
       [28..30] potenziamento piu' vicino (arma/motore/scudo/bomba):
                presente (0/1), dx, dy
       [31..32] pickup missili piu' vicino: dx, dy (0, 0 se nessuno)
-      [33]     missile_value: HP dei nemici sullo schermo davanti alla nave
-               / danno di un missile (5), al massimo 1: quanto renderebbe un
-               missile adesso
-      [34]     screen_threat: (nemici + proiettili nemici + asteroidi sullo
-               schermo) / 30, al massimo 1: quanto renderebbe una bomba
+      [33]     missile_value: hp / (hp + 5), con hp = HP dei nemici sullo
+               schermo davanti alla nave e 5 = danno di un missile: quanto
+               renderebbe un missile adesso
+      [34]     screen_threat: n / (n + 15), con n = nemici + proiettili
+               nemici + asteroidi sullo schermo: quanto renderebbe una bomba
       [35]     telegraph: 0 se nessun telegraph in corso minaccia la nave,
                altrimenti 0.5 + 0.5 x avanzamento del piu' avanzato (1 =
                sta per sparare o caricare): Gunner che mirano entro 24 px
                dal centro della nave, Charger allineati alla sua quota
+      [36..38] nave alleata (coop): presente (0/1), dx, dy; tutti 0 da soli
+               o se e' stata eliminata
+      [39]     1 se l'alleata e' piu' vicina della nave al potenziamento di
+               [28..30] (lasciarglielo), altrimenti 0
 
     Rispetto alla v3 (28 valori): le corsie misurano il tempo d'impatto e
     non la distanza (un proiettile veloce lontano e un asteroide lento vicino
@@ -412,7 +424,18 @@ def build_observation(player, enemies, asteroids, enemy_bullets, powerups,
     else:
         obs.extend((0.0, 0.0))
 
-    obs.append(min(1.0, hp_ahead / MISSILE_DAMAGE))
-    obs.append(min(1.0, on_screen / SCREEN_THREAT_CAP))
+    obs.append(hp_ahead / (hp_ahead + MISSILE_DAMAGE))
+    obs.append(on_screen / (on_screen + SCREEN_THREAT_HALF))
     obs.append(telegraph)
+
+    if ally is not None:
+        ax, ay = ally.rect.center
+        closer = 0.0
+        if best_u is not None:
+            sx, sy = best_u.rect.center
+            if (sx - ax) ** 2 + (sy - ay) ** 2 < du:
+                closer = 1.0
+        obs.extend((1.0, (ax - px) * _INV_W, (ay - py) * _INV_H, closer))
+    else:
+        obs.extend((0.0, 0.0, 0.0, 0.0))
     return obs

@@ -1,4 +1,4 @@
-"""GameEnv riproduce il golden registrato (tests/golden/golden_v3.json).
+"""GameEnv riproduce il golden registrato (tests/golden/golden_v4.json).
 
 Rete di sicurezza del nucleo: deve restare verde bit per bit. Se una
 modifica alle regole e' intenzionale, incrementare RULES_VERSION

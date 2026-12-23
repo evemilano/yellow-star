@@ -17,7 +17,7 @@ Tempo e caso espliciti:
   viene ne' letto ne' riseminato. Le varianti estetiche delle entita'
   arrivano da contatori di spawn e non consumano RNG.
 
-Regole dell'Endless (rules v3, M3):
+Regole dell'Endless (rules v4):
 - danno unico: proiettile 1, missile homing perforante con MISSILE_DAMAGE (5)
   punti in tutto, bomba e speronamento uccidono; ogni danno a un nemico passa
   da `damage_enemy`, che alla morte assegna i punti (speronamento: meta',
@@ -126,8 +126,9 @@ MS_PER_FRAME = 1000.0 / FPS  # ~16.7 ms a 60 FPS
 # 1: M1 (1280x740, random globale, tempo con monkeypatch); 2: M2 (640x360,
 # costanti dimezzate, hitbox fisse, tick e RNG privato); 3: M3 (regole
 # definitive dell'Endless: archetipi con HP, director a rank, asteroidi
-# distruttibili a campi, missile homing, pity, vite extra, difficolta')
-RULES_VERSION = 3
+# distruttibili a campi, missile homing, pity, vite extra, difficolta'); 4: i
+# Charger tengono ognuno la propria corsia (non si sovrappongono piu')
+RULES_VERSION = 4
 
 # Distanza (px logici, centro-centro) entro cui uno sprite conta come near-miss
 NEAR_MISS_DIST = 30
@@ -340,11 +341,20 @@ class World:
         return int(self.tick * MS_PER_FRAME)
 
     def observation(self, index=0):
-        """Osservazione (build_observation) della nave `index`."""
+        """Osservazione (build_observation) della nave `index`.
+
+        In coop comprende l'altra nave in gioco (la prima non eliminata).
+        """
+        ally = None
+        if len(self.ships) > 1:
+            for ship in self.ships:
+                if ship.index != index and not ship.eliminated:
+                    ally = ship.player
+                    break
         return build_observation(
             self.ships[index].player, self.enemies, self.asteroids,
             self.enemy_bullets, self.powerups,
-            self.director, self.now_ms()
+            self.director, self.now_ms(), ally
         )
 
     def aimed_target(self, x, y):

@@ -1,6 +1,6 @@
 # Yellow Star
 
-A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT neuroevolution** pipeline that evolves neural networks to play the game autonomously. Includes human demonstration recording, imitation learning, cooperative human+AI gameplay, and a real-time training dashboard.
+A side-scrolling space shooter built with **Pygame-CE** whose AI pilot is a small neural network trained in the game itself, by **reinforcement learning (PPO)** or by **NEAT neuroevolution**. Includes human demonstration recording, imitation learning, cooperative human+AI gameplay, and a real-time training dashboard.
 
 ---
 
@@ -26,7 +26,9 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
   - [Neural Network I/O](#neural-network-io)
   - [Fitness Function](#fitness-function)
   - [Imitation Learning](#imitation-learning)
-  - [Training Pipeline](#training-pipeline)
+  - [Imitated Network](#imitated-network)
+  - [Fast Training (PPO)](#fast-training-ppo)
+  - [NEAT Training Pipeline](#neat-training-pipeline)
   - [Training Dashboard](#training-dashboard)
   - [Anti-Stagnation Mechanisms](#anti-stagnation-mechanisms)
   - [Checkpointing & Persistence](#checkpointing--persistence)
@@ -46,9 +48,9 @@ A side-scrolling space shooter built with **Pygame-CE** featuring a full **NEAT 
 
 - **Campaign**: 7 scripted stages of about 3:30 (Mountain, Sea, Jungle, Desert, Arctic, City, Space), 7 boss encounters on 4 airframes plus the 3-phase Eclipse finale, checkpoints, 3 continues per run, stage unlocks and per-stage records in `save.json` (details in [docs/GAMEPLAY.md](docs/GAMEPLAY.md))
 - **Full menu UI**: Title with attract mode, Main Menu, Campaign select, Endless setup (Solo or Co-op with AI, Easy/Normal/Hard), Pause, Results, arcade Name Entry, Leaderboards, Options (audio, video, controls with rebinding, gameplay, data), How to Play, Credits and the AI Lab (co-op, watch the AI, training, dashboard), all at 640x360 with the bitmap font and the neon palette
-- **NEAT Neuroevolution**: Evolving neural network topologies with speciation and crossover
-- **Imitation Learning**: Human gameplay sessions are recorded and used to guide evolution
-- **Multiprocess Training**: Parallel genome evaluation on `cpu_count - 1` worker processes (headless mode)
+- **Reinforcement Learning (PPO)**: Train Fast improves one network from every move it plays, on `cpu_count - 1` worker processes
+- **NEAT Neuroevolution**: Train Watch evolves a population of networks, with speciation and crossover, while you watch them play
+- **Imitation Learning**: Human gameplay sessions are recorded and used to guide the NEAT evolution
 - **Training Dashboard**: An HTML page (opened in the browser when training starts) with the full training history: validation record, population trends, gameplay and behavior metrics, fitness breakdown, species, network complexity, explanations of every metric; plus a summary screen in the game window
 - **640x360 pixel art**: Logical resolution scaled by whole multiples (`pygame.SCALED` + vsync: x2 at 720p, x3 at 1080p), `F11` for fullscreen; a single renderer with a sprite atlas, bloom, screen shake, flash and particles (`src/gfx/`)
 - **Pre-generated Audio**: Sound effects and music are files in `assets/audio/` synthesized by `tools/audio/`, played by an `AudioManager` with voice limits, pan and ducking, driven by simulation events
@@ -85,7 +87,8 @@ pip install -r requirements.txt
 | Package | Version | Purpose |
 |---------|---------|---------|
 | `pygame-ce` | >= 2.5.0 | Game engine (Community Edition fork of Pygame) |
-| `neat-python` | unpinned (latest) | NEAT neuroevolution library |
+| `neat-python` | 1.1.0 | NEAT neuroevolution library, format of the saved network |
+| `numpy` | 2.5.5 | Maths of Train Fast and of `tools/imitate.py` (the rest of the game does not load it) |
 | Python | >= 3.10 | Runtime |
 
 ---
@@ -129,16 +132,16 @@ Keyboard or gamepad gameplay. Solo games are **recorded** for imitation learning
 
 `P`, `ESC` or Start open the **Pause** menu (the world is frozen): *Resume*, *Restart* and *Quit to Menu* (both with confirmation), *Options* and *How to Play* over the paused game. After the game over the **Results** screen shows score, level, time, kills, accuracy and lives lost; a top-10 score goes to **Name Entry** (an arcade letter selector: up/down change the letter, left/right move, confirm advances, `OK` or Start saves; on a keyboard you can also just type; the last name used is proposed), then the **Leaderboard** with the new row highlighted, *Play Again* or *Main Menu*.
 
-### 2. AI Lab: Train Fast (Headless)
-Background NEAT training with no game rendering, started from the AI Lab after a confirmation dialog. Uses **multiprocessing** to evaluate genomes (and to validate the best ones) in parallel on `cpu_count - 1` worker processes; the population size is forced to **200** (`HEADLESS_POP_SIZE`). The game window shows a 640x360 summary screen drawn with the UI kit (phase and progress, validation record, how the record plays, population fitness trend, species, fitness chart) and the detailed dashboard opens in the browser (see Training Dashboard); neat-python's `StdOutReporter` also prints per-generation statistics to the console. `D` reopens the dashboard; `ESC` or closing the window interrupts training (saving a checkpoint) and returns to the AI Lab. The trainer is still blocking, but it no longer draws or reads events itself: it receives a `TrainerUI` (`src/scenes/training.py`) with `poll()` and `present(view_model)`.
+### 2. AI Lab: Train Fast (PPO)
+Background training with no game rendering, started from the AI Lab after a confirmation dialog (greyed out if numpy is missing). It improves **one** network with PPO, a reinforcement learning method, playing on `cpu_count - 1` worker processes: see [Fast Training (PPO)](#fast-training-ppo). The game window shows a 640x360 summary screen drawn with the UI kit (phase and progress, record, how the record plays, fitness of the training games, last check against the record, fitness chart) and the detailed dashboard opens in the browser (see Training Dashboard). `D` reopens the dashboard; `ESC` or closing the window stops the training and returns to the AI Lab: at most the iteration in progress (about a minute) is lost. The trainer is blocking, but it does not draw or read events itself: it receives a `TrainerUI` (`src/scenes/training.py`) with `poll()` and `present(view_model)`.
 
-### 3. AI Lab: Train Watch (Visual)
-Same NEAT training, but genomes are evaluated serially in the main process with live rendering of each genome playing (the game renderer at 640x360: City background, sprites, effects, HUD; plus top and bottom bars with generation, genome, run, record and score). Only 1 frame out of 4 is drawn (`TRAIN_RENDER_SKIP = 4`) and there is no frame-rate cap. Each genome plays the same episodes as in headless mode (same seeds, same fitness). The population size comes from the NEAT config (150 in `ai/neat_config.txt`, also when resuming a headless checkpoint: its first generation still evaluates the restored population). The end-of-generation validation runs in the main process without rendering, with a progress screen.
+### 3. AI Lab: Train Watch (NEAT)
+NEAT evolution, with the genomes evaluated serially in the main process with live rendering of each genome playing (the game renderer at 640x360: City background, sprites, effects, HUD; plus top and bottom bars with generation, genome, run, record and score). Only 1 frame out of 4 is drawn (`TRAIN_RENDER_SKIP = 4`) and there is no frame-rate cap. Every genome of a generation plays the same episodes. The population size comes from the NEAT config (150 in `ai/neat_config.txt`). It is there to be watched: to get a better pilot use Train Fast. The end-of-generation validation runs in the main process without rendering, with a progress screen.
 
-The AI Lab also shows the status of the saved genome (from `ai/best_genome_meta.json`: record fitness, generation, average score and survival, save time, number of your recorded runs), *Watch AI Play* (a demo run played by the trained genome, or by the hand-written threshold policy when there is none: no training, no leaderboard), *Open Dashboard* and *How It Works* (a one-page explanation).
+The AI Lab also shows the status of the saved genome (from `ai/best_genome_meta.json`: record fitness, iteration or generation, average score and survival, save time, number of your recorded runs), *Watch AI Play* (a demo run played by the trained genome, or by the hand-written threshold policy when there is none: no training, no leaderboard), *Open Dashboard* and *How It Works* (a one-page explanation).
 
 ### 4. Co-op with AI
-Human and a trained AI agent play **simultaneously** on the same screen (Endless setup, or *Play Co-op with AI* in the AI Lab). Requires a saved `ai/best_genome.pkl` from prior training (otherwise the entry is disabled and explains why). If the file exists but cannot be used (corrupted pickle, or a genome for another observation version or incompatible with `ai/neat_config.txt`), the error is printed to the console and the game starts without the AI ship, showing "NO COMPATIBLE AI GENOME - PLAYING SOLO" for 5 seconds. With observation version 4 there is no trained genome yet (the version 2 one is archived in `ai/archive_obs2/`; no version 3 genome was ever trained), so Coop is greyed out until the AI is trained (see [docs/AI_TRAINING.md](docs/AI_TRAINING.md)); a genome saved by the trainer enables it right away. Both ships share the game world and the score; each ship has its own lives, upgrades, missiles and bombs, and power-ups go to whichever ship picks them up. The AI ship uses the lime-green `ai` sprite variant and its lives and shield are shown under the player's in the top-left corner. When the AI loses its 3 lives it is removed (an "ALLY DOWN" toast); the game ends only when the human loses. Coop scores go to their own leaderboard table (`endless:normal:coop`).
+Human and a trained AI agent play **simultaneously** on the same screen (Endless setup, or *Play Co-op with AI* in the AI Lab). Requires a saved `ai/best_genome.pkl` from prior training (otherwise the entry is disabled and explains why). If the file exists but cannot be used (corrupted pickle, or a genome for another observation version or incompatible with `ai/neat_config.txt`), the error is printed to the console and the game starts without the AI ship, showing "NO COMPATIBLE AI GENOME - PLAYING SOLO" for 5 seconds. The repository ships an AI pilot from the start: the **imitated network** (see Imitated Network), replaced by the champion of a training run that beats it. Both ships share the game world and the score; each ship has its own lives, upgrades, missiles and bombs, and power-ups go to whichever ship picks them up. The AI ship uses the lime-green `ai` sprite variant and its lives and shield are shown under the player's in the top-left corner. When the AI loses its 3 lives it is removed (an "ALLY DOWN" toast); the game ends only when the human loses. Coop scores go to their own leaderboard table (`endless:normal:coop`).
 
 The AI ship is the second ship of the same simulation core (`World`) used for training, so it plays by exactly the rules it was trained on:
 - each step the network sees the state at the end of the previous step; then both ships (human first) move, shoot and use missile/bomb before enemies, asteroids and bullets move;
@@ -147,7 +150,7 @@ The AI ship is the second ship of the same simulation core (`World`) used for tr
 - its bombs use its own bomb level: the spawn freeze (lv3+) applies to both ships, the lv5 protective field protects only the ship that dropped the bomb;
 - a drop is weighted towards the lowest upgrade track of the ship that made the kill; extra lives go to every ship still in play.
 
-Chargers lock onto and Gunners aim at the nearest ship still in play at the moment they lock or aim, so the human is also targeted less often when the AI is closer. Coop games are **not** recorded for imitation learning: the shared score includes the AI's kills. In training, one episode out of four (for the genomes that reach it, see Training Pipeline) is played beside a scripted wingman (the threshold policy as ship 1), so the network has seen another ship stealing kills and pickups and drawing enemy fire.
+Chargers lock onto and Gunners aim at the nearest ship still in play at the moment they lock or aim, so the human is also targeted less often when the AI is closer. Coop games are **not** recorded for imitation learning: the shared score includes the AI's kills. In training, one episode out of four (for the genomes that reach it, see Training Pipeline) is played as the ally of a simulated human, with points taken off for grabbing the human's upgrades or flying on top of the human.
 
 ---
 
@@ -194,7 +197,7 @@ Six archetypes (`src/sim/enemies.py`; hitboxes in `src/dims.py`, the same as the
 | **Drone** (18x14) | 1 | 100 | 1 | Straight, 1.7 px/frame, in formation | None |
 | **Weaver** (20x14) | 1 | 150 | 2 | 1.2 px/frame on a sine wave (±26 px, 140-frame period) | Straight shot every 2.0 s |
 | **Diver** (22x8) | 1 | 150 | 2 | Diagonal, 2.0 px/frame forward and 1.2 px/frame across the lanes, bouncing off the top and bottom edges | None |
-| **Charger** (24x16) | 2 | 200 | 3 | Enters following the height of the nearest ship, stops at 72% of the width, keeps tracking for 20 frames, then a 0.5 s telegraph (locked height) and a 5 px/frame charge along its lane | The charge |
+| **Charger** (24x16) | 2 | 200 | 3 | Enters following the height of the nearest ship, stops at 72% of the width, keeps tracking for 20 frames, then a 0.5 s telegraph (locked height) and a 5 px/frame charge along its lane. Two Chargers never share a lane: at least 2 px stay free between them, the one that arrived later steps aside at 2 px/frame and waits up to 40 more frames for a free lane before aiming | The charge |
 | **Gunner** (22x20) | 3 | 300 | 4 | Enters, holds at 75% of the width (28 px further left for each Gunner already holding in the same lane, up to 4 times, so two Gunners never stack), leaves after its shots | 3 aimed shots, each telegraphed 0.5 s (aim locked at the start of the telegraph), every 1.5 s |
 | **Bulwark** (38x30) | 6 | 500 | 7 | Slow, 0.55 px/frame | 3-bullet fan (-15, 0, +15 degrees) every 2.2 s; always drops a power-up |
 
@@ -260,37 +263,29 @@ The Endless content comes from `EndlessDirector` (`src/sim/director.py`). The **
 
 ### Balance
 
-`tools/balance_report.py` plays `GameEnv` on every difficulty with the three reference policies of the golden (random, always-shoot standing still, and the hand-written `threshold_policy` that dodges by lanes), 20 seeds each, episodes capped at 300 s. Targets on Normal: random 25-40 s, always-shoot 30-50 s, threshold 150-300 s on average, i.e. the game is beatable for a long time by a player that dodges (the threshold band was 120-240 s with observation version 3; the same idea of policy on the version 4 vector survives much longer on the same rules, and its lower bound is also the gate before training). Table on observation version 3 (M3, seeds 5000-5019; random and always-shoot do not read the observation and are unchanged on version 4):
+`tools/balance_report.py` plays `GameEnv` on every difficulty with the three reference policies of the golden (random, always-shoot standing still, and the hand-written `threshold_policy` that dodges by lanes), 20 seeds each, episodes capped at 300 s. Targets on Normal: random 25-40 s, always-shoot 30-50 s, threshold 150-300 s on average, i.e. the game is beatable for a long time by a player that dodges. Table on rules version 4 (seeds 5000-5019):
 
 | difficulty | policy | mean s | median s | min-max s | reached 300 s | score | rank | kills |
 |---|---|---|---|---|---|---|---|---|
-| easy | random | 57.4 | 51.4 | 38-82 | 0/20 | 2823 | 2.8 | 40 |
+| easy | random | 57.1 | 51.2 | 38-84 | 0/20 | 2757 | 2.8 | 39 |
 | easy | shoot | 55.4 | 48.8 | 29-120 | 0/20 | 2532 | 2.6 | 32 |
-| easy | threshold | 250.3 | 273.3 | 107-300 | 4/20 | 91134 | 10.6 | 637 |
-| normal | random | 31.3 | 31.4 | 12-60 | 0/20 | 2100 | 1.7 | 16 |
+| easy | threshold | 282.6 | 291.6 | 232-300 | 6/20 | 95799 | 11.8 | 703 |
+| normal | random | 31.2 | 31.4 | 12-57 | 0/20 | 2092 | 1.7 | 16 |
 | normal | shoot | 36.1 | 32.6 | 15-69 | 0/20 | 2196 | 2.0 | 15 |
-| normal | threshold | 166.6 | 127.1 | 33-300 | 2/20 | 92208 | 7.2 | 356 |
-| hard | random | 27.3 | 25.2 | 9-53 | 0/20 | 3192 | 1.6 | 15 |
+| normal | threshold | 241.3 | 268.4 | 82-300 | 5/20 | 132036 | 10.3 | 524 |
+| hard | random | 26.7 | 25.2 | 9-53 | 0/20 | 3108 | 1.6 | 14 |
 | hard | shoot | 26.5 | 23.4 | 9-58 | 0/20 | 2060 | 1.6 | 8 |
-| hard | threshold | 113.2 | 91.2 | 18-296 | 0/20 | 76959 | 5.0 | 196 |
+| hard | threshold | 196.0 | 191.0 | 46-300 | 1/20 | 164293 | 8.3 | 398 |
 
-On 60 seeds Normal gives random 35.2 s, always-shoot 36.3 s and threshold 188.8 s (9 of 60 reach 300 s). Without bombs the threshold policy averages ~137 s: bombs (rarer drops, capacity 2) are its panic button.
-
-With observation version 4 (M4: time-to-impact lanes, target lanes, telegraph warning; rules unchanged) the threshold policy, same 20 seeds, averages **253.4 s** on Normal against 166.6 s for the version 3 policy (random and always-shoot rows unchanged):
-
-| difficulty | policy | mean s | median s | min-max s | reached 300 s | score | rank | kills |
-|---|---|---|---|---|---|---|---|---|
-| easy | threshold | 272.4 | 286.4 | 155-300 | 8/20 | 91690 | 11.6 | 666 |
-| normal | threshold | 253.4 | 276.3 | 82-300 | 6/20 | 154012 | 10.8 | 587 |
-| hard | threshold | 188.6 | 188.9 | 46-300 | 1/20 | 141997 | 8.2 | 357 |
+Rules version 4 only changed how Chargers queue for a lane: before it, two of them following the same ship overlapped in 17% of the frames in which two were in play and looked like one enemy (now 1%, only while entering the screen). The threshold policy went from 253.4 to 241.3 s on Normal, from 188.6 to 196.0 s on Hard and from 272.4 to 282.6 s on Easy.
 
 ---
-
-## AI / Machine Learning System---
 
 ## AI / Machine Learning System
 
 ### Architecture Overview
+
+Two trainers share the game environment, the fitness, the record with its confirmation suite, the dashboard and the format of the saved network (`ai/best_genome.pkl`, an ordinary NEAT genome used by co-op and demos): `PpoTrainer` (`src/ppo_trainer.py`, Train Fast) extends `NeatTrainer` (`src/neat_trainer.py`, Train Watch), shown here.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
@@ -314,7 +309,7 @@ With observation version 4 (M4: time-to-impact lanes, target lanes, telegraph wa
 │  │  ┌───────────┐  ┌────────────┐  │                     │
 │  │  │ World     │  │ Observation│  │                     │
 │  │  │ (ticks,   │  │ Builder    │  │                     │
-│  │  │  own RNG) │  │ (36-dim)   │  │                     │
+│  │  │  own RNG) │  │ (40-dim)   │  │                     │
 │  │  └───────────┘  └────────────┘  │                     │
 │  └─────────────────────────────────┘                     │
 │                                                          │
@@ -329,17 +324,17 @@ With observation version 4 (M4: time-to-impact lanes, target lanes, telegraph wa
 ```
 
 All game rules live in one simulation core, `World` (`src/sim/world.py`, with the archetypes in `src/sim/enemies.py`, the director in `src/sim/director.py`, the formations in `src/sim/patterns.py` and the difficulty table in `src/sim/difficulty.py`), with one `Ship` per ship (`src/sim/ship.py`: player, own bullets and missiles, bomb field, missile/bomb input state and statistics counters). `World.reset(seed)` starts a game, `World.step(actions)` advances one step with one action dict per ship. Time is an integer `tick` (`now_ms()` = `tick × 1000 / FPS` is passed to the entities, no global clock), randomness comes from the private `world.rng = random.Random(seed)` (the global `random` is never read or reseeded), and cosmetic variants come from spawn counters without consuming RNG. Entities are pure rectangles with a `kind` and a `variant` (`src/dims.py` holds the fixed hitboxes): the simulation loads no images. Each step fills `world.events` with `(type, x, y, ship, data)` tuples (`shot_fired`, `enemy_hit`, `enemy_killed` with its cause, `telegraph_start`, `asteroid_hit`/`asteroid_destroyed`, `ship_hit`, `weapon_down`, `extra_life`, `shield_hit`/`shield_break`, `bomb_used`, `pickup_collected`, `level_up` (new rank), `biome_change`, `hazard_start`, `game_over`, ...); with nobody listening (`listen=False`, headless training) `emit` is a no-op. Three users share it:
-- `GameEnv` (`src/game_env.py`): a thin training wrapper around a one-ship `World` (`reset(seed)` / `step(actions) -> (obs, reward, done)`; with `partner=policy` a two-ship `World` whose second ship is driven by that policy), adding only the per-step reward, the wasted missile/bomb counters of the fitness and, with `render=True`, the same renderer as the game (`WorldView`);
+- `GameEnv` (`src/game_env.py`): a thin training wrapper around a one-ship `World` (`reset(seed)` / `step(actions) -> (obs, reward, done)`; with `partner=policy` a two-ship `World` whose other ship is driven by that policy, and `seat` choosing which of the two ships `step()` drives), adding only the per-step reward, the fitness counters the `World` does not keep (wasted missiles and bombs, upgrades taken from the ally, overlap) and, with `render=True`, the same renderer as the game (`WorldView`);
 - `Game` (`src/game.py`) single player: a one-ship `World` driven by `InputManager`;
 - `Game` coop: a two-ship `World`, the second ship driven by the network through `NetworkController` (`src/ai/controller.py`, the only decoder of the network outputs).
 
-Rendering, effects, audio, HUD, hit-stop and pause stay outside the core: `WorldView` (`src/gfx/view.py`) turns the entities into sprite items for `Renderer` (`src/gfx/renderer.py`: atlas sprites centred on the hitbox, emissive layer and bloom, palette placeholders for kinds without a sprite) and turns events into explosions, particles, shake and flash (with their own RNG); `GameAudio` (`src/sounds.py`) turns events into sound effects. A test checks that the state hash is identical with rendering, events, effects and bloom on or off. `tools/record_golden.py --check` replays 24 recorded episodes (`tests/golden/golden_v3.json`, rules version 3) (8 seeds × 3 policies: random, always-shoot and the hand-written threshold policy) and checks the state hash every second of game time bit for bit, so a rule change cannot slip in unnoticed; another test replays episodes in separate processes and gets the same hashes. The hash includes the observation, so the file was re-recorded for observation version 4 with the rules unchanged: the random and always-shoot episodes (which do not read the observation) kept the same observation-free hashes and final values. `GameEnv` runs about 10,800 steps per second with the always-shoot policy (`tools/bench_sim.py`, one core of an 8-core machine, measured side by side with the code before M4, which made ~9,800): the `World` step alone went from ~16,700 to ~21,900 steps per second (+31%), while the 36-value observation costs about the same as the old 28-value one (~30 µs per step), so most of the gain of the core is spent on the richer observation. Entities derive from `SimSprite` with `rect` as a plain attribute instead of pygame's property, groups are `SimGroup` (`bool`/`len`/iteration without temporary lists, `src/sim/sprites.py`), collisions with the ship use one `Rect.collidelist`, and the observation is built in a single pass per group with an early horizon check.
+Rendering, effects, audio, HUD, hit-stop and pause stay outside the core: `WorldView` (`src/gfx/view.py`) turns the entities into sprite items for `Renderer` (`src/gfx/renderer.py`: atlas sprites centred on the hitbox, emissive layer and bloom, palette placeholders for kinds without a sprite) and turns events into explosions, particles, shake and flash (with their own RNG); `GameAudio` (`src/sounds.py`) turns events into sound effects. A test checks that the state hash is identical with rendering, events, effects and bloom on or off. `tools/record_golden.py --check` replays 24 recorded episodes (`tests/golden/golden_v4.json`, rules version 4) (8 seeds × 3 policies: random, always-shoot and the hand-written threshold policy) and checks the state hash every second of game time bit for bit, so a rule change cannot slip in unnoticed; another test replays episodes in separate processes and gets the same hashes. The hash includes the observation, so a new observation layout alone also requires re-recording it (after checking that the final values do not change). `GameEnv` runs about 10,800 steps per second with the always-shoot policy (`tools/bench_sim.py`, one core of an 8-core machine, measured side by side with the code before M4, which made ~9,800): the `World` step alone went from ~16,700 to ~21,900 steps per second (+31%), while the observation costs ~30 µs per step, so most of the gain of the core is spent on the richer observation. Entities derive from `SimSprite` with `rect` as a plain attribute instead of pygame's property, groups are `SimGroup` (`bool`/`len`/iteration without temporary lists, `src/sim/sprites.py`), collisions with the ship use one `Rect.collidelist`, and the observation is built in a single pass per group with an early horizon check.
 
 The simulation advances in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each `GameEnv.step()` is one step, while `Game.run()` accumulates real time and runs one step per elapsed `1000 / FPS` ms (at most 5 per rendered frame; after a stall the excess time is dropped, so the game slows down instead of letting entities jump through each other). Entities keep a sub-pixel remainder and move their rect by `round()`, so fractional speeds (enemies, asteroids, angled enemy bullets, engine upgrades) are not truncated: effective speeds match the declared values and are identical in play and in training. Game timers (spawns, cooldowns, invincibility) use the world's ticks everywhere.
 
 ### Neural Network I/O
 
-**36 Inputs** (observation layout version 4, the final one, `OBS_VERSION` / `OBS_SIZE` in `src/sim/obs.py`; built by `build_observation()`, shared by `GameEnv`, session replay, the Coop AI ship and the demos; positions are divided by the logical screen size 640x360, other values are scaled to 0-1, missing entities are zero-padded):
+**40 Inputs** (observation layout version 5, `OBS_VERSION` / `OBS_SIZE` in `src/sim/obs.py`; built by `build_observation()`, shared by `GameEnv`, session replay, the Coop AI ship and the demos; positions are divided by the logical screen size 640x360, other values are scaled to 0-1, missing entities are zero-padded):
 
 | Index | Group | Description |
 |-------|-------|-------------|
@@ -349,13 +344,15 @@ The simulation advances in fixed steps of `1000 / FPS` ms with `dt = 1.0`: each 
 | 26-27 | Nearest enemy | Relative dx, dy |
 | 28-30 | Nearest upgrade power-up | Present flag, relative dx, dy (weapon/engine/shield/bomb drops) |
 | 31-32 | Nearest missile pickup | Relative dx, dy |
-| 33 | `missile_value` | HP of the on-screen enemies ahead of the ship / 5 (a missile's damage), capped at 1 |
-| 34 | `screen_threat` | (enemies + enemy bullets + asteroids on screen) / 30, capped at 1: what a bomb would clear |
+| 33 | `missile_value` | `hp / (hp + 5)`, with `hp` the total HP of the on-screen enemies ahead of the ship (0.5 = one missile's damage) |
+| 34 | `screen_threat` | `n / (n + 15)`, with `n` = enemies + enemy bullets + asteroids on screen: what a bomb would clear |
 | 35 | Telegraph | 0 if no telegraph threatens the ship, else 0.5 + 0.5 × progress of the most advanced one (1 = about to fire or charge): Gunners aiming within 24 px of the ship's centre, Chargers locked on its height |
+| 36-38 | Ally ship | Present flag, relative dx, dy of the other ship still in play (0 when playing alone) |
+| 39 | Ally closer | 1 if the ally is closer than this ship to the nearest upgrade power-up, i.e. the drop is the ally's |
 
-Enemy velocities are derived from the archetype and its state (a Charger's charge, a Gunner holding or leaving, a Diver's vertical speed); an unknown kind uses its `vx`/`vy` if it has them. Compared with version 3 (the version 2 layout with 28 values on the 640x360 world), distance lanes treated a fast bullet far away like a slow asteroid nearby, never cleared for a holding Gunner and showed an aimed bullet in the lane where it was instead of where it would arrive; the hand-written threshold policy on the version 4 vector survives 253 s on average on Normal against 167 s on version 3 (see Balance).
+Enemy velocities are derived from the archetype and its state (a Charger's charge, a Gunner holding or leaving, a Diver's vertical speed); an unknown kind uses its `vx`/`vy` if it has them. Version 5 added the ally ship (before it, the co-op network could not see the human: it flew on top of them and took their upgrades) and replaced the two capped scales of 33 and 34, which stayed at 1 for most of a late game. Playing alone, the threshold policy makes exactly the same moves on version 4 and version 5. Version 4 introduced the time-to-impact lanes: with distance lanes (version 3) a fast bullet far away looked like a slow asteroid nearby and an aimed bullet appeared in the lane where it was instead of where it would arrive; the same policy survived 167 s on version 3 and 253 s on version 4.
 
-Version 1 (52 inputs: 3 nearest enemies, asteroids and bullets by distance with dx, dy, speed and size, one power-up of any kind) left "is something coming at me in my lane?" to the network: after ~800 generations the population still sat at the left edge, read a median of 6-14 inputs and collected ~1 power-up per game. A hand-written threshold policy that reads only the version 2 vector scores 8427 points and survives 171 s on average (24 fresh seeds, 12 power-ups per game), against 3482 points and 60 s for the best version 1 genome. Genomes, checkpoints and human sessions carry the observation version (`genome.obs_version`, the checkpoint config's `obs_version`, the session's `obs_version`): those of another version are ignored by the trainer and refused by Coop mode. The version 1 state was moved to `ai/archive_obs1/`, the version 2 state (checkpoints, `best_genome.pkl` and sidecar, history, human session) to `ai/archive_obs2/`. The `threshold_policy` in `src/ai/controller.py` (always fire; dodge to the safer adjacent lane when the ship's lane is about to be hit or a telegraph aims at it; otherwise chase pickups or line up with the best reachable target lane; missile when `missile_value` is high; bomb when the three central lanes are blocked or the screen is full) is the reference for the golden, the balance report, the demos without a genome and the training wingman.
+Version 1 (52 inputs: 3 nearest enemies, asteroids and bullets by distance with dx, dy, speed and size, one power-up of any kind) left "is something coming at me in my lane?" to the network: after ~800 generations the population still sat at the left edge, read a median of 6-14 inputs and collected ~1 power-up per game. A hand-written threshold policy that reads only the version 2 vector scores 8427 points and survives 171 s on average (24 fresh seeds, 12 power-ups per game), against 3482 points and 60 s for the best version 1 genome. Genomes, checkpoints and human sessions carry the observation version (`genome.obs_version`, the checkpoint config's `obs_version`, the session's `obs_version`): those of another version are ignored by the trainer and refused by Coop mode. The version 1 state was moved to `ai/archive_obs1/`, the version 2 state (checkpoints, `best_genome.pkl` and sidecar, history, human session) to `ai/archive_obs2/`. The `threshold_policy` in `src/ai/controller.py` (always fire; dodge to the safer adjacent lane when the ship's lane is about to be hit or a telegraph aims at it; otherwise chase pickups or line up with the best reachable target lane; missile when `missile_value` is high; bomb when the three central lanes are blocked or the screen is full) is the reference for the golden, the balance report, the demos without a genome and the imitated network (`tools/imitate.py`). In co-op it leaves the ally the upgrades closer to the ally, does not line up in the ally's lane and moves away when the two ships overlap. `scripted_human` is the same policy blind to the ally and without bombs: it plays the human in the co-op training episodes and in `tools/coop_report.py`.
 
 **5 Outputs** (decoded by `decode_actions` in `src/ai/controller.py`, for training and for the Coop AI ship):
 
@@ -371,7 +368,7 @@ In `GameEnv._apply_actions` and for the Coop AI ship, a missile is fired wheneve
 
 ### Fitness Function
 
-Fitness is computed by `_compute_fitness(env)` in `src/neat_trainer.py` from the statistics counters of `GameEnv` at the end of each episode; a genome's fitness is the **mean over the episodes it played** (2 or 4 per generation, see Training Pipeline). Multi-component fitness with 18 terms (the game score itself is not a term); the weights are constants at the top of `src/neat_trainer.py` (`KILL_WEIGHT`, `RANK_WEIGHT`, ...). Time-based terms are in seconds of game time (`frames / FPS`), so the weights do not depend on `settings.FPS`:
+Fitness is computed by `_compute_fitness(env)` in `src/neat_trainer.py` from the statistics counters of `GameEnv` at the end of each episode; a genome's fitness is the **mean over the episodes it played** (2 or 4 per generation, see Training Pipeline). Multi-component fitness with 18 terms (the co-op one is 0 when playing alone) (the game score itself is not a term); the weights are constants at the top of `src/neat_trainer.py` (`KILL_WEIGHT`, `RANK_WEIGHT`, ...). Time-based terms are in seconds of game time (`frames / FPS`), so the weights do not depend on `settings.FPS`:
 
 ```
 fitness = enemies_killed × 12          # bullet kills
@@ -388,24 +385,26 @@ fitness = enemies_killed × 12          # bullet kills
         + total_upgrade_levels × 20    # levels held at the end (a lost life costs a weapon level)
         - shield_hits × 10
         - shield_breaks × 60
-        - idle_seconds × 5             # time in which the ship did not move
         + dodges × 4                   # close passes survived (see below)
         + near_misses × 1              # sprites that came within 30 px
         + max(0, approach_seconds) × 10 # net time spent moving towards the nearest power-up
         - shots_fired × 0.01
+        - pickups_taken × 160          # co-op: upgrades that were the ally's
+        - overlap_seconds × 10         # co-op: time spent on top of the ally
 ```
 
-The weights were calibrated on the threshold policy (8 seeds, 262 s on average): bullet kills ~5600 (+1600 accuracy), rank ~3400, power-ups ~4100, bombs ~1400, survival ~800, lives ~-1100, idle ~-700, about 19,300 in total (17,800 in the wingman episode); random and always-shoot score between -600 and +100. With version 8 (×50 per kill, `level² × 50` on the stepped rank) kills were worth ten times survival and rank, and the rank term was a staircase with 25 s steps.
+The weights were calibrated on the threshold policy (version 9, 8 seeds, 262 s on average): bullet kills ~5600 (+1600 accuracy), rank ~3400, power-ups ~4100, bombs ~1400, survival ~800, lives ~-1100, about 20,000 in total; random and always-shoot score between -600 and +100. With version 8 (×50 per kill, `level² × 50` on the stepped rank) kills were worth ten times survival and rank, and the rank term was a staircase with 25 s steps.
 
-`FITNESS_VERSION` (currently 9, M4: rules version 3, observation version 4, the weights above, the continuous rank, wasted missiles/bombs, the wingman episode and successive halving; 8 was the version 7 formula on the 640x360 rules, version 6 that formula with observation version 2, version 7 raised the episode cap from 180 s to 300 s) identifies this formula together with the `GameEnv` rules, the evaluation protocol and the validation suites; it must be incremented whenever any of them changes (see Checkpointing & Persistence).
+`FITNESS_VERSION` (currently 10: rules version 4, observation version 5, no early termination, no idle penalty, constant episode length, the co-op episode as ship 1 with its teamwork term, 600 s validation runs and the significance test on the record; 9 was M4) identifies this formula together with the `GameEnv` rules, the evaluation protocol and the validation suites; it must be incremented whenever any of them changes (see Checkpointing & Persistence).
 
 How the counters are measured (per ship, in `World`; `GameEnv` exposes those of its ship):
 - **Kills**: `enemies_killed` counts bullet kills, `missile_kills` missile kills, `bomb_kills` the enemies cleared by a bomb (all counted by `World.damage_enemy`); rammed enemies go to `ram_kills`, which the fitness does not use, and destroyed asteroids to `asteroids_destroyed`.
 - **Wasted missiles and bombs** (counted by `GameEnv`, not by the `World`): a missile is wasted when it leaves its group (off screen or at the end of its 4 s life) without having hit anything; a bomb is wasted when the step it was dropped in killed no enemy, destroyed no asteroid and there were no enemy bullets to clear.
-- **Idle**: a frame is idle when the ship's rect did not change after the movement and the screen clamp, so holding a direction against an edge counts as idle.
+- **Idle**: a frame is idle when the ship's rect did not change after the movement and the screen clamp, so holding a direction against an edge counts as idle. It is only shown in the dashboard: standing still costs nothing by itself, because the threshold policy stands still about half of the time and moves only to dodge, line up or collect.
 - **Power-up approach**: a net counter: `+1` for a frame in which the ship's own movement brings it closer to the nearest power-up, `-1` for a frame in which it moves it away, measured against the power-up's position before it drifts (power-ups drifting towards a still ship do not count). Oscillating near a power-up therefore earns nothing; the fitness uses the balance clipped at 0.
 - **Near-miss**: an enemy, asteroid or enemy bullet counts once, the first time its center comes within 30 px of the ship's center (the mark is a per-ship bit stored on the sprite).
 - **Dodges**: an enemy or asteroid that leaves the screen after a near-miss without having hit the ship; enemies destroyed by any weapon or by ramming never count, nor do asteroids that hit the ship.
+- **Upgrades taken and overlap** (co-op episodes only, counted by `GameEnv`): an upgrade is the ally's if the ally was closer to it for more than half of its time on screen; collecting it costs twice what it yields (-160 against +80). Overlap counts the steps in which the two hitboxes touch.
 
 Fitness is not clipped at 0. `shots_fired` counts volleys, `shots_hit` counts bullets that hit at least one enemy. A genome whose evaluation raises an exception gets a fitness of -10000 (with no imitation bonus) and the traceback is printed to the console. The imitation bonus (below) is added on top.
 
@@ -420,7 +419,7 @@ Fitness is not clipped at 0. `shots_fired` counts volleys, `shots_hit` counts bu
 - Near-miss bonus: `+3.0` the first time an enemy, asteroid or enemy bullet comes within 30 px of the player
 - Power-up approach: `+0.1` per frame in which the ship moves closer to the nearest power-up, `-0.1` per frame in which it moves away
 
-**Early termination** (constants in seconds converted with `FPS`, `EARLY_STOP_*`, shared by headless workers and visual mode through `_early_stop()`): from 6 s (`EARLY_STOP_MIN_FRAME`, 360 frames) the episode is checked every 5 s (`EARLY_STOP_INTERVAL`, 300 frames), i.e. at frame 600, 900, 1200, … The genome is stopped if, from generation 10 (`EARLY_STOP_LIVES_GEN`), it has lost 2 of its 3 lives (`EARLY_STOP_MAX_LIVES_LOST`), or if it has been idle (not moving, edges included) for at least 70% of the frames (`EARLY_STOP_IDLE_RATIO`) and has already lost a life. Standing still alone does not stop a run: the threshold policy is idle for 90-95% of its first 10 s and 60-80% of its first two minutes (it only moves to dodge and line up), and with the idle ratio alone it was cut at 10 s (fitness ~130 instead of ~10,000), which rewarded jitter over dodging. Validation episodes have no early termination.
+**No early termination**: an episode ends at the game over or at the 300 s cap. Up to version 9 a run was cut when the ship had been idle for 70% of the frames and had lost a life, or after 2 lives lost: it saved little, because bad networks die by themselves in 20-60 s, and it stopped good pilots, which stand still to shoot. The threshold policy was worth 9900 points in training against 15,960 for the same games played to the end, so evolution was selecting nervous movement.
 
 ### Imitation Learning
 
@@ -442,7 +441,48 @@ Any constant policy (standing still, always shooting, holding a direction) and a
 
 This acts as a **soft behavioral prior** — once the bonus is active, genomes that play like humans receive a fitness bonus, steering evolution away from degenerate strategies.
 
-### Training Pipeline
+### Imitated Network
+
+`tools/imitate.py` builds a network that already plays well, without evolution: a 40-32-5 `tanh` network trained to copy the moves of `threshold_policy` (DAgger: the network plays, the policy says what it would have done in those situations, the examples are added and the network is trained again; 5 rounds of 42 games, solo and co-op, on the three difficulties). It takes about 5 minutes on 8 cores and saves an ordinary NEAT genome.
+
+```
+venv/Scripts/python.exe tools/imitate.py --out build/imitated.pkl            # train
+venv/Scripts/python.exe tools/imitate.py --out build/imitated.pkl --check    # 200 unseen games against the policy
+venv/Scripts/python.exe tools/imitate.py --out build/imitated.pkl --install  # copy to ai/best_genome.pkl with its record
+venv/Scripts/python.exe tools/coop_report.py --genome build/imitated.pkl     # how good an ally it is
+```
+
+Measured on 200 games never used for training (600 s cap): network **17,647** fitness, 276 s, against **15,562**, 257 s for the policy; paired difference +2085 ± 1493 (95%). As an ally (60 seeds beside `scripted_human`) it makes the game last 81 ± 15 s longer than playing alone (209 s), the human collects 93% more upgrades than alone and the two ships overlap for 9.4% of the time. It is the starting point of the training: a copy ships as `ai/start_genome.pkl`.
+
+### Fast Training (PPO)
+
+`src/ppo_trainer.py` (loop, checkpoint, record, dashboard) and `src/ai/ppo.py` (maths, in numpy). NEAT changes a network at random and keeps the lucky changes; once a network plays well almost every random change makes it worse. PPO (Proximal Policy Optimization) uses what happened after each move to decide which way to change, so it learns from every moment of a game instead of from its final score.
+
+**Network**: the 40-32-5 `tanh` network of the imitated pilot, converted to and from a NEAT genome by `src/ai/layered.py`. During training a logistic noise (`TAU` = 0.08) is added to the outputs before the final `tanh`: with the thresholds of `decode_actions` this gives an exact probability for every command. Without the noise the network plays exactly as in the game. A second network, the *critic* (40-64-64-1, only used here), predicts the points still to come from a situation.
+
+**One iteration** (about a minute on 8 cores):
+1. 56 new games (`GAMES_PER_ITERATION`, 300 s cap, Normal), one in 8 in co-op as ship 1 beside `scripted_human`. A command lasts 3 steps. The reward of a command is how much the fitness of the game grew while it lasted (/ 100), so the rewards of a game add up to its fitness: both trainers optimise the same thing.
+2. The critic is fitted to the returns (GAE, `GAMMA` = 0.997, `LAM` = 0.98), then the network makes up to 4 passes over the ~290,000 commands: those that went better than predicted become more likely, the others less, within a 15% change (`CLIP`); it stops early if the policy has already moved a lot (`KL_STOP`). In the first 3 iterations of a new training only the critic learns.
+3. Every 10 iterations (`CHECK_EVERY`) the network, without noise, challenges the record on the 200 `CONFIRMATION_SEEDS` (600 s cap), with the paired test described in the next section.
+4. `ai/ppo-checkpoint.pkl` is saved (networks, optimisers, random state, counters; atomic).
+
+**Where it starts**: the checkpoint; without one, `ai/best_genome.pkl`; if that is a network grown by NEAT, which this layout cannot hold, `ai/start_genome.pkl`. The training games use seeds above 5 × 10^9 and never repeat; validation, confirmation and tool seeds are all below.
+
+**Results** (December 2026): three trainings of 30 iterations (36-44 minutes each) from the imitated network, with different training games. The best network of each, measured on 200 games used neither for training nor for the record (600 s cap):
+
+| Pilot | Record (200 confirmation games) | 200 unseen games | Survival | Paired difference from the imitated network (95%) |
+|---|---|---|---|---|
+| `threshold_policy` | - | 16,192 | 262 s | -1112 ± 1692 |
+| Imitated network | 17,477 | 17,304 | 274 s | - |
+| PPO, run 1 (the pilot in `ai/`) | 21,798 | **21,459** | 297 s | **+4154 ± 1383** |
+| PPO, run 2 | 19,128 | 19,478 | 287 s | +2174 ± 1545 |
+| PPO, run 3 | 20,439 | 19,743 | 287 s | +2439 ± 1487 |
+
+All three improve, by different amounts. As an ally (60 seeds beside `scripted_human`) the pilot of run 1 makes the game last 81 ± 17 s longer than playing alone, like the imitated network: training has improved its solo play, not its help. `ai/ppo-checkpoint.pkl` is the end of run 1, so Train Fast continues from there.
+
+### NEAT Training Pipeline
+
+Used by Train Watch. The headless mode of `NeatTrainer` (process pool, 200 genomes) is still there for scripts, but the AI Lab no longer starts it: from the imitated network, 40 minutes on the same machine were 4 generations and no new record.
 
 ```
 1. Load NEAT config + latest readable checkpoint (if any)
@@ -454,70 +494,55 @@ This acts as a **soft behavioral prior** — once the bonus is active, genomes t
      history is reset (it would otherwise be on the old scale and mark every species stagnant)
    - the validation record of ai/best_genome.pkl is read from ai/best_genome_meta.json, or
      recomputed with the confirmation suite if the sidecar is missing or stale
+   - without a checkpoint, the population starts from mutated copies of ai/best_genome.pkl if it is
+     compatible (_seed_from_best: the imitated network or an earlier champion), else from random nets
 2. For each generation:
    a. Evaluate the genomes on the same 4 episodes (common random numbers: seeds generation × 1000 + k,
       new each generation; EPISODES_PER_GENOME), in two rounds (successive halving, HALVING):
       - round 1: every genome plays the first 2 episodes (solo)
       - round 2: the best half by round-1 mean (HALVING_KEEP) plays the other 2; the last one
-        (PARTNER_EPISODE = 3) is a co-op episode beside a scripted wingman (threshold_policy as
-        ship 1: enemies aim at the nearest ship, the wingman kills, picks up and dies; the
-        network stays ship 0, the primary one)
+        (PARTNER_EPISODE = 3) is a co-op episode as ship 1 beside a simulated human
+        (scripted_human): it ends when the human loses the last life, so helping pays
       - fitness = mean of the episodes played (2 or 4): an unbiased estimate of the same mean,
         just noisier for the genomes that were already below the median
       - headless: persistent multiprocessing.Pool, imap_unordered (chunksize=1), one task per
         genome and round; the imitation bonus is computed in round 1
       - visual: serial, in-process, rendering 1 frame out of 4, same rounds
       - Each evaluation: compile the genome's FeedForwardNetwork into a generated Python function
-        (same outputs as neat's activate(), about 2x faster) → run the GameEnv episodes
-      - Episode length cap: 30 s → 300 s of game time (1800 → 18000 frames at FPS = 60),
-        linear over the first 50 generations (180 s up to fitness version 6: with observation
-        version 2 the best genomes survived 165-171 s and the population score stopped
-        improving once the cap was reached, at generation 50)
+        (same values as neat's activate() up to the last digits, with math.sumprod) → run the GameEnv episodes
+      - Episode length cap: 300 s of game time (18000 steps) in every generation, no early termination
       - Integer ticks and the World's private RNG make every evaluation deterministic
    b. Apply imitation learning bonus (from gen 10; headless: computed in the workers)
-   c. Validation in two stages, full episodes (18000 frames, no early termination, no imitation):
-      - selection: the 5 genomes with the highest game fitness (without imitation) play the
-        10 fixed VALIDATION_SEEDS
-      - confirmation: if the best selection mean beats the record, that genome plays the 40
-        fixed CONFIRMATION_SEEDS and replaces ai/best_genome.pkl if its confirmation mean beats
-        the record (the record is the confirmation mean of best_genome.pkl)
+   c. Estimated fitness (evolution.estimate_fitness): see Anti-Stagnation, noise reduction
+   d. Validation in two stages, full episodes (600 s cap, no imitation):
+      - selection: the 5 genomes with the highest estimated fitness play the 10 fixed VALIDATION_SEEDS
+      - confirmation: the best of them plays the 200 fixed CONFIRMATION_SEEDS in blocks of 40, and
+        stops as soon as it is behind the record by more than half a standard error; it replaces
+        ai/best_genome.pkl only if, over all 200 games, the paired difference with the record is
+        positive by more than 1.645 standard errors (a genome of equal strength passes at most 5%
+        of the times)
       (headless: in the Pool; genomes already played in the session, e.g. elites, are cached)
-   d. Adjust the compatibility threshold towards 5-10 species (Anti-Stagnation)
-   e. Append the generation to ai/training_history.jsonl and refresh the dashboard data
-   f. NEAT reproduction + speciation (neat-python)
-   g. Checkpoint every 10 generations (only the last 2 kept), and on interruption
+   e. Adjust the compatibility threshold towards 5-10 species, merge the most similar ones above 10
+   f. Append the generation to ai/training_history.jsonl and refresh the dashboard data
+   g. NEAT reproduction + speciation (neat-python)
+   h. Checkpoint every 10 generations (only the last 2 kept), and on interruption
 ```
 
 **Parallelization**: The `Pool` is created once per training run. Each worker process initializes with `SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy` and a 1×1 display for headless Pygame operation, receives the imitation samples and the human action frequencies through the pool initializer, and lowers its priority to `BELOW_NORMAL` on Windows. Genome evaluation and validation episodes are distributed via `pool.imap_unordered()`; the summary screen is redrawn (and `ESC`/`D` polled) every 5 completed genomes and after every validation episode.
 
-**Cost** (8-core machine, 7 workers, measured on the checkpoint-80 population): about 150 worker-µs per game frame; a generation of 200 genomes × 2 episodes took ~13 s plus ~5 s of validation while genomes die early (~1500 frames per episode), and would take ~95 s plus up to ~12 s of validation if every episode reached the 180 s cap. With 4 episodes per genome the evaluation time doubles; a confirmation (40 full episodes) adds roughly 8 s to the generations that need one. With observation version 2 and the 180 s cap, a generation took ~200 s from generation 50 on (most of the top genomes reached the cap); the 300 s cap makes the late generations longer, in proportion to how long the genomes survive. With M4 (observation version 4, ~25% faster simulation) the wingman episode costs ~1.4× a solo episode (second ship and its observation, slightly longer runs: +~10% per generation), while successive halving saves the last two episodes of the worse half of the population (the genomes that survive without scoring are the expensive ones; those that die fast are already cut by the early stop). Measured on the generation-11 population of the dry run below, with every genome playing all 4 episodes: halving plays 23% fewer steps, and none of the 10 best genomes by 4-episode mean would have been cut after round 1. The wingman episode averaged a slightly higher fitness than the solo ones (690 against 591: the wingman draws fire), a small bonus that only the genomes of round 2 receive.
-
-**Dry run** (M4, `train()` from a script with every path redirected to a temporary folder, 60 genomes, 7 workers shared with other jobs, 10 generations in 389 s; resumed from `neat-checkpoint-10` for 2 more generations with the record read back from the sidecar):
-
-| gen | mean fitness | median | best | selection mean | record | survival s | kills | species | s/gen |
-|---|---|---|---|---|---|---|---|---|---|
-| 0 | -374.0 | -364.0 | 121.8 | 31.7 | -202.4 | 19.5 | 1.7 | 1 | 20 |
-| 1 | -228.1 | -144.4 | 247.3 | 383.5 | 259.3 | 20.7 | 2.6 | 1 | 19 |
-| 2 | -190.5 | -111.3 | 315.8 | 835.9 | 627.7 | 25.2 | 5.3 | 1 | 22 |
-| 3 | -71.4 | -54.1 | 672.5 | 835.9 | 627.7 | 33.0 | 9.0 | 1 | 21 |
-| 4 | -116.5 | -123.3 | 786.8 | 1346.1 | 1189.5 | 37.1 | 10.5 | 1 | 37 |
-| 5 | 164.4 | 155.1 | 1042.3 | 1846.6 | 1876.1 | 46.7 | 20.5 | 1 | 52 |
-| 6 | 86.1 | -26.7 | 1222.6 | 1846.6 | 1876.1 | 49.0 | 21.3 | 3 | 31 |
-| 7 | 289.4 | 218.3 | 1263.2 | 2532.1 | 2480.0 | 49.6 | 27.7 | 5 | 53 |
-| 8 | 437.4 | 429.7 | 1470.5 | 2473.8 | 2480.0 | 60.3 | 34.4 | 5 | 53 |
-| 9 | 372.7 | 128.1 | 1707.3 | 3199.6 | 2857.1 | 58.5 | 32.8 | 8 | 78 |
-
-(population means of survival and kills; the hand-written threshold policy scores ~13,700 on the confirmation suite). How to run the real training, how long it takes and when to stop: [docs/AI_TRAINING.md](docs/AI_TRAINING.md).
+**Cost** (8-core machine, 7 workers): with networks that survive for minutes a headless generation of 200 genomes takes about 10 minutes. How to run the training, how long it takes and when to stop: [docs/AI_TRAINING.md](docs/AI_TRAINING.md).
 
 ### Training Dashboard
 
-`dashboard/index.html` is a self-contained page (vanilla JavaScript and SVG charts, no external libraries, works offline from `file://`). Training opens it in the default browser (`DASHBOARD_AUTO_OPEN`) and `D` in the training window reopens it. It reads two scripts that `src/training_dashboard.py` writes next to it, atomically, loaded with `<script>` tags because browsers block `fetch` on `file://`:
+`dashboard/index.html` is a self-contained page (vanilla JavaScript and SVG charts, no external libraries, works offline from `file://`). It shows the method of the last session: Train Fast writes one point per *iteration* (`method: "ppo"`), Train Watch one per *generation* (`method: "neat"`, or no field in older lines), in the same history file; the lines of the other method are ignored. Training opens it in the default browser (`DASHBOARD_AUTO_OPEN`) and `D` in the training window reopens it. It reads two scripts that `src/training_dashboard.py` writes next to it, atomically, loaded with `<script>` tags because browsers block `fetch` on `file://`:
 - `dashboard/data.js` (`window.YS_DATA`), rewritten at the end of every generation: the whole history, the detail of the last generation (top 10 genomes, species table, record with per-seed fitness and fitness breakdown) and the training parameters, including the fitness components with their weights and descriptions (`FITNESS_COMPONENTS` in `neat_trainer.py`, kept next to `_compute_fitness`);
-- `dashboard/live.js` (`window.YS_LIVE`), rewritten at most once per second: phase (`avvio`, `rivalutazione`, `valutazione`, `validazione`, `fermo`), progress, generation and the stamp of `data.js`.
+- `dashboard/live.js` (`window.YS_LIVE`), rewritten at most once per second: phase (`avvio`, `rivalutazione`, `valutazione`, `validazione`, `conferma`, `partite`, `apprendimento`, `fermo`), progress, generation and the stamp of `data.js`.
 
 The page polls `live.js` every 3 s and reloads `data.js` only when its stamp changes. The history is kept in `ai/training_history.jsonl` (one JSON line per generation, appended, committed like the other training state), so the dashboard also shows previous sessions; if a generation appears twice (resume from an older checkpoint) the last line wins. Each line holds: generation, fitness version, session, duration, episode cap, population fitness summary (mean, median, 10th/90th percentile, min, max, sd), game statistics averaged over the population and over the top 10% by fitness (score, survival seconds, level, lives lost, kills per weapon, missiles collected/fired, bombs used, power-ups, idle %, accuracy), mean fitness components, the generation's best genome, the best of the selection stage (mean, sd and game statistics on the validation seeds), the confirmation played in the generation if any (same fields, on the confirmation seeds), the record and the record's game statistics, species (count, threshold, max stagnation, size per species) and network size (mean/max nodes and enabled connections).
 
-Sections: status bar (live phase and progress), a plain-language verdict (record improvements, population trend, how the record plays, behavior warnings, species, speed), six indicator cards with sparklines, progress (record, best of the selection stage and confirmations, population fitness with rolling mean and 10–90% band, the record's per-seed confirmation fitness), gameplay (score, survival, level, kills per weapon), behavior (idle time, accuracy, lives lost, missiles, bombs, power-ups), fitness breakdown (record vs population mean, and the main components over time), species (stacked sizes and table with stagnation), networks and timing, the last generation's top 10, and a glossary with the training parameters. Trend badges compare the mean of the last 15 generations with the previous 15 and report "stable" when the difference is within the generation-to-generation noise (|z| < 2); the verdict and the trends use only the current `FITNESS_VERSION`, and charts mark version changes and resumed sessions with dashed lines. The range selector (last 50, last 200, all generations) and the theme (auto, light, dark) are stored in the browser's `localStorage`. The page is in English (`lang="en"`): from fitness version 9 the labels, weights and descriptions in `FITNESS_COMPONENTS` are in English and `COMPONENTS_EN` in the page repeats them by key (plus the components of older versions, whose Italian weights are translated word by word), falling back to the trainer text for a key it does not know. The training parameters also carry the wingman episode and the halving settings, and every history line the halving round of its generation (`halving`: episodes per round, genomes in round 2).
+A Train Fast line holds instead: the fitness summary and the game statistics of the solo training games, the mean fitness of the co-op games (`coop_fit`), the check against the record if one was played (`conf`, with `gain`, `runs`, `won` and `estimate`: the record plus the paired gain, comparable even when the check stopped early), the total games played and the health of the learning (`ppo`: share of the returns explained by the critic, KL × 1000, epochs, commands). Its page has no species and no genome ranking, and the *Learning* section takes the place of *Networks and timing*.
+
+Sections (NEAT): status bar (live phase and progress), a plain-language verdict (record improvements, population trend, how the record plays, behavior warnings, species, speed), six indicator cards with sparklines, progress (record, best of the selection stage and confirmations, population fitness with rolling mean and 10–90% band, the record's per-seed confirmation fitness), gameplay (score, survival, level, kills per weapon), behavior (idle time, accuracy, lives lost, missiles, bombs, power-ups), fitness breakdown (record vs population mean, and the main components over time), species (stacked sizes and table with stagnation), networks and timing, the last generation's top 10, and a glossary with the training parameters. Trend badges compare the mean of the last 15 generations with the previous 15 and report "stable" when the difference is within the generation-to-generation noise (|z| < 2); the verdict and the trends use only the current `FITNESS_VERSION`, and charts mark version changes and resumed sessions with dashed lines. The range selector (last 50, last 200, all generations) and the theme (auto, light, dark) are stored in the browser's `localStorage`. The page is in English (`lang="en"`): from fitness version 9 the labels, weights and descriptions in `FITNESS_COMPONENTS` are in English and `COMPONENTS_EN` in the page repeats them by key (plus the components of older versions, whose Italian weights are translated word by word), falling back to the trainer text for a key it does not know. The training parameters also carry the wingman episode and the halving settings, and every history line the halving round of its generation (`halving`: episodes per round, genomes in round 2).
 
 ### NEAT Hyperparameters
 
@@ -527,29 +552,27 @@ From `ai/neat_config.txt`:
 |-----------|-------|-------|
 | Population size | 150 | Forced to 200 in headless training (`HEADLESS_POP_SIZE`) |
 | Fitness criterion | max | `fitness_threshold = 99999`, `no_fitness_termination = True`, `reset_on_extinction = True` |
-| Initial topology | 36→5 fully connected (`full_direct`) | No hidden nodes, feed-forward (`num_inputs` = `OBS_SIZE`) |
+| Initial topology | 40→5 fully connected (`full_direct`) | Without a compatible `best_genome.pkl`; otherwise mutated copies of it (`num_inputs` = `OBS_SIZE`) |
 | Activation | tanh | Only option (`activation_options = tanh`): sigmoid/relu nodes of older genomes mutate back to tanh |
 | Aggregation | sum | Not mutated |
-| Weight mutation rate | 40% | Power 0.5, replace rate 10%, range ±5 |
-| Bias mutation rate | 70% | Power 0.5, replace rate 10%, range ±5 |
-| Connection add prob | 70% | Structural growth (was 40%: after pruning most new links go to the inputs, and a single input link to the vertical output was worth up to +600 fitness) |
-| Node add prob | 35% | Hidden neuron insertion |
-| Connection delete prob | 20% | Pruning |
-| Node delete prob | 10% | Simplification |
+| Weight and bias mutation rate | 10% | Power 0.5 × the genome's own scale (0.01-1, see below), no replacement, range ±5 |
+| Connection add / delete prob | 30% / 10% | Structural growth and pruning |
+| Node add / delete prob | 10% / 5% | |
 | Compatibility threshold | 3.0 | Initial species boundary for a new run (adjusted at runtime towards 5-10 species; a resumed run keeps the adapted value) |
 | Compatibility coefficients | disjoint 1.0, weight 0.5 | |
 | Stagnation limit | 25 gens | Per-species patience (`species_fitness_func = mean`) |
 | Species elitism | 3 | Species protected from stagnation removal |
-| Elitism | 3 | Top genomes preserved per species |
+| Elitism | 2 | Top genomes preserved per species |
 | Survival threshold | 20% | Only top 20% reproduce |
 | Min species size | 3 | Prevents tiny species |
 
 ### Anti-Stagnation Mechanisms
 
-1. **Speciation control** (`_check_and_fix_stagnation()`, after every generation): the compatibility threshold keeps the number of species between `SPECIES_TARGET_MIN` (5) and `SPECIES_TARGET_MAX` (10). It is calibrated on the pairwise distance matrix of the generation just evaluated: a greedy speciation from scratch (same rule as `DefaultSpeciesSet`) gives, by bisection, the thresholds that would form 10, 7 and 5 species. With fewer than 5 species the threshold drops to the 7-species value, with more than 10 it rises to it (existing species stay and disappear only through stagnation), otherwise it is clamped between the 10- and 5-species values (bounds 0.3-8.0). It never drops by more than `THRESHOLD_MAX_DROP` (15%) per generation, while it may rise freely: mutated children are farther apart than the parents the calibration is computed on, and an extra species lives at least `max_stagnation` generations (on a fresh start, with near-identical distances, a single drop from 3.0 to 0.56 created 36 species out of 60 genomes). The change applies to the next speciation, also after a resume. A fixed 5% step per generation reacted to the species count, which changes late, and made it oscillate between 3 and 12
+1. **Speciation control** (`_check_and_fix_stagnation()`, after every generation): the compatibility threshold keeps the number of species between `SPECIES_TARGET_MIN` (5) and `SPECIES_TARGET_MAX` (10). It is calibrated on the pairwise distance matrix of the generation just evaluated: a greedy speciation from scratch (same rule as `DefaultSpeciesSet`) gives, by bisection, the thresholds that would form 10, 7 and 5 species. With fewer than 5 species the threshold drops to the 7-species value, with more than 10 it rises to it (existing species stay and disappear only through stagnation), otherwise it is clamped between the 10- and 5-species values (bounds 0.0005-8.0, on a sample of 60 genomes). It never drops by more than `THRESHOLD_MAX_DROP` (15%) per generation, while it may rise freely: mutated children are farther apart than the parents the calibration is computed on, and an extra species lives at least `max_stagnation` generations (on a fresh start, with near-identical distances, a single drop from 3.0 to 0.56 created 36 species out of 60 genomes). The change applies to the next speciation, also after a resume. A fixed 5% step per generation reacted to the species count, which changes late, and made it oscillate between 3 and 12. Species above the target are merged with the most similar one (`evolution.merge_species`)
 2. **Pruning of unexpressed genes** (`_prune_unexpressed()`, after the evaluation): disabled connections, hidden nodes with no path to an output and their links are deleted. The compiled network is bit-identical; without pruning genomes carried ~90 nodes and ~440 connections with only ~13 expressed, `mutate_add_connection` (which picks the target among all nodes) almost always hit dead genes, and the population read a median of 6 of the 52 inputs. The history field `net.inputs_mean` (dashboard chart "Input usati") tracks it
 3. **Species stagnation** (neat-python `DefaultStagnation`): species whose mean fitness does not improve on their best for 25 generations are removed (the 3 best species by current mean fitness are always protected)
-4. **Noise reduction**: common seeds for the whole generation and a 4-episode mean make species fitness and elites less dependent on a lucky episode (with 2 episodes, only 6 of the top 20 genomes on one pair of seeds were in the top 20 on another pair). On top of that (`_average_fitness()`), a genome's fitness is the mean over every generation it has played: elites are carried over unchanged and replay the new seeds, so their fitness converges while new genomes keep their 4-episode mean. Even on common seeds the fitness difference between two networks varies by ~1100 per episode (the game diverges as soon as the actions differ), so a useful mutation worth ~+600 was about one standard error
+4. **Noise reduction** (`estimate_fitness()` in `src/ai/evolution.py`): the fitness of a strong network varies by ~6000 from one game to the next, so the mean of 4 games mostly ranks luck. Each genome's fitness is an estimate that also uses what is already known: a child is expected to be worth its parents' estimate minus the average cost of a mutation in that generation, an elite its own previous estimate, and the games just played correct the expectation in proportion to how reliable they are (a scalar Kalman filter; the noise and the real spread of the children are measured from the data of the generation). In a random population the games are reliable and the estimate is the plain mean
+5. **Inherited mutation scale** (`evolution.DefaultGenome`): with the old mutations (40% of the weights, 10% replaced) none of 72 children of a strong network came close to the parent. Measured on the imitated network (24 children × 8 games), children keep on average 55% of the parent's fitness with scale 0.03, 21% with 0.1 and nothing with 1, while a random network needs large steps. The scale is therefore part of the genome: a child inherits it from its better parent with a log-normal variation, 15% of the children draw a new one, and selection keeps what works
 
 The former injection of fresh/mutated genomes on fitness plateaus was removed: it ran inside the evaluation callback, left genomes without fitness (neat-python's `Population.run()` raises `RuntimeError`) and the injected genomes never reached reproduction.
 
@@ -558,9 +581,11 @@ The former injection of fresh/mutated genomes on fitness plateaus was removed: i
 | File | Format | Content |
 |------|--------|---------|
 | `ai/neat-checkpoint-{N}` | gzip-compressed pickle | Full NEAT state: generation, config (with `fitness_version`), population, species, random state |
-| `ai/best_genome.pkl` | Pickle | The genome with the best confirmation mean (used for Coop mode) |
-| `ai/best_genome_meta.json` | JSON | Validation record of `best_genome.pkl` on the confirmation suite: `validation_mean`, per-seed fitness, mean statistics (`validation_stats`), `validation_seeds` (the confirmation seeds), `max_frames`, `fitness_version`, `genome_key`, generation, timestamp |
-| `ai/training_history.jsonl` | JSON Lines | One line per evaluated generation, read by the training dashboard (see Training Dashboard) |
+| `ai/ppo-checkpoint.pkl` | Pickle | Train Fast: network, critic, optimisers, random state, iteration, games played, versions; one file, saved after every iteration |
+| `ai/start_genome.pkl` | Pickle | The imitated network, starting point when the record cannot be one (read only) |
+| `ai/best_genome.pkl` | Pickle | The network with the best confirmation mean, from either training (used by co-op and demos) |
+| `ai/best_genome_meta.json` | JSON | Validation record of `best_genome.pkl` on the confirmation suite: `validation_mean`, per-seed fitness, `method`, mean statistics (`validation_stats`), `validation_seeds` (the confirmation seeds), `max_frames`, `fitness_version`, `genome_key`, generation, timestamp |
+| `ai/training_history.jsonl` | JSON Lines | One line per iteration or generation, read by the training dashboard (see Training Dashboard) |
 | `ai/human_sessions/session_*.pkl` | Pickle | Session version 4: `{version, rules_version, seed, inputs, score, num_frames, timestamp, obs_version}`, `inputs` one byte per step |
 | `ai/archive_obs1/`, `ai/archive_obs2/` | | State of the previous observation versions (not used at run time) |
 | `scores.json` | JSON | Leaderboards, schema 2: `{"version": 2, "tables": {"endless:normal:solo": [...], "endless:normal:coop": [...]}}`, top 10 per table (`name`, `score`), UTF-8, written atomically (temporary file + `os.replace`). Personal data, **not versioned** (ignored by git; from the executable it lives in `%LOCALAPPDATA%\YellowStar`). A version 1 file (one list) is migrated once into `endless:normal:solo` and copied to `scores_v1.json`. A missing, empty or invalid file reads as empty leaderboards (malformed entries are skipped); an unparsable file is renamed to `scores.json.bak` before the next save; if the file cannot be written the score is not saved and the game goes on |
@@ -600,13 +625,16 @@ Yellow-Star/
 │   │   ├── sprites.py       # SimSprite / SimGroup — fast pygame sprite and group, same semantics
 │   │   ├── stage_director.py  # StageDirector (campaign script, boss, checkpoints), Loadout
 │   │   ├── boss.py          # Boss engine: parts, phases, attacks, lasers, enrage, timeout
-│   │   └── obs.py           # build_observation — the 36-value network input (version 4)
+│   │   └── obs.py           # build_observation — the 40-value network input (version 5)
 │   ├── content/
 │   │   ├── stages.py        # The 7 campaign stages (timed waves, fields, drops, mid-boss)
 │   │   └── bosses.py        # The 8 boss fights (airframes, parts, phases, attacks)
 │   ├── save.py              # save.json: unlocked stages, per-stage records, campaign settings
 │   ├── ai/
-│   │   └── controller.py    # decode_actions, NetworkController, threshold_policy
+│   │   ├── controller.py    # decode_actions, NetworkController, threshold_policy
+│   │   ├── evolution.py     # NEAT extras: inherited mutation scale, fitness estimate
+│   │   ├── layered.py       # 40-32-5 network <-> NEAT genome
+│   │   └── ppo.py           # PPO maths (numpy)
 │   ├── gfx/                 # Renderer, atlas, bitmap font, bloom, fx, biomes/, City biome,
 │   │                        # view.py (WorldView: world + events -> frame), placeholder.py
 │   ├── dims.py              # Fixed hitboxes per entity kind (logical px)
@@ -635,7 +663,8 @@ Yellow-Star/
 │   ├── sounds.py            # GameAudio: simulation events -> effects, biome music
 │   ├── ship_sprites.py      # Old player ship sprites (unused)
 │   ├── game_env.py          # GameEnv — training wrapper on World, per-step reward
-│   ├── neat_trainer.py      # NeatTrainer — evolution loop, multiprocessing (I/O via TrainerUI)
+│   ├── neat_trainer.py      # NeatTrainer — Train Watch, record and confirmation (I/O via TrainerUI)
+│   ├── ppo_trainer.py       # PpoTrainer — Train Fast
 │   ├── training_dashboard.py  # History and live state for the HTML dashboard
 │   └── human_recorder.py    # Records sessions (seed + inputs) and replays them
 │
@@ -644,6 +673,8 @@ Yellow-Star/
 │   ├── best_genome.pkl      # Best validated genome (for Coop mode, created by training)
 │   ├── best_genome_meta.json  # Validation record of best_genome.pkl (created by training)
 │   ├── training_history.jsonl # Per-generation training history (created by training)
+│   ├── start_genome.pkl     # The imitated network (starting point of the training)
+│   ├── ppo-checkpoint.pkl   # Train Fast checkpoint (created by training)
 │   ├── neat-checkpoint-*    # Population checkpoints (every 10 generations, last 2 kept)
 │   ├── human_sessions/      # Recorded human play sessions (.pkl, version 4)
 │   └── archive_obs1/, archive_obs2/  # State of the previous observation versions
@@ -762,14 +793,15 @@ Music: `title` on the Title screen (the attract mode demo is silent), `menu` in 
 
 - **Python** >= 3.10
 - **OS**: Windows (tested), Linux/macOS (should work with Pygame-CE)
-- **Hardware**: Multi-core CPU recommended for headless training (uses `cpu_count - 1` workers)
+- **Hardware**: Multi-core CPU recommended for Train Fast (uses `cpu_count - 1` workers)
 
 ```
-pygame-ce>=2.5.0
-neat-python
+pygame-ce==2.5.6
+neat-python==1.1.0
+numpy==2.5.5
 ```
 
-Local development environment (`venv/`, not versioned): Python 3.14.0, pygame-ce 2.5.6, neat-python 1.1.0.
+Local development environment (`venv/`, not versioned): Python 3.14, the versions above and `requirements-dev.txt`.
 
 ---
 

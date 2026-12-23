@@ -184,6 +184,32 @@ def test_charger_holds_telegraphs_and_charges_on_locked_lane():
     assert charge[0][0] - charge[5][0] >= 5 * 4.5
 
 
+def test_chargers_keep_their_own_lane():
+    """Rules v4: Charger sulla stessa quota, o che inseguono la stessa nave,
+    non si sovrappongono mai sullo schermo e caricano da corsie diverse."""
+    for ship_y, ys in ((180, (180, 180, 180)), (350, (330, 350, 300)),
+                       (10, (24, 24, 60)), (200, (60, 340, 200, 200))):
+        world = quiet_world()
+        world.ships[0].player.reset_position((40, ship_y))
+        world.ships[0].player.lives = 99
+        chargers = [spawn(world, "charger", y=y) for y in ys]
+        locked = {}
+        for t in range(900):
+            # La nave attraversa lo schermo: gli inseguitori cambiano verso
+            world.step(({'vertical': 1 if (t // 60) % 2 else -1},))
+            alive = [c for c in chargers if c.alive()]
+            for i, a in enumerate(alive):
+                if a.state in ("telegraph", "charge"):
+                    locked.setdefault(id(a), a.rect.centery)
+                    assert a.rect.centery == locked[id(a)]
+                for b in alive[:i]:
+                    if max(a.rect.left, b.rect.left) < SCREEN_WIDTH - 24:
+                        assert not a.rect.colliderect(b.rect), (ship_y, t, a.state, b.state)
+            if not alive:
+                break
+        assert len(locked) == len(ys) and not any(c.alive() for c in chargers)
+
+
 def test_gunner_holds_and_fires_telegraphed_aimed_shot():
     from src.sim.enemies import GUNNER_HOLD_X, GUNNER_SHOTS
     world = quiet_world()

@@ -35,7 +35,7 @@ datas = [
 ]
 # Genoma allenato: incluso solo se c'e' (dopo il cambio di osservazione v3
 # manca finche' il training non ne produce uno nuovo)
-for _name in ("best_genome.pkl", "best_genome_meta.json"):
+for _name in ("best_genome.pkl", "best_genome_meta.json", "start_genome.pkl"):
     if os.path.isfile(_res("ai", _name)):
         datas.append((_res("ai", _name), "ai"))
 
@@ -43,8 +43,9 @@ for _name in ("best_genome.pkl", "best_genome_meta.json"):
 # comunque tutti per non dipendere dall'analisi del bytecode
 hiddenimports = collect_submodules("src") + ["settings"]
 
-# Dipendenze di sviluppo presenti nel venv ma non usate dal gioco
-excludes = ["numpy", "scipy", "soundfile", "pytest", "_pytest", "tkinter",
+# Dipendenze di sviluppo presenti nel venv ma non usate dal gioco (numpy invece
+# serve a TRAIN FAST)
+excludes = ["scipy", "soundfile", "pytest", "_pytest", "tkinter",
             "PyInstaller"]
 
 a = Analysis(

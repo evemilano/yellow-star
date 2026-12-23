@@ -32,7 +32,8 @@ import neat
 import pygame
 from settings import FPS
 from src.game_env import GameEnv, OBS_VERSION
-from src.ai.controller import decode_actions, threshold_policy
+from src.ai.controller import decode_actions, scripted_human
+from src.ai import evolution
 from src.human_recorder import SESSION_VERSION, replay_session, session_is_replayable
 from src.sim.director import RANK_TICKS
 from src.sim.world import RULES_VERSION, NEAR_MISS_DIST
@@ -56,13 +57,17 @@ DASHBOARD_DIR = user_path("dashboard")
 DASHBOARD_AUTO_OPEN = True  # apre la dashboard nel browser all'avvio del training
 
 # Durate in secondi di gioco, convertite in frame con settings.FPS (GameEnv
-# avanza di 1000/FPS ms a ogni step)
-# 5 minuti (180 s fino alla fitness v6: con l'osservazione v2 i migliori
-# arrivavano a 165-171 s e dalla gen 50 la popolazione non migliorava piu')
+# avanza di 1000/FPS ms a ogni step). La durata di un episodio di training e'
+# la stessa in tutte le generazioni: fino alla fitness v9 cresceva da 30 a
+# 300 s in 50 generazioni e la media su piu' generazioni mescolava orizzonti
+# diversi, a sfavore delle elite; non serviva nemmeno a risparmiare, perche'
+# le reti iniziali muoiono da sole in 20-60 s
 MAX_EPISODE_SECONDS = 300
-MIN_EPISODE_SECONDS = 30   # alla generazione 0, poi cresce fino a MAX in 50 gen
 MAX_FRAMES_PER_EPISODE = int(MAX_EPISODE_SECONDS * FPS)  # 18000 a 60 FPS
-MIN_FRAMES_PER_EPISODE = int(MIN_EPISODE_SECONDS * FPS)  # 1800 a 60 FPS
+# Le partite di validazione durano di piu': a 300 s il 40% di quelle della
+# threshold_policy arriva al tetto, che nasconderebbe chi gioca meglio
+VALIDATION_EPISODE_SECONDS = 600
+VALIDATION_MAX_FRAMES = int(VALIDATION_EPISODE_SECONDS * FPS)
 
 # Velocita' di rendering durante il training visuale
 TRAIN_RENDER_SKIP = 4  # mostra 1 frame su 4
@@ -75,13 +80,12 @@ HEADLESS_POP_SIZE = 200
 # Con 2 la classifica dei migliori era dominata dal caso (ICC 0.58)
 EPISODES_PER_GENOME = 4
 
-# Partner scriptato: nell'episodio PARTNER_EPISODE (indice nei seed della
-# generazione) la rete gioca come nave 0 con una seconda nave guidata da
-# threshold_policy (src/ai/controller.py), come in coop: i nemici mirano la
-# nave piu' vicina, il partner uccide, raccoglie e muore. La rete in coop e'
-# la nave 1 di un umano: senza questo episodio non avrebbe mai visto
-# un'altra nave. Costo: ~1.5x quel solo episodio (seconda nave e la sua
-# osservazione). La validazione resta in solo (record confrontabile)
+# Episodio coop: nell'episodio PARTNER_EPISODE (indice nei seed della
+# generazione) la rete gioca come nave 1 accanto a un umano simulato
+# (scripted_human, src/ai/controller.py), come nella coop vera: la partita
+# finisce quando l'umano perde l'ultima vita, quindi rende aiutarlo, e
+# comp_ally toglie punti a chi gli prende i potenziamenti o gli sta addosso.
+# La validazione resta in solo (record confrontabile)
 PARTNER_EPISODE = 3
 
 # Successive halving: tutti i genomi giocano i primi HALVING_FIRST_EPISODES
@@ -106,16 +110,12 @@ HALVING_KEEP = 0.5
 # e 12 (le specie in eccesso spariscono solo per stagnazione, in ritardo)
 SPECIES_TARGET_MIN = 5
 SPECIES_TARGET_MAX = 10
-THRESHOLD_MIN = 0.3
+THRESHOLD_MIN = 0.0005   # le copie poco mutate di una rete distano pochi millesimi
 THRESHOLD_MAX = 8.0
 THRESHOLD_MAX_DROP = 0.15  # discesa massima per generazione (la salita e' libera)
-
-# Terminazione anticipata genomi scarsi (check periodico, in secondi di gioco)
-EARLY_STOP_INTERVAL = int(5 * FPS)   # controlla ogni 5 secondi
-EARLY_STOP_MIN_FRAME = int(6 * FPS)  # non terminare prima di 6 secondi
-EARLY_STOP_MAX_LIVES_LOST = 2  # 2 vite perse su PLAYER_LIVES (3): interrompi
-EARLY_STOP_LIVES_GEN = 10      # nelle prime generazioni non terminare per vite
-EARLY_STOP_IDLE_RATIO = 0.70   # fermo per il 70% del tempo e una vita persa: interrompi
+# Genomi su cui si calibra il threshold: le distanze costano n^2 confronti e
+# le reti dense hanno piu' di 1000 geni
+THRESHOLD_SAMPLE = 60
 
 # Imitation bonus: generazione di attivazione, tetto, sessioni usate
 IMITATION_START_GEN = 10
@@ -132,29 +132,38 @@ IMITATION_WEIGHT_CAP = 4.0           # peso = min(tetto, ln(1 + score / 1000))
 # 8 (M2, provvisoria): regole v2 a 640x360 (src/sim/world.py RULES_VERSION),
 # near-miss a 30 px. 9 (M4, la "fitness v8 definitiva" del piano): regole v3,
 # osservazione v4, pesi ribilanciati, rank continuo, missili e bombe
-# sprecati, partner scriptato in un episodio su 4, successive halving
-FITNESS_VERSION = 9
+# sprecati, partner scriptato in un episodio su 4, successive halving.
+# 10: regole v4, osservazione v5; niente early stop (fermava i piloti bravi:
+# la threshold_policy valeva 9900 in training e 15960 a partita intera) e
+# niente penalita' da fermo (la threshold_policy e' ferma meta' del tempo),
+# orizzonte costante, episodio coop come nave 1 con comp_ally, validazione a
+# 600 s con record solo per differenze significative
+FITNESS_VERSION = 10
 
-# Validazione del best in due fasi, su episodi interi (MAX_FRAMES_PER_EPISODE,
-# niente early stop, niente imitation) con seed fissi fuori dalla serie del
-# training:
-# 1. selezione: i VALIDATION_TOP_K genomi con la fitness di gioco piu' alta
+# Validazione del best in due fasi, su episodi interi (VALIDATION_MAX_FRAMES,
+# niente imitation) con seed fissi fuori dalla serie del training:
+# 1. selezione: i VALIDATION_TOP_K genomi con la fitness stimata piu' alta
 #    giocano i VALIDATION_SEEDS;
-# 2. conferma: il migliore della selezione, se la sua media supera il record,
-#    gioca i CONFIRMATION_SEEDS; best_genome.pkl e' il genoma con la media di
-#    conferma piu' alta. Il record e' misurato su seed che non hanno scelto il
-#    candidato: con una sola suite da 10 seed il record era il massimo di
-#    migliaia di medie rumorose sulle stesse partite (2779 sui 10 seed, 1454
-#    su 30 seed nuovi)
+# 2. conferma: il migliore della selezione, se non e' chiaramente sotto il
+#    record, gioca i CONFIRMATION_SEEDS a blocchi di CONFIRMATION_BLOCK.
+#    Diventa il record solo se su tutti i seed la differenza appaiata con il
+#    record ha il limite inferiore sopra zero (RECORD_Z errori standard: un
+#    pari merito passa al massimo il 5% delle volte); si smette prima quando
+#    la differenza e' gia' negativa (GIVE_UP_Z).
+# Con 40 seed e il solo confronto delle medie bastava la fortuna: la fitness
+# di una rete forte varia di ~6000 da una partita all'altra
 VALIDATION_TOP_K = 5
 VALIDATION_SEEDS = tuple(range(10 ** 9, 10 ** 9 + 10))
-CONFIRMATION_SEEDS = tuple(range(10 ** 9 + 1000, 10 ** 9 + 1040))
+CONFIRMATION_SEEDS = tuple(range(10 ** 9 + 1000, 10 ** 9 + 1200))
+CONFIRMATION_BLOCK = 40
+RECORD_Z = 1.645
+GIVE_UP_Z = 0.5
 
 
-# Fitness v9 (M4): pesi per episodio. Calibrati sulla threshold_policy della
+# Fitness v10: pesi per episodio (quelli della v9 tranne idle e coop). Calibrati sulla threshold_policy della
 # v4 (8 seed, 262 s di media, src/ai/controller.py): uccisioni a proiettile
 # ~5600 (+1600 di precisione), rank ~3400, power-up ~4100 (51 raccolti),
-# bombe ~1400, sopravvivenza ~800, vite perse ~-1100, fermo ~-700: nessun
+# bombe ~1400, sopravvivenza ~800, vite perse ~-1100: nessun
 # termine domina e un'uccisione vale quanto 4 secondi di sopravvivenza.
 # Con la v8 (x50 per uccisione, +50 x livello^2) le uccisioni valevano 10
 # volte sopravvivenza e rank, e il rank, che sale solo col tempo
@@ -175,11 +184,13 @@ MISSILE_PICKUP_WEIGHT = 40  # per pickup missili raccolto
 UPGRADE_WEIGHT = 20         # per livello di potenziamento a fine episodio
 SHIELD_HIT_WEIGHT = 10      # per colpo assorbito dallo scudo
 SHIELD_BREAK_WEIGHT = 60    # per scudo distrutto
-IDLE_WEIGHT = 5             # al secondo fermo (lo sfruttamento lo ferma gia' l'early stop)
 DODGE_WEIGHT = 4            # per schivata
 NEAR_MISS_WEIGHT = 1        # per passaggio ravvicinato
 PU_APPROACH_WEIGHT = 10     # al secondo netto di avvicinamento a un power-up
 SHOT_COST = 0.01            # per raffica
+# Coop: un potenziamento tolto all'alleato costa il doppio di quanto rende
+PICKUP_TAKEN_WEIGHT = 160   # per potenziamento che era dell'alleato
+OVERLAP_WEIGHT = 10         # al secondo con le due navi sovrapposte
 
 # Componenti di _compute_fitness come li mostra la dashboard (in inglese):
 # tenerli allineati ai pesi qui sopra. (chiave, nome, peso, descrizione)
@@ -212,8 +223,6 @@ FITNESS_COMPONENTS = (
     ('comp_shield', "Shield hits",
      f"-{SHIELD_HIT_WEIGHT} per hit, -{SHIELD_BREAK_WEIGHT} if it breaks",
      "Hits absorbed by the shield and shields destroyed."),
-    ('comp_idle', "Idling", f"-{IDLE_WEIGHT} per second",
-     "Seconds the ship does not move, even when pushing against an edge."),
     ('comp_dodges', "Dodges", f"+{DODGE_WEIGHT} each",
      f"Enemies or asteroids that passed within {NEAR_MISS_DIST} px and left without hitting."),
     ('comp_near_misses', "Near misses", f"+{NEAR_MISS_WEIGHT} each",
@@ -222,6 +231,8 @@ FITNESS_COMPONENTS = (
      "Net seconds spent moving towards the nearest power-up (never negative)."),
     ('comp_shoot_penalty', "Bursts fired", f"-{SHOT_COST} per burst",
      "Small cost per burst, against pointless constant fire."),
+    ('comp_ally', "Teamwork", f"-{PICKUP_TAKEN_WEIGHT} per upgrade, -{OVERLAP_WEIGHT} per second",
+     "Co-op runs only: upgrades taken from the ally ship and time spent on top of it."),
     ('comp_imitation', "Player imitation", f"up to +{IMITATION_MAX_BONUS}",
      f"Similarity to the best human runs beyond chance (from generation {IMITATION_START_GEN})."),
 )
@@ -234,7 +245,7 @@ def _compute_fitness(env):
 
     Funzione top-level (picklable) usata sia dal worker che da _eval_single.
     I termini a tempo sono in secondi di gioco (frame / FPS), quindi i pesi
-    non dipendono da settings.FPS. La fitness (v9) e' la somma dei componenti
+    non dipendono da settings.FPS. La fitness (v10) e' la somma dei componenti
     comp_* di env_stats (pesi in cima al modulo):
 
         uccisioni a proiettile x 12 + da missile x 20 + da bomba x 8
@@ -244,18 +255,23 @@ def _compute_fitness(env):
         - vite perse x 300
         + potenziamenti x 80 + pickup missili x 40 + livelli a fine episodio x 20
         - colpi allo scudo x 10 - scudi rotti x 60
-        - secondi fermo x 5 + schivate x 4 + near-miss x 1
+        + schivate x 4 + near-miss x 1
         + saldo netto (>= 0) dei secondi in avvicinamento a un power-up x 10
         - raffiche x 0.01
+        - potenziamenti tolti all'alleato x 160 - secondi addosso a lui x 10
 
-    `missiles_wasted` e `bombs_wasted` sono contatori di GameEnv (0 per un
-    oggetto che non li ha). Ritorna (fitness, env_stats).
+    Stare fermi non costa niente: la threshold_policy lo e' per meta' del
+    tempo, e chi resta fermo e viene colpito perde gia' vite e secondi.
+    `missiles_wasted`, `bombs_wasted`, `pickups_taken` e `overlap_frames`
+    sono contatori di GameEnv (0 per un oggetto che non li ha). Ritorna (fitness, env_stats).
     """
     accuracy = env.shots_hit / env.shots_fired if env.shots_fired > 0 else 0.0
     seconds = env.frame_count / FPS
     rank = 1.0 + env.frame_count / RANK_TICKS
     missiles_wasted = getattr(env, 'missiles_wasted', 0)
     bombs_wasted = getattr(env, 'bombs_wasted', 0)
+    pickups_taken = getattr(env, 'pickups_taken', 0)
+    overlap_frames = getattr(env, 'overlap_frames', 0)
 
     components = {
         'comp_kills': env.enemies_killed * KILL_WEIGHT,
@@ -273,11 +289,12 @@ def _compute_fitness(env):
         'comp_upgrades': env.total_upgrade_levels * UPGRADE_WEIGHT,
         'comp_shield': -(env.shield_hits * SHIELD_HIT_WEIGHT
                          + env.shield_breaks * SHIELD_BREAK_WEIGHT),
-        'comp_idle': -(env.idle_frames / FPS * IDLE_WEIGHT),
         'comp_dodges': env.dodges * DODGE_WEIGHT,
         'comp_near_misses': env.near_misses * NEAR_MISS_WEIGHT,
         'comp_pu_approach': max(0, env.powerup_approach_frames) / FPS * PU_APPROACH_WEIGHT,
         'comp_shoot_penalty': -env.shots_fired * SHOT_COST,
+        'comp_ally': -(pickups_taken * PICKUP_TAKEN_WEIGHT
+                       + overlap_frames / FPS * OVERLAP_WEIGHT),
     }
     # NON clippare a 0: i genomi pessimi devono avere fitness negativa
     fitness = sum(components.values())
@@ -379,6 +396,15 @@ def _summary(values):
             'min': v[0], 'max': v[-1], 'sd': sd}
 
 
+def _standard_error(values):
+    """Errore standard della media (0 con meno di 2 valori)."""
+    n = len(values)
+    if n < 2:
+        return 0.0
+    mean = sum(values) / n
+    return (sum((x - mean) ** 2 for x in values) / (n - 1) / n) ** 0.5
+
+
 def _trend(values, k=15):
     """Confronta le ultime k generazioni con le k precedenti.
 
@@ -407,8 +433,8 @@ def _generation_seeds(generation):
 def _generation_episodes(generation):
     """Episodi (seed, partner) della generazione, uguali per tutti i genomi.
 
-    `partner` e' True per l'episodio PARTNER_EPISODE (coop con la nave
-    scriptata). Con HALVING i primi HALVING_FIRST_EPISODES formano il primo
+    `partner` e' True per l'episodio PARTNER_EPISODE (coop, come nave 1 di un
+    umano simulato). Con HALVING i primi HALVING_FIRST_EPISODES formano il primo
     turno, giocato da tutti.
     """
     return tuple((seed, k == PARTNER_EPISODE)
@@ -427,27 +453,6 @@ def _halving_keep(n):
     return max(1, int(math.ceil(n * HALVING_KEEP)))
 
 
-def _early_stop(env, frame, generation):
-    """Terminazione anticipata dei genomi scarsi (check periodico).
-
-    Unica regola per il worker e per _eval_single (stessa fitness in headless
-    e nel visuale). `frame` e' l'indice del frame appena giocato.
-    """
-    if frame < EARLY_STOP_MIN_FRAME or frame % EARLY_STOP_INTERVAL != 0:
-        return False
-    # Nelle prime generazioni non terminare per vite perse (servono dati)
-    if generation >= EARLY_STOP_LIVES_GEN and env.lives_lost >= EARLY_STOP_MAX_LIVES_LOST:
-        return True
-    # Fermo (anche premendo contro il bordo) quasi sempre E gia' colpito: chi
-    # resta fermo senza farsi colpire non e' un genoma scarso. La
-    # threshold_policy sta ferma il 90-95% dei primi 10 s e il 60-80% dei
-    # primi 120 s (si muove solo per schivare e allinearsi): con il solo
-    # rapporto veniva fermata a 10 s (fitness ~130 invece di ~10000 a 300 s)
-    # e la selezione premiava il tremolio invece della schivata
-    return (env.lives_lost >= 1
-            and env.idle_frames / max(1, frame) >= EARLY_STOP_IDLE_RATIO)
-
-
 # Decodifica unica degli output della rete (src/ai/controller.py), condivisa
 # con la nave AI in coop; il nome resta per worker, golden e strumenti
 _decode_actions_static = decode_actions
@@ -456,12 +461,15 @@ _decode_actions_static = decode_actions
 def compile_network(genome, config):
     """Compila la rete feed-forward del genoma in una funzione Python generata.
 
-    Equivale bit per bit a neat.nn.FeedForwardNetwork.activate ma e' circa 2x
-    piu' veloce: stessi nodi nello stesso ordine, stessi termini peso*input
-    passati alla stessa funzione di aggregazione (su una tupla invece che su
-    una lista), stessa espressione bias + response * s. Non sommare i termini
-    inline (a + b + c): da Python 3.12 sum() sui float e' compensata e il
-    risultato cambierebbe negli ultimi bit.
+    Stessi nodi, pesi e formule di neat.nn.FeedForwardNetwork.activate:
+    tanh(2.5 x (bias + response x somma pesata)). La somma pesata la fa
+    math.sumprod (in C): su una rete densa 40-32-5 e' ~5 volte piu' veloce
+    dei prodotti in Python. sumprod arrotonda una volta sola, quindi i valori
+    possono differire da activate nelle ultime cifre (< 1e-12); tutti
+    (training, coop, demo) usano questa funzione, percio' la stessa rete fa
+    ovunque le stesse mosse. I nodi con gli stessi ingressi leggono la stessa
+    tupla; attivazioni o aggregazioni diverse da tanh e sum passano dalla
+    funzione di neat.
 
     Restituisce act(inputs) -> lista degli output. La funzione non e'
     picklable: non salvarla sul genoma (finirebbe nei checkpoint e in
@@ -469,8 +477,9 @@ def compile_network(genome, config):
     """
     net = neat.nn.FeedForwardNetwork.create(genome, config)
     in_idx = {k: j for j, k in enumerate(net.input_nodes)}
+    all_inputs = tuple(range(len(in_idx)))
     # repr() di inf/nan produce un nome, non un letterale
-    ns = {'inf': math.inf, 'nan': math.nan}
+    ns = {'inf': math.inf, 'nan': math.nan, 'T': math.tanh, 'S': math.sumprod}
 
     def ref(k):
         if k in in_idx:
@@ -481,11 +490,31 @@ def compile_network(genome, config):
     # nodo gia' calcolato nelle righe precedenti
     lines = ["def act(x):"]
     computed = set()
+    vectors = {}     # ingressi (in ordine) -> nome della tupla gia' costruita
     for j, (node, act_func, agg_func, bias, response, links) in enumerate(net.node_evals):
-        ns[f"A{j}"] = act_func
-        ns[f"G{j}"] = agg_func
-        terms = "".join(f"{ref(i)} * {w!r}, " for i, w in links)
-        lines.append(f"    {ref(node)} = A{j}({bias!r} + {response!r} * G{j}(({terms})))")
+        if agg_func is neat.aggregations.sum_aggregation:
+            links = sorted(links, key=lambda link: (in_idx.get(link[0], math.inf), link[0]))
+            keys = tuple(i for i, _w in links)
+            vec = vectors.get(keys)
+            if vec is None:
+                if tuple(in_idx.get(k) for k in keys) == all_inputs:
+                    vec = "x"
+                else:
+                    vec = f"v{len(vectors)}"
+                    lines.append(f"    {vec} = ({''.join(ref(k) + ', ' for k in keys)})")
+                vectors[keys] = vec
+            ns[f"W{j}"] = tuple(w for _i, w in links)
+            total = f"S(W{j}, {vec})"
+        else:
+            ns[f"G{j}"] = agg_func
+            terms = "".join(f"{ref(i)} * {w!r}, " for i, w in links)
+            total = f"G{j}(({terms}))"
+        value = f"{bias!r} + {response!r} * {total}"
+        if act_func is neat.activations.tanh_activation:
+            lines.append(f"    {ref(node)} = T(2.5 * ({value}))")
+        else:
+            ns[f"A{j}"] = act_func
+            lines.append(f"    {ref(node)} = A{j}({value})")
         computed.add(node)
     # Output mai calcolati: restano a 0.0 come in FeedForwardNetwork.values
     outs = ", ".join(ref(k) if k in computed else "0.0" for k in net.output_nodes)
@@ -672,22 +701,25 @@ def _init_worker(imitation_samples=None, imitation_human_freq=None):
         pass
 
 
-def _run_episode(act, seed, max_frames, generation=None, partner=False):
+def _make_env(partner, render=False):
+    """GameEnv di un episodio: in solo, o come nave 1 di un umano simulato."""
+    if partner:
+        return GameEnv(render=render, screen=None, partner=scripted_human, seat=1)
+    return GameEnv(render=render, screen=None)
+
+
+def _run_episode(act, seed, max_frames, partner=False):
     """Gioca un episodio headless e ritorna (fitness, env_stats).
 
-    Con `generation` applica l'early stop del training (_early_stop); con
-    None (suite di validazione) l'episodio dura fino al game over o a
-    max_frames, come una partita in coop. Con `partner` la rete gioca con la
-    nave scriptata (threshold_policy) come nave 1.
+    L'episodio dura fino al game over o a max_frames, in training come in
+    validazione. Con `partner` la rete gioca in coop come nave 1 accanto a un
+    umano simulato (scripted_human).
     """
-    env = GameEnv(render=False, screen=None,
-                  partner=threshold_policy if partner else None)
+    env = _make_env(partner)
     obs = env.reset(seed=seed)
-    for frame in range(max_frames):
+    for _ in range(max_frames):
         obs, reward, done = env.step(_decode_actions_static(act(obs)))
         if done:
-            break
-        if generation is not None and _early_stop(env, frame, generation):
             break
     result = _compute_fitness(env)
     env.close()
@@ -707,7 +739,7 @@ def _eval_genome_worker(args):
 
     try:
         act = compile_network(genome, config)
-        results = [_run_episode(act, seed, max_frames, generation, partner)
+        results = [_run_episode(act, seed, max_frames, partner)
                    for seed, partner in episodes]
 
         # Imitation bonus calcolato qui, in parallelo, invece che nel main
@@ -800,13 +832,19 @@ class _RollingCheckpointer(neat.Checkpointer):
 
 
 class NeatTrainer:
-    """Gestisce il ciclo di vita NEAT: training, salvataggio, replay."""
+    """Gestisce il ciclo di vita NEAT: training, salvataggio, replay.
+
+    E' il training di TRAIN WATCH. TRAIN FAST usa PpoTrainer
+    (src/ppo_trainer.py), che ne eredita record, conferma, dashboard e ui.
+    """
+
+    METHOD = 'neat'   # nello storico e nel sidecar: chi ha prodotto i dati
 
     def __init__(self, screen=None, ui=None):
         # `screen` resta per compatibilita' (ignorato): lo schermo e' della ui
         self.ui = ui
         self.config = neat.Config(
-            neat.DefaultGenome,
+            evolution.DefaultGenome,
             neat.DefaultReproduction,
             neat.DefaultSpeciesSet,
             neat.DefaultStagnation,
@@ -850,10 +888,8 @@ class NeatTrainer:
         self._conf_cache = {}
         self._last_validation = None
         self._last_confirmation = None
+        self._last_challenge = None     # esito dell'ultima _confirm (dict)
         self._pool = None
-        # Fitness accumulata per genome.key dei genomi della generazione
-        # corrente: (somma fitness, somma fitness di gioco, generazioni giocate)
-        self._fit_hist = {}
         # Successive halving dell'ultima generazione (dashboard)
         self._last_halving = None
 
@@ -900,6 +936,7 @@ class NeatTrainer:
         else:
             print(f"Inizio nuovo training (pop_size={self.config.pop_size})")
             p = neat.Population(self.config)
+            self._seed_from_best(p)
         self._start_generation = self.generation
 
         # Reporter
@@ -956,6 +993,30 @@ class NeatTrainer:
         # Il miglior genoma e' gia' salvato incrementalmente in _eval_genomes
         if self.best_genome and self.best_fitness > -math.inf:
             print(f"\nRecord di validazione: {self.best_fitness:.1f}")
+
+    def _seed_from_best(self, p):
+        """Senza checkpoint, parte da copie mutate di best_genome.pkl.
+
+        Il genoma distribuito e' la rete imitata (tools/imitate.py) o il
+        campione di un training precedente: partire da li' invece che da
+        pesi a caso risparmia le prime decine di generazioni. Senza un genoma
+        compatibile la popolazione resta quella casuale di neat.
+        """
+        try:
+            with open(BEST_GENOME_PATH, 'rb') as f:
+                seed = pickle.load(f)
+        except Exception:      # manca o illeggibile: si parte da zero
+            return
+        if getattr(seed, 'obs_version', 1) != OBS_VERSION:
+            return
+        evolution.seed_population(p, seed, self.config)
+        # Il threshold del file vale per reti a caso: le copie sono vicinissime
+        genomes = list(p.population.values())
+        dist = _distance_matrix(genomes[:THRESHOLD_SAMPLE], self.config.genome_config)
+        self.config.species_set_config.compatibility_threshold = _threshold_for_species(
+            dist, SPECIES_TARGET_MIN)
+        print(f"Popolazione iniziale da best_genome.pkl (genoma {seed.key}, "
+              f"{len(seed.nodes)} nodi, {len(seed.connections)} connessioni)")
 
     @staticmethod
     def _restore_node_indexer(p, saved_config):
@@ -1017,8 +1078,9 @@ class NeatTrainer:
         della generazione (seed e partner, gli stessi per tutti i genomi)
         si giocano in due turni (successive halving, _halving_rounds): il
         primo per tutti, il secondo per la meta' migliore secondo la media
-        del primo. La fitness di gioco e' la media degli episodi giocati; a
-        fine generazione i migliori passano dalla validazione.
+        del primo. La fitness e' stimata dagli episodi giocati e dai genitori
+        (evolution.estimate_fitness); a fine generazione i migliori passano
+        dalla validazione.
         """
         # Sessioni umane (di norma gia' caricate in train())
         if self._human_sessions_count is None:
@@ -1046,26 +1108,26 @@ class NeatTrainer:
         survivors = n
         if second:
             # Classifica del primo turno (a parita' l'indice: deterministica)
-            ranked = sorted(range(n), key=lambda i: (
-                -sum(f for f, _ in results[i]) / len(results[i]), i))
+            est = evolution.estimate_fitness(
+                [g for _, g in genomes], [[f for f, _ in results[i]] for i in range(n)],
+                commit=False)
+            ranked = sorted(range(n), key=lambda i: (-est[i], i))
             survivors = keep_n
             self._play_round(genomes, ranked[:keep_n], second, config, max_frames,
                              results, imitation, progress, render, with_imitation=False)
         self._last_halving = {'first': len(first), 'second': len(second),
                               'survivors': survivors, 'pop': n}
 
-        game_fitness = {}  # idx -> fitness di gioco (senza imitation)
+        # Fitness di gioco stimata (senza imitation): conta anche quanto valgono
+        # i genitori e, per le elite, le generazioni gia' giocate
+        game_fitness = dict(enumerate(evolution.estimate_fitness(
+            [g for _, g in genomes], [[f for f, _ in results[i]] for i in range(n)])))
         for idx, (_genome_id, genome) in enumerate(genomes):
             res = results[idx]
-            fitness = sum(f for f, _ in res) / len(res)
-            genome.fitness = fitness
-            game_fitness[idx] = fitness
+            genome.fitness = game_fitness[idx]
             stats = _mean_stats([s for _, s in res])
             stats['episodes'] = len(res)
             self._collect_stats(genome, stats, imitation.get(idx))
-
-        # Fitness media su tutte le generazioni giocate (elite riportate)
-        self._average_fitness(genomes, game_fitness)
 
         # Potatura dei geni inespressi: la rete di ogni genoma non cambia, le
         # mutazioni della generazione dopo agiscono sulla rete vera
@@ -1130,32 +1192,6 @@ class NeatTrainer:
                 progress[0] += 1
                 self._set_progress('valutazione', progress[0], progress[1])
 
-    def _average_fitness(self, genomes, game_fitness):
-        """Fitness = media di tutte le generazioni giocate dal genoma.
-
-        Le elite passano identiche (stesso oggetto, stessa key) alla
-        generazione dopo e rigiocano i nuovi seed: la loro fitness diventa la
-        media di tutti gli episodi giocati, quella dei genomi nuovi resta la
-        media dei loro EPISODES_PER_GENOME. Un singolo link utile vale ~+600
-        di fitness, ma la differenza tra due reti cambia di ~1100 da una
-        partita all'altra anche sugli stessi seed: con 4 episodi elite e
-        genitori erano scelti in buona parte dal caso. Aggiorna anche
-        game_fitness (classifica della validazione) e le righe della
-        dashboard; lo storico tiene solo i genomi della generazione.
-        """
-        hist = {}
-        for idx, (_genome_id, genome) in enumerate(genomes):
-            total, game, n = self._fit_hist.get(genome.key, (0.0, 0.0, 0))
-            total += genome.fitness
-            game += game_fitness[idx]
-            n += 1
-            hist[genome.key] = (total, game, n)
-            genome.fitness = total / n
-            game_fitness[idx] = game / n
-        self._fit_hist = hist
-        for row in self._gen_rows:
-            row['fitness'] = row['genome'].fitness
-
     def _poll_interrupt(self):
         """Comandi della ui: 'stop' (ESC, chiusura) interrompe il training,
         'dashboard' (D) apre la dashboard nel browser."""
@@ -1170,14 +1206,14 @@ class NeatTrainer:
     # ── Validazione e persistenza del best ──
 
     def _validate_top_genomes(self, genomes, game_fitness, config):
-        """Validazione in due fasi dei genomi con la fitness di gioco piu' alta.
+        """Validazione in due fasi dei genomi con la fitness stimata piu' alta.
 
         Selezione: i VALIDATION_TOP_K migliori giocano i VALIDATION_SEEDS.
-        Conferma: il migliore della selezione, se la sua media supera il
-        record, gioca i CONFIRMATION_SEEDS e viene salvato se la media di
-        conferma batte il record. I genomi gia' giocati in questa sessione
-        (elite riportate identiche alla generazione dopo) escono dalle cache.
-        Ritorna True se nuovo record.
+        Conferma (_confirm): il migliore della selezione, se non e'
+        chiaramente sotto il record, lo sfida sui CONFIRMATION_SEEDS. I
+        genomi gia' giocati in questa sessione (elite riportate identiche
+        alla generazione dopo) escono dalle cache. Ritorna True se nuovo
+        record.
         """
         self._last_confirmation = None
         if not game_fitness:
@@ -1187,60 +1223,109 @@ class NeatTrainer:
         todo = [g for g in candidates if g.key not in self._val_cache]
         if todo:
             self._val_cache.update(self._run_validation(todo, config))
-        best = max(candidates, key=lambda g: self._val_cache[g.key][0])
-        screen_mean = self._val_cache[best.key][0]
+        # Chi ha gia' perso la sfida col record non la rigioca
+        fresh = [g for g in candidates if g.key not in self._conf_cache] or candidates
+        best = max(fresh, key=lambda g: self._val_cache[g.key][0])
+        screen_mean, _stats, screen = self._val_cache[best.key]
         self._last_validation = (best.key, screen_mean)
         print(f"  [Validazione] top-{len(candidates)} ({len(todo)} nuovi): migliore genoma "
               f"{best.key}, media {screen_mean:.1f} su {len(VALIDATION_SEEDS)} seed "
               f"(record {self.best_fitness:.1f})")
-        if screen_mean <= self.best_fitness:
+        if (best.key in self._conf_cache or screen_mean == -math.inf
+                or best.key == getattr(self.best_genome, 'key', None)):
             return False
+        error = _standard_error(screen)
+        if screen_mean + GIVE_UP_Z * error <= self.best_fitness:
+            return False
+        return self._confirm(best, config)
 
-        cached = best.key in self._conf_cache
-        if not cached:
-            self._conf_cache.update(self._run_validation(
-                [best], config, phase='conferma', seeds=CONFIRMATION_SEEDS))
-        mean, stats, per_seed = self._conf_cache[best.key]
-        self._last_confirmation = (best.key, mean)
-        print(f"  [Conferma] genoma {best.key}{' (già giocata)' if cached else ''}: "
-              f"media {mean:.1f} su {len(CONFIRMATION_SEEDS)} seed (record {self.best_fitness:.1f})")
-        if mean <= self.best_fitness:
+    def _confirm(self, genome, config):
+        """Sfida al record sui CONFIRMATION_SEEDS, a blocchi. True se lo batte.
+
+        Il confronto e' appaiato: stessa partita, differenza di fitness tra
+        `genome` e il record. Senza record basta giocare tutta la suite.
+        """
+        record = (self._record_info or {}).get('per_seed')
+        if self.best_fitness == -math.inf or not record or len(record) != len(CONFIRMATION_SEEDS):
+            record = None
+        fits, stats_list = [], []
+        gain = lower = None
+        step = max(1, CONFIRMATION_BLOCK)
+        for start in range(0, len(CONFIRMATION_SEEDS), step):
+            seeds = CONFIRMATION_SEEDS[start:start + step]
+            mean, stats, per_seed = self._run_validation(
+                [genome], config, phase='conferma', seeds=seeds,
+                offset=start, total=len(CONFIRMATION_SEEDS))[genome.key]
+            if mean == -math.inf:
+                self._conf_cache[genome.key] = (mean, None, per_seed)
+                return False
+            fits.extend(per_seed)
+            stats_list.extend([stats] * len(seeds))
+            if record is None:
+                continue
+            diffs = [a - b for a, b in zip(fits, record)]
+            gain = sum(diffs) / len(diffs)
+            error = _standard_error(diffs)
+            lower = gain - RECORD_Z * error
+            if gain + GIVE_UP_Z * error < 0:
+                break
+        mean = sum(fits) / len(fits)
+        stats = _mean_stats(stats_list)
+        self._conf_cache[genome.key] = (mean, stats, fits)
+        self._last_confirmation = (genome.key, mean)
+        complete = len(fits) == len(CONFIRMATION_SEEDS)
+        won = complete and (lower > 0 if record is not None else mean > self.best_fitness)
+        # `estimate`: fitness sulla scala del record anche con la sfida
+        # interrotta prima (i primi blocchi possono essere piu' facili o difficili)
+        self._last_challenge = {
+            'gain': gain, 'runs': len(fits), 'won': won,
+            'estimate': mean if gain is None else self.best_fitness + gain}
+        detail = ("" if record is None else
+                  f", differenza {gain:+.1f} (limite inferiore {lower:+.1f})")
+        print(f"  [Conferma] genoma {genome.key}: media {mean:.1f} su {len(fits)} seed "
+              f"(record {self.best_fitness:.1f}{detail}): "
+              f"{'nuovo record' if won else 'record invariato'}")
+        if not won:
             return False
         self.best_fitness = mean
-        self.best_genome = best
-        self._record_info = self._make_record_info(best, mean, stats, per_seed, self.generation)
-        self._save_best_genome(best, mean, per_seed, stats)
+        self.best_genome = genome
+        self._record_info = self._make_record_info(genome, mean, stats, fits, self.generation)
+        self._save_best_genome(genome, mean, fits, stats)
         return True
 
-    def _run_validation(self, genomes, config, phase='validazione', seeds=VALIDATION_SEEDS):
+    def _run_validation(self, genomes, config, phase='validazione', seeds=VALIDATION_SEEDS,
+                        offset=0, total=None):
         """Gioca una suite di validazione (`seeds`) per ogni genoma.
 
         In headless usa il Pool (un task per genoma e seed), nel visuale gira
         nel processo principale senza rendering. Ritorna {key: (media,
         env_stats medi, [fitness per seed in ordine di seed])}; media -inf se
         un episodio fallisce (genoma incompatibile). `phase` e' la fase
-        mostrata da schermata e dashboard durante la suite.
+        mostrata da schermata e dashboard durante la suite; `offset` e
+        `total` la contano come parte di una suite piu' lunga (conferma a
+        blocchi).
         """
-        max_frames = MAX_FRAMES_PER_EPISODE
+        max_frames = VALIDATION_MAX_FRAMES
         tasks = [(g.key, g, config, seed, max_frames) for g in genomes for seed in seeds]
         per_key = {g.key: {} for g in genomes}
         if self._pool is not None:
             results = self._pool.imap_unordered(_validation_worker, tasks, chunksize=1)
         else:
             results = (_validation_worker(t) for t in tasks)
-        done = 0
-        self._set_progress(phase, 0, len(tasks), force=True)
+        done = offset
+        total = total or len(tasks)
+        self._set_progress(phase, done, total, force=True)
         for key, seed, fitness, env_stats in results:
             per_key[key][seed] = (fitness, env_stats)
             done += 1
-            self._set_progress(phase, done, len(tasks))
+            self._set_progress(phase, done, total)
             if self.ui is not None:
                 if self._headless:
                     self._present_stats()
                 else:
                     self.ui.present({
                         'kind': 'validation', 'generation': self.generation + 1,
-                        'phase': self._progress[0], 'done': done, 'total': len(tasks),
+                        'phase': self._progress[0], 'done': done, 'total': total,
                         'record': self._record_value(),
                     })
                 self._poll_interrupt()
@@ -1316,7 +1401,7 @@ class NeatTrainer:
             return None
         if (meta.get('fitness_version') != FITNESS_VERSION
                 or meta.get('validation_seeds') != list(CONFIRMATION_SEEDS)
-                or meta.get('max_frames') != MAX_FRAMES_PER_EPISODE
+                or meta.get('max_frames') != VALIDATION_MAX_FRAMES
                 or meta.get('genome_key') != getattr(self.best_genome, 'key', None)):
             return None
         return meta
@@ -1329,10 +1414,11 @@ class NeatTrainer:
         """
         meta = {
             'fitness_version': FITNESS_VERSION,
+            'method': self.METHOD,
             'validation_mean': mean,
             'validation_seeds': list(CONFIRMATION_SEEDS),
             'validation_fitness': per_seed,
-            'max_frames': MAX_FRAMES_PER_EPISODE,
+            'max_frames': VALIDATION_MAX_FRAMES,
             'genome_key': genome.key,
             'generation': self.generation,
             'saved_at': datetime.datetime.now().isoformat(timespec='seconds'),
@@ -1359,10 +1445,8 @@ class NeatTrainer:
         self._write_best_meta(genome, mean, per_seed, stats)
 
     def _get_max_frames(self):
-        """Frame massimi adattivi: piu' generazioni = piu' tempo concesso."""
-        # Cresce da MIN a MAX (30 s -> 5 min di gioco) in 50 generazioni
-        t = min(1.0, self.generation / 50.0)
-        return int(MIN_FRAMES_PER_EPISODE + t * (MAX_FRAMES_PER_EPISODE - MIN_FRAMES_PER_EPISODE))
+        """Durata massima di un episodio di training (uguale in ogni generazione)."""
+        return MAX_FRAMES_PER_EPISODE
 
     def _collect_stats(self, genome, env_stats, imitation_bonus=None):
         """Raccoglie le statistiche di un genoma valutato.
@@ -1404,8 +1488,8 @@ class NeatTrainer:
         """Gioca `episodes` ((seed, partner)) e ritorna [(fitness, env_stats)].
 
         Se render=True, mostra le partite sullo schermo in tempo reale.
-        Stesse regole del worker (_run_episode): early stop con _early_stop,
-        partner scriptato negli episodi coop.
+        Stesse regole del worker (_run_episode): negli episodi coop la rete
+        e' la nave 1 di un umano simulato.
         """
         act = compile_network(genome, config)
         if max_frames is None:
@@ -1414,8 +1498,7 @@ class NeatTrainer:
         for ep, (seed, partner) in enumerate(episodes):
             # Con render il GameEnv ascolta gli eventi per gli effetti; il
             # disegno lo fa la ui (screen=None: step non disegna)
-            env = GameEnv(render=render, screen=None,
-                          partner=threshold_policy if partner else None)
+            env = _make_env(partner, render)
             obs = env.reset(seed=seed)
 
             for frame in range(max_frames):
@@ -1442,8 +1525,7 @@ class NeatTrainer:
                         'sessions': self._human_sessions_count or 0,
                     })
 
-                # Game over o terminazione anticipata (genoma scarso)
-                if done or _early_stop(env, frame, self.generation):
+                if done:
                     break
 
             results.append(_compute_fitness(env))
@@ -1472,9 +1554,16 @@ class NeatTrainer:
         if not self._population or len(genomes) < 2:
             return
 
+        # Le specie di troppo si fondono subito: dopo la valutazione i membri
+        # hanno la fitness, e la riproduzione usa le specie rimaste
+        merged = evolution.merge_species(self._population.species, config.genome_config,
+                                         SPECIES_TARGET_MAX)
+        if merged:
+            print(f"  [Speciazione] {merged} specie fuse con la piu' simile")
         num_species = len(self._population.species.species)
         threshold = config.species_set_config.compatibility_threshold
-        dist = _distance_matrix(genomes, config.genome_config)
+        sample = genomes[::max(1, len(genomes) // THRESHOLD_SAMPLE)][:THRESHOLD_SAMPLE]
+        dist = _distance_matrix(sample, config.genome_config)
         t_lo = _threshold_for_species(dist, SPECIES_TARGET_MAX)
         t_hi = max(t_lo, _threshold_for_species(dist, SPECIES_TARGET_MIN))
         t_mid = min(max(_threshold_for_species(
@@ -1507,6 +1596,7 @@ class NeatTrainer:
         """Parametri del training mostrati e spiegati dalla dashboard."""
         stag = config.stagnation_config
         return {
+            'method': self.METHOD,
             'fitness_version': FITNESS_VERSION,
             'headless': self._headless,
             'pop_size': config.pop_size,
@@ -1522,10 +1612,8 @@ class NeatTrainer:
             'species_target': [SPECIES_TARGET_MIN, SPECIES_TARGET_MAX],
             'num_inputs': config.genome_config.num_inputs,
             'max_episode_s': MAX_EPISODE_SECONDS,
-            'min_episode_s': MIN_EPISODE_SECONDS,
-            'early_stop_idle_pct': EARLY_STOP_IDLE_RATIO * 100,
-            'early_stop_lives': EARLY_STOP_MAX_LIVES_LOST,
-            'early_stop_lives_gen': EARLY_STOP_LIVES_GEN,
+            'validation_episode_s': VALIDATION_EPISODE_SECONDS,
+            'confirmation_block': CONFIRMATION_BLOCK,
             'imitation_start_gen': IMITATION_START_GEN,
             'imitation_max_bonus': IMITATION_MAX_BONUS,
             'max_stagnation': stag.max_stagnation,
@@ -1583,7 +1671,7 @@ class NeatTrainer:
             return None
         key, mean = last
         _, stats, per_seed = cache.get(key, (None, None, None))
-        out = {'key': key, 'mean': mean}
+        out = {'key': key, 'mean': mean, 'runs': len(per_seed or ())}
         if per_seed and all(f is not None for f in per_seed):
             out['sd'] = _summary(per_seed)['sd']
         if stats:
@@ -1639,6 +1727,7 @@ class NeatTrainer:
             'gen': self.generation,
             'ts': time.time(),
             'fv': FITNESS_VERSION,
+            'method': self.METHOD,
             'secs': gen_time,
             'pop': len(rows),
             'max_s': max_frames / FPS,
@@ -1696,10 +1785,11 @@ class NeatTrainer:
     # dashboard HTML (tasto D). Il disegno e' in src/scenes/training.py.
 
     def _current_history(self):
-        """Generazioni dello storico con la versione di fitness corrente."""
+        """Righe dello storico di questo metodo con la versione di fitness corrente."""
         if self._dash is None:
             return []
-        return [r for r in self._dash.history if r.get('fv') == FITNESS_VERSION]
+        return [r for r in self._dash.history if r.get('fv') == FITNESS_VERSION
+                and r.get('method', 'neat') == self.METHOD]
 
     def _stats_view_model(self):
         """Dati della schermata del training (solo numeri e stringhe)."""
@@ -1740,7 +1830,7 @@ class NeatTrainer:
                  for r in hist[-200:] if r.get('fit')]
         phase, done, total = self._progress
         return {
-            'kind': 'stats', 'headless': self._headless,
+            'kind': 'stats', 'method': self.METHOD, 'headless': self._headless,
             'generation': self.generation, 'session_seconds': elapsed, 'gens_per_min': rate,
             'phase': phase, 'done': done, 'total': total,
             'record': self._record_value(), 'record_delta': delta,
