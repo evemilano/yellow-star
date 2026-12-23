@@ -213,25 +213,29 @@ MAMBA = BossDef(
 )
 
 BASTION = BossDef(
-    key="bastion", name=S.BOSS_NAMES["bastion"], frame="fortress", hp=1500, points=22000,
+    key="bastion", name=S.BOSS_NAMES["bastion"], frame="fortress", hp=1250, points=22000,
     thresholds=(0.6, 0.3), home_x=0.90,
+    # quattro cannoni: gli attacchi a ventaglio ne usano due (`stride`), tutti
+    # insieme facevano dello stage 4 il piu' duro della campagna
     phases=(
         Phase("anchor", core_cycle=(180, 120), attacks=(
             Attack("aimed", telegraph_ms=700, cooldown_ms=1000, count=1, volleys=2, gap=16),
-            Attack("fan", telegraph_ms=600, cooldown_ms=1100, count=6, arc=56, volleys=2, gap=26),
+            Attack("fan", telegraph_ms=600, cooldown_ms=1100, count=6, arc=56, volleys=2, gap=26,
+                   stride=2),
         )),
         Phase("anchor", core_cycle=(180, 120), attacks=(
             Attack("laser", telegraph_ms=800, cooldown_ms=900, count=2, beam_ms=800, spacing=110),
             Attack("minions", telegraph_ms=600, cooldown_ms=900, count=2, minion="charger",
                    formation="line"),
-            Attack("aimed", telegraph_ms=600, cooldown_ms=900, count=3, arc=20, volleys=2, gap=14),
+            Attack("aimed", telegraph_ms=600, cooldown_ms=900, count=3, arc=20, volleys=2, gap=14,
+                   stride=2),
         )),
         Phase("anchor", core_cycle=(220, 90), attacks=(
             Attack("spiral", telegraph_ms=600, cooldown_ms=800, count=4, volleys=14, gap=7,
                    spin=-12),
             Attack("laser", telegraph_ms=800, cooldown_ms=800, count=3, beam_ms=700, spacing=100),
             Attack("fan", telegraph_ms=500, cooldown_ms=800, count=8, arc=80, volleys=3, gap=18,
-                   spin=7),
+                   spin=7, stride=2),
         )),
     ),
     parts=(

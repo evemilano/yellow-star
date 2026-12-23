@@ -38,7 +38,6 @@ A side-scrolling space shooter built with **Pygame-CE** whose AI pilot is a smal
   - [Display Scaling](#display-scaling)
   - [Rendering](#rendering)
   - [Audio](#audio)
-  - [Legacy assets](#legacy-assets)
 - [Requirements](#requirements)
 - [License](#license)
 
@@ -614,7 +613,6 @@ Yellow-Star/
 ├── settings.json            # User settings (generated, not versioned)
 ├── save.json                # Campaign progress (generated, not versioned)
 ├── docs/GAMEPLAY.md         # Modes, campaign stages, bosses and mechanics
-├── generate_enemies.py      # Utility: procedurally generates 16 enemy sprites (overwrites the PNGs)
 ├── CLAUDE.md                # Guidance for Claude Code (commands, architecture notes)
 ├── dashboard/
 │   └── index.html           # Training dashboard (data.js and live.js are generated)
@@ -662,13 +660,11 @@ Yellow-Star/
 │   ├── enemy_bullet.py      # Enemy projectile with angle-based movement
 │   ├── missile.py           # Homing piercing missile + missile pickup
 │   ├── asteroid.py          # Destructible asteroid (size, HP, drift)
-│   ├── explosion.py         # Old procedural explosion (unused since the renderer effects)
 │   ├── powerup.py           # 4 power-up types (Engine, Weapon, Shield, Bomb)
 │   ├── upgrades.py          # UpgradeManager — 4 tracks × 5 levels
 │   ├── parallax.py          # Background manager: biome rotation, crossfade, prebuild
 │   ├── scores.py            # Leaderboards, schema 2 with migration
 │   ├── sounds.py            # GameAudio: simulation events -> effects, biome music
-│   ├── ship_sprites.py      # Old player ship sprites (unused)
 │   ├── game_env.py          # GameEnv — training wrapper on World, per-step reward
 │   ├── neat_trainer.py      # NeatTrainer — Train Watch, record and confirmation (I/O via TrainerUI)
 │   ├── ppo_trainer.py       # PpoTrainer — Train Fast
@@ -688,8 +684,7 @@ Yellow-Star/
 │
 └── assets/
     ├── gfx/                 # Sprite atlas (sprites.png, emissive page, sprites.json), icons
-    ├── audio/               # Pre-generated SFX (.wav) and music (.ogg) with manifest.json
-    └── images/              # Old PNG sprites (no longer loaded by the game)
+    └── audio/               # Pre-generated SFX (.wav) and music (.ogg) with manifest.json
 ```
 
 ---
@@ -792,10 +787,6 @@ Effects and music are pre-generated files in `assets/audio/` (`tools/audio/`, wi
 - **campaign** (events ready for the boss stages): boss warning stinger with ducking, boss music on spawn (`boss_final` for the Eclipse), boss hit, phase change, boss death, stage clear and victory stingers.
 
 Music: `title` on the Title screen (the attract mode demo is silent), `menu` in the menus, results, name entry and leaderboards (the two stems of the same group crossfade in time), silence during training. In Endless the music follows the biome: Mountain/Jungle `stage_a`, Sea/Arctic `stage_b`, City/Desert `stage_c`, Space `stage_d`, with a 1.2 s crossfade at each biome change (a run starts in the City). In the campaign each stage plays its own track (`stage_a`..`stage_d` by biome), switching to `boss` / `boss_final` when the boss enters; continue and stage clear are silent, left to the stingers, and the victory screen brings back `title`. Pause suspends the effects and lowers the music by 12 dB instead of stopping it, with `pause_in` / `pause_out` (a biome crossfade already under way still completes during the pause). Menus have interface sounds (focus, confirm, back, disabled item, sliders and tabs), name entry has a key click per letter and the Results score counts up with a tick. Volumes come from Options > Audio.
-
-### Legacy assets
-
-`src/explosion.py`, `src/ship_sprites.py`, `generate_enemies.py` and `assets/images/` belong to the previous renderer: they are no longer used by the game and will be removed once all the new sprite families exist.
 
 ---
 

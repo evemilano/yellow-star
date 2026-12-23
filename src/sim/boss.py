@@ -133,9 +133,6 @@ class BossLaser(SimSprite):
         x_right = max(8, int(x_right))
         self.rect = pygame.Rect(0, 0, x_right, BOSS_LASER_H)
         self.rect.midright = (x_right, int(y))
-        # Solo disegno: il filo dell'avviso
-        self.warn_rect = pygame.Rect(0, 0, x_right, 2)
-        self.warn_rect.midright = self.rect.midright
         self.on_tick = on_tick
         self.off_tick = off_tick
         self.active = False

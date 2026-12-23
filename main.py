@@ -176,7 +176,7 @@ def take_shots(out_dir, seed=3):
         game._advance()
     shot("09_last_life")
     tr.play_until_game_over(app)
-    shot("10_results")
+    shot("10_results", 70)      # a conteggio del punteggio finito
     tr.press(app, inp.UI_CONFIRM)
     if tr.top(app) == "NameEntryScene":
         for ch in "ACE":
@@ -240,7 +240,7 @@ def take_shots(out_dir, seed=3):
     tr.play_until_game_over(app)
     shot("32_continue", 30)
     tr.choose(app, "no")
-    shot("33_campaign_results")
+    shot("33_campaign_results", 70)
     tr.press(app, inp.UI_CONFIRM)
     if tr.top(app) == "NameEntryScene":
         tr.name_entry(app)

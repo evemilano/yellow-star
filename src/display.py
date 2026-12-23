@@ -12,9 +12,6 @@ Vedi docs/spikes/display_640x360.md:
   supporta e l'errore viene ignorato. Tornando in finestra SDL lascia la
   finestra grande quanto il desktop: si ripristina la dimensione salvata
   prima del toggle (pygame._sdl2.video.Window).
-
-Il trainer apre una finestra non scalata (TRAINER_SIZE) per la sua schermata
-di statistiche a font di sistema; `set_mode()` riporta quella logica.
 """
 
 import os
@@ -24,7 +21,6 @@ import pygame
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, TITLE
 
 LOGICAL_SIZE = (SCREEN_WIDTH, SCREEN_HEIGHT)
-TRAINER_SIZE = (1280, 720)
 
 _saved_window_size = None
 
@@ -43,13 +39,6 @@ def set_mode():
     except pygame.error:
         screen = pygame.display.set_mode(LOGICAL_SIZE, flags)
     pygame.display.set_caption(TITLE)
-    return screen
-
-
-def set_trainer_mode():
-    """Finestra non scalata per la schermata del training (font di sistema)."""
-    screen = pygame.display.set_mode(TRAINER_SIZE)
-    pygame.display.set_caption(f"{TITLE} - AI training")
     return screen
 
 

@@ -10,20 +10,8 @@ SCREEN_HEIGHT = 360
 FPS = 60
 
 # Colori
-BLACK = (0, 0, 0)
-WHITE = (255, 255, 255)
 YELLOW = (255, 255, 0)
 RED = (255, 50, 50)
-CYAN = (0, 255, 255)
-GREEN = (0, 200, 80)
-DARK_GREEN = (20, 80, 30)
-BROWN = (100, 60, 30)
-SKY_BLUE = (100, 160, 220)
-LIGHT_BLUE = (150, 200, 240)
-MOUNTAIN_FAR = (80, 100, 130)
-MOUNTAIN_MID = (60, 80, 100)
-MOUNTAIN_NEAR = (40, 60, 80)
-GROUND_COLOR = (60, 130, 50)
 
 # Giocatore (hitbox in src/dims.py, fissa: non cresce col livello weapon)
 PLAYER_SPEED = 3
@@ -68,15 +56,3 @@ EXTRA_LIFE_STEP = 100000
 # ── Proiettili nemici ──
 ENEMY_BULLET_SPEED = 2.8           # pixel/passo a Normal, rank 1
 ENEMY_BULLET_CAP = 150             # tetto dei proiettili nemici in volo
-
-# ── Biomi dello sfondo (src/parallax.py, non piu' usato in gioco da M2) ──
-BIOME_DURATION = 60000        # ms di permanenza in uno scenario (1 minuto)
-BIOME_FADE_DURATION = 3000    # ms di dissolvenza tra uno scenario e l'altro
-BIOME_SPACE_LEVEL = 90        # da questo livello lo sfondo diventa lo spazio
-
-# Parallasse - paesaggio
-PARALLAX_MOUNTAIN_FAR_SPEED = 0.3
-PARALLAX_MOUNTAIN_MID_SPEED = 0.6
-PARALLAX_MOUNTAIN_NEAR_SPEED = 1.0
-PARALLAX_TREES_SPEED = 1.8
-PARALLAX_GROUND_SPEED = 2.5

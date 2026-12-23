@@ -176,7 +176,7 @@ harder patterns.
 | HERON FRIGATE | 1 | frigate | 360 | 2 (50%) | core x2 |
 | LEVIATHAN | 2 | carrier | 950 | 3 (60%, 25%) | hangar core x2 |
 | MAMBA | 3 | serpent | 520 | 2 (50%) | head core x2; body segments absorb shots |
-| BASTION | 4 | fortress | 1500 | 3 (60%, 30%) | core x2 only while open; the wall absorbs shots |
+| BASTION | 4 | fortress | 1250 | 3 (60%, 30%) | core x2 only while open; the wall absorbs shots |
 | GLACIER FRIGATE | 5 | frigate mk2 | 1400 | 3 (66%, 33%) | core x2 |
 | SKYHOLD | 6 | carrier mk2 | 2200 | 3 (66%, 33%) | hangar core x2 |
 | HYDRA | 7 (mid) | serpent mk2 | 950 | 2 (50%) | head core x2 |
@@ -252,8 +252,8 @@ Boss HP is x0.8 on Easy and x1.2 on Hard.
   lookahead bot could not dodge). Phase 2 adds the dash and spirals.
 - **BASTION** (stage 4): a fortress wall on the right edge. Its core opens
   and closes on a cycle (open 3 s, closed 2 s; longer open in phase 3):
-  damage it while it is open, dodge while it is shut. Turrets fire aimed
-  shots and fans, then lasers, charger escorts and four-arm spirals.
+  damage it while it is open, dodge while it is shut. Two of its four
+  turrets at a time fire the fans, all four the single aimed shots; then lasers, charger escorts and four-arm spirals.
 - **GLACIER FRIGATE** (stage 5): the frigate again, colder. Ice rain from
   the top, double and triple lasers, a figure-eight phase and a tracking
   phase with five-arm spirals.
