@@ -1,10 +1,8 @@
 """Endless Setup: giocatori (Solo | Co-op with AI) e difficolta', poi START.
 
 La coop e' disattivata, con il motivo, se manca un genoma allenato e
-compatibile. La difficolta' e' salvata nelle impostazioni e passata a Game,
-che la passa al World solo se il parametro esiste (TODO M3: il director
-dell'endless con Easy/Normal/Hard a tabella); fino ad allora si gioca con
-le regole Normal e lo dice una nota.
+compatibile. La difficolta' (tabella di
+src/sim/difficulty.py) e' salvata nelle impostazioni e passata a Game.
 """
 
 from src import strings as S

@@ -1,0 +1,64 @@
+name: Release
+
+# A v* tag builds the Windows executable, tests it and opens a DRAFT release:
+# publishing it stays a manual step. Run by hand, it only builds the artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-build.txt
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          v=$(python -c "from src.version import __version__; print(__version__)")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match src/version.py ($v)"; exit 1
+          fi
+      - run: python -m PyInstaller packaging/yellowstar.spec --noconfirm
+      - name: Self-tests of the executable
+        shell: pwsh
+        run: |
+          $env:YELLOWSTAR_HOME = "$env:RUNNER_TEMP\yellowstar"
+          foreach ($t in "selftest", "selftest-pool", "selftest-train") {
+            $p = Start-Process dist/YellowStar/YellowStar.exe "--$t" -PassThru
+            if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "--$t timed out" }
+            Get-Content "$env:YELLOWSTAR_HOME\logs\$($t -replace '-', '_').json"
+            if ($p.ExitCode -ne 0) { throw "--$t failed" }
+          }
+      - name: Zip
+        shell: pwsh
+        run: |
+          $zip = "YellowStar-${{ steps.version.outputs.version }}-windows.zip"
+          Compress-Archive dist/YellowStar $zip
+          "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())  $zip" | Out-File "$zip.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: YellowStar-*
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" YellowStar-* --draft $pre --generate-notes --title "Yellow Star ${GITHUB_REF_NAME#v}"

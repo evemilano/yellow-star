@@ -56,5 +56,6 @@ class TitleScene(Scene):
                    align="center")
         from src.version import __version__
         fr = L.FOOTER
+        T.draw(surface, (L.W // 2, fr.y - L.g(1)), S.TITLE_FULLSCREEN, theme.MUTED, align="center")
         T.draw(surface, (fr.x, fr.y + 4), S.TITLE_FOOTER, theme.MUTED)
         T.draw(surface, (fr.right, fr.y + 4), f"v{__version__}", theme.MUTED, align="right")

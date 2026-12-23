@@ -2,9 +2,9 @@
 
 This page describes the game as a player sees it: the two modes, the
 campaign with its seven stages and eight boss fights, and the rules shared
-by both modes. The README covers the Endless rules in depth (enemy
+by both modes. [MANUAL.md](MANUAL.md) covers the Endless rules in depth (enemy
 archetypes, power-ups, rank and waves, difficulty table, balance); this page
-focuses on the **Campaign** (milestone M6). When this page and the code
+focuses on the **Campaign**. When this page and the code
 disagree, the code wins: stages are data in `src/content/stages.py`, bosses
 in `src/content/bosses.py`, the engine in `src/sim/stage_director.py` and
 `src/sim/boss.py`.

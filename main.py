@@ -328,6 +328,8 @@ def _parse_args(argv=None):
                        help="autodiagnosi headless (risorse, GameEnv, genoma), esito JSON")
     group.add_argument("--selftest-pool", action="store_true",
                        help="verifica che multiprocessing.Pool funzioni (anche da eseguibile)")
+    group.add_argument("--selftest-train", action="store_true",
+                       help="un'iterazione minima di TRAIN FAST in una cartella temporanea")
     group.add_argument("--shots", metavar="DIR",
                        help="screenshot headless di ogni scena in DIR e giro del grafo delle scene")
     return parser.parse_args(argv)
@@ -344,6 +346,9 @@ if __name__ == "__main__":
     elif args.selftest_pool:
         from src.selftest import run_selftest_pool
         sys.exit(run_selftest_pool())
+    elif args.selftest_train:
+        from src.selftest import run_selftest_train
+        sys.exit(run_selftest_train())
     elif args.shots:
         sys.exit(take_shots(args.shots))
     main()

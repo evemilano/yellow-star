@@ -9,7 +9,7 @@ Output in build/ (temporanei) e dist/YellowStar/YellowStar.exe (entrambi in
 .gitignore). Le risorse in sola lettura finiscono accanto all'eseguibile
 (sys._MEIPASS, lette con src.paths.resource_path); i dati scrivibili vanno in
 %LOCALAPPDATA%\\YellowStar (src.paths.user_path, override YELLOWSTAR_HOME).
-Verifica: YellowStar.exe --selftest e --selftest-pool (con windowed l'esito
+Verifica: YellowStar.exe --selftest, --selftest-pool e --selftest-train (con windowed l'esito
 e' in <user_path>/logs/selftest*.json).
 """
 
@@ -74,6 +74,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
+    icon=_res("assets", "gfx", "icon.ico"),
 )
 coll = COLLECT(
     exe,

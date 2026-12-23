@@ -1,4 +1,4 @@
-"""Autodiagnosi di `main.py --selftest` e `--selftest-pool`.
+"""Autodiagnosi di `main.py --selftest`, `--selftest-pool` e `--selftest-train`.
 
 Servono soprattutto per l'eseguibile PyInstaller: verificano che risorse,
 pygame headless, GameEnv, neat e il `multiprocessing.Pool` funzionino da
@@ -7,6 +7,7 @@ non c'e' (eseguibile windowed) o il gioco gira da eseguibile, scritto anche in
 `user_path('logs', '<nome>.json')`.
 """
 
+import io
 import json
 import os
 import sys
@@ -170,3 +171,53 @@ def run_selftest_pool() -> int:
         report["error"] = repr(e)
         report["traceback"] = traceback.format_exc()
     return _emit(report, "selftest_pool")
+
+
+def run_selftest_train() -> int:
+    """Un'iterazione minima di TRAIN FAST (numpy, Pool, record, checkpoint).
+
+    Tutti i path del training sono dirottati in una cartella temporanea: record,
+    checkpoint e storico veri non vengono letti ne' scritti.
+    """
+    report = _base_report("train")
+    try:
+        import tempfile
+        _init_headless()
+        from src import neat_trainer as nt
+        from src import ppo_trainer as pt
+        t0 = time.perf_counter()
+        with tempfile.TemporaryDirectory(prefix="yellowstar_selftest_") as tmp:
+            nt.AI_DIR = tmp
+            nt.BEST_GENOME_PATH = os.path.join(tmp, "best_genome.pkl")
+            nt.BEST_GENOME_META_PATH = os.path.join(tmp, "best_genome_meta.json")
+            nt.CHECKPOINT_PREFIX = os.path.join(tmp, "neat-checkpoint-")
+            nt.SESSIONS_DIR = os.path.join(tmp, "human_sessions")
+            nt.HISTORY_PATH = os.path.join(tmp, "training_history.jsonl")
+            nt.DASHBOARD_DIR = os.path.join(tmp, "dashboard")
+            nt.DASHBOARD_AUTO_OPEN = False
+            nt.MAX_FRAMES_PER_EPISODE = nt.VALIDATION_MAX_FRAMES = 600
+            nt.CONFIRMATION_SEEDS = nt.CONFIRMATION_SEEDS[:4]
+            nt.CONFIRMATION_BLOCK = 2
+            pt.GAMES_PER_ITERATION = 8
+            pt.WARMUP_ITERATIONS = 0
+            make_pool = pt._make_pool
+            pt._make_pool = lambda workers: make_pool(min(2, workers))
+            trainer = pt.PpoTrainer(seed=1)
+            out, sys.stdout = sys.stdout, io.StringIO()     # stdout: solo il JSON
+            try:
+                trainer.train(generations=1)
+            finally:
+                sys.stdout = out
+            files = {n: os.path.isfile(os.path.join(tmp, n)) for n in
+                     ("best_genome.pkl", pt.CHECKPOINT_NAME, "training_history.jsonl")}
+        report["train"] = {
+            "games": trainer.games_played, "record": round(trainer.best_fitness, 1),
+            "finite": bool(trainer.learner.finite()), "files": files,
+            "seconds": round(time.perf_counter() - t0, 1),
+        }
+        report["ok"] = bool(trainer.games_played == 8 and trainer.learner.finite()
+                            and all(files.values()))
+    except Exception as e:
+        report["error"] = repr(e)
+        report["traceback"] = traceback.format_exc()
+    return _emit(report, "selftest_train")

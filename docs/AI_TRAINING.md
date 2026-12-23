@@ -5,7 +5,7 @@ The AI pilot is a small neural network (40 inputs, 32 neurons, 5 commands). It p
 - **TRAIN FAST** uses PPO, a reinforcement learning method: one network plays, sees which moves went better than expected and does them more often. **This is the one to use.**
 - **TRAIN WATCH** uses [NEAT](https://neat-python.readthedocs.io/), which evolves a population of networks while you watch them play. Nice to look at, far too slow to beat a good pilot.
 
-Technical details (observation, fitness, parameters) are in the README, section *AI / Machine Learning System*.
+Technical details (observation, fitness, parameters) are in [AI_SYSTEM.md](AI_SYSTEM.md).
 
 ## Before you start
 
