@@ -190,6 +190,13 @@ class CampaignSelectScene(MenuScene):
         self.save = load_save()
         self._build()
 
+    def update(self, dt):
+        # sfondo: il bioma dello stage evidenziato (sulla difficolta' resta l'ultimo)
+        stage = getattr(self.form.focused, "stage", None)
+        if stage is not None:
+            self.biome = stage.biome
+        super().update(dt)
+
     def draw(self, surface):
         self.draw_background(surface)
         self.draw_title(surface)
@@ -203,7 +210,7 @@ class CampaignSelectScene(MenuScene):
                    S.CAMPAIGN_CLEARED.format(difficulty=S.DIFFICULTY_LABELS[sv.difficulty]),
                    theme.GOOD, align="center")
         else:
-            T.draw(surface, (L.W // 2, r.bottom + L.g(4)), S.CAMPAIGN_HINT, theme.DIM,
+            T.draw(surface, (L.W // 2, r.bottom + L.g(4)), S.CAMPAIGN_HINT, theme.MUTED,
                    align="center")
         self.draw_footer(surface)
 
@@ -228,6 +235,7 @@ class StageIntroScene(Scene):
         self.view = self.app.world_view()
         bg = self.view.background
         if bg is not None:
+            self.app.backdrop.lend(bg, self.stage.biome)
             bg.fixed(self.stage.biome, fade=False)
             bg.set_scroll_scale(1.0)
 
@@ -463,6 +471,7 @@ class StageClearScene(MenuScene):
         self.seconds = seconds
         self.kills = kills
         self.hi_score = hi_score
+        self.biome = stage.biome
         save = load_save()
         self.prev_unlocked = save.unlocked
         self.new_best = save.record_stage(run.difficulty, stage.number, score)
@@ -473,6 +482,13 @@ class StageClearScene(MenuScene):
         self.unlocked = save.unlocked
         label = S.CLEAR_NEXT if stage.number < STAGE_COUNT else S.CLEAR_FINISH
         self.form = Menu([Button(label, "next")], L.centered(24, 2, row=33))
+
+    def enter(self):
+        bg = self.app.world_view().background
+        self.app.backdrop.show(bg)
+        if bg is not None and self.stage.number < STAGE_COUNT:
+            # il bioma dello stage dopo si costruisce mentre si legge il riepilogo
+            bg.prebuild(get_stage(self.stage.number + 1).biome)
 
     def title_text(self):
         return S.STAGE_CLEAR_TITLE.format(n=self.stage.number)
@@ -536,6 +552,7 @@ class VictoryScene(MenuScene):
 
     music = "title"     # il tema principale come finale (lo stinger victory e'
                         # gia' suonato sull'evento campaign_victory, S4)
+    biome = STAGES[-1].biome
 
     def __init__(self, app, run, score, hi_score=0):
         super().__init__(app)

@@ -1,4 +1,4 @@
-"""Effetti a schermo: particelle, onde d'urto, shake e flash.
+"""Effetti a schermo: particelle, frammenti, onde d'urto, shake e flash.
 
 Hanno un proprio `random.Random`: non toccano il `random` globale ne' quello
 della simulazione, quindi accenderli o spegnerli non cambia la partita.
@@ -7,6 +7,11 @@ Il tempo e' a tick (una chiamata di `update()` per passo di simulazione).
 Le particelle invecchiano lungo una rampa della palette, dal tono caldo al
 piu' scuro: finche' il tono e' emissivo vengono scritte anche nel buffer
 emissivo e prendono il bloom.
+
+I frammenti (`shatter`) sono i pezzi dei nemici distrutti: sprite gia' pronti
+di src/gfx/shards.py, qui solo il volo. Li disegna il WorldView come item
+(`shard_items`), sotto navi e proiettili. Al massimo `MAX_SHARDS` vivi: oltre
+il tetto spariscono i piu' vecchi.
 """
 
 import math
@@ -15,6 +20,12 @@ import random
 import pygame
 
 from src import palette as pal
+from src.gfx import LOGICAL_SIZE
+from src.gfx.shards import (COLD, DARK, DEBRIS, DEFAULT_DEBRIS, DYING, HOT, HOT_TICKS,
+                            STEPS)
+
+MAX_SHARDS = 120
+SHARD_MARGIN = 24       # px oltre il bordo dopo cui un frammento e' perso
 
 
 class Fx:
@@ -24,6 +35,10 @@ class Fx:
         self.particles = []
         # onda d'urto: [x, y, raggio, velocita', eta', vita, spessore, toni]
         self.rings = []
+        # frammento: [x, y, vx, vy, eta', vita, volo (Debris),
+        # passi per scatto (col segno del verso), fase, sprite, variante]
+        self.shards = []
+        self.debris = {}        # tabella di shards.install (la da' il WorldView)
         self.trauma = 0.0
         self.shake_max = 6.0
         self.flash_color = (0, 0, 0)
@@ -75,9 +90,55 @@ class Fx:
         self.rings.append([float(x), float(y), float(radius), speed, 0, max(1, life),
                            width, self._tones(ramp, hot)])
 
+    def shatter(self, x, y, kind, elite=False, push=(0.0, 0.0), share=1.0):
+        """Rompe un bersaglio di tipo `kind` nei suoi pezzi.
+
+        Ogni pezzo parte da dove stava nello sprite e si allontana dal centro
+        col carattere del tipo (`DEBRIS`); `push` e' la spinta della causa,
+        `share` la quota di pezzi (i primi: i piu' riconoscibili).
+        """
+        pieces = self.debris.get((kind, elite)) or self.debris.get((kind, False))
+        if not pieces:
+            return
+        rng = self.rng
+        d = DEBRIS.get(kind, DEFAULT_DEBRIS)
+        n = max(1, math.ceil(len(pieces) * share))
+        for name, variant, dx, dy in pieces[:n]:
+            a = math.atan2(dy, dx) + rng.uniform(-d.spread, d.spread)
+            s = d.speed * rng.uniform(0.7, 1.25)
+            self.shards.append([
+                float(x + dx), float(y + dy),
+                math.cos(a) * s + (d.push[0] + push[0]) * rng.uniform(0.8, 1.15),
+                math.sin(a) * s + d.push[1] + push[1],
+                0, rng.randint(*d.life), d,
+                rng.randint(*d.spin) * rng.choice((-1, 1)),
+                rng.uniform(0, 2 * math.pi), name, variant])
+        if len(self.shards) > MAX_SHARDS:
+            del self.shards[:len(self.shards) - MAX_SHARDS]
+
+    def shard_items(self, cold=False):
+        """Item (kind, rect, variante, frame) dei frammenti, posizioni intere.
+
+        `cold`: senza lo stadio incandescente, il cui bordo arancio in alto
+        contrasto sembrerebbe il contorno di un nemico vivo."""
+        out = []
+        for x, y, _vx, _vy, age, life, d, spin, phase, name, variant in self.shards:
+            if age < HOT_TICKS and not cold:
+                stage = HOT
+            elif age * 10 < life * 6:
+                stage = COLD
+            else:
+                stage = DARK if age * 100 < life * 85 else DYING
+            if d.sway:
+                x += d.sway * (math.sin(phase + age * 0.13) - math.sin(phase))
+            step = int(age / spin) % STEPS
+            out.append((name, (round(x), round(y), 0, 0), variant, stage * STEPS + step))
+        return out
+
     def clear(self):
         """Toglie ogni effetto in corso (nuova partita)."""
         self.particles.clear()
+        self.shards.clear()
         self.rings.clear()
         self.trauma = 0.0
         self.flash_t = 0
@@ -106,6 +167,19 @@ class Fx:
             p[1] += p[3]
             alive.append(p)
         self.particles = alive
+        if self.shards:
+            w, h = LOGICAL_SIZE[0] + SHARD_MARGIN, LOGICAL_SIZE[1] + SHARD_MARGIN
+            live = []
+            for p in self.shards:
+                p[4] += 1
+                d = p[6]
+                p[2] *= d.drag
+                p[3] = p[3] * d.drag + d.gravity
+                p[0] += p[2]
+                p[1] += p[3]
+                if p[4] < p[5] and -SHARD_MARGIN < p[0] < w and -SHARD_MARGIN < p[1] < h:
+                    live.append(p)
+            self.shards = live
         if self.rings:
             for g in self.rings:
                 g[4] += 1

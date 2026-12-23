@@ -48,6 +48,8 @@ class Renderer:
         self.bloom.enabled = bloom
         self.clear_color = pal.COLORS["n0"]
         self.debug_hitboxes = False
+        # Alto contrasto: contorni pronti per chiave dello sprite (contrast.py)
+        self.outlines = None
         self.stats = {"sprites": 0}
         # (kind, variant) -> (sprite, agganci risolti): niente lookup, f-string
         # o liste create a ogni item
@@ -125,7 +127,12 @@ class Renderer:
         fps_tick = self.fps_tick
         for sub, dx, dy in behind:
             self._blit_sprite(target, sub, sub.frame_at(None, tick, fps_tick), x + dx, y + dy, emit)
-        self._blit_sprite(target, spr, spr.frame_at(frame, tick, fps_tick), x, y, emit)
+        idx = spr.frame_at(frame, tick, fps_tick)
+        if self.outlines is not None:
+            ring = self.outlines.get(spr.key)
+            if ring is not None:
+                target.blit(ring[1][idx], (x - ring[0], y - ring[0]))
+        self._blit_sprite(target, spr, idx, x, y, emit)
         for sub, dx, dy in front:
             self._blit_sprite(target, sub, sub.frame_at(None, tick, fps_tick), x + dx, y + dy, emit)
         self.stats["sprites"] = self._count

@@ -197,6 +197,9 @@ def take_shots(out_dir, seed=3):
         tr.press(app, inp.UI_BACK)
     tr.choose(app, "how_to_play")
     shot("15_how_to_play")
+    for i in range(2, len(app.scenes.top.tabs.labels) + 1):
+        tr.press(app, inp.UI_RIGHT)
+        shot(f"15_how_to_play_{i}")
     tr.press(app, inp.UI_BACK)
     tr.choose(app, "credits")
     shot("16_credits")

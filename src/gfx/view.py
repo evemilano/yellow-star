@@ -27,7 +27,14 @@ nucleo dei boss resta sempre leggibile.
 Bomba e boss: la bomba e' un'onda che attraversa lo schermo e i bersagli
 esplodono quando li raggiunge (nella simulazione sono gia' morti: fino ad
 allora resta il loro fantasma); i boss hanno scintille sui colpi (grigie se
-assorbiti), onda e rottami al cambio di fase e una morte in tre tempi.
+assorbiti), onda e rottami al cambio di fase e una morte in tre tempi. Lo
+scafo si rovina con la vita (`boss_damage_stage`, varianti `d1`/`d2`
+dell'atlas) e dalle ferite escono fumo e, senza flash ridotti, scintille.
+
+Morte dei nemici: `_burst_target` rompe il bersaglio nei suoi pezzi
+(src/gfx/shards.py, `Fx.shatter`), con scintille, scoppi secondari e spinta
+diversi per tipo e causa; gli asteroidi danno roccia e polvere, senza fuoco.
+Esplosioni e frammenti stanno sotto navi, missili e proiettili.
 
 Effetti, sfondo e particelle hanno RNG propri (Fx, biomi): accenderli o
 spegnerli non cambia la simulazione. Niente allocazioni per frame: scudo,
@@ -43,6 +50,8 @@ from src import palette as pal
 from src.gfx import LOGICAL_SIZE
 from src.gfx.atlas import default_atlas
 from src.gfx.bitmap_font import BitmapFont
+from src.gfx import shards
+from src.gfx.contrast import PlayfieldContrast, Underlay
 from src.gfx.fx import Fx
 from src.gfx.renderer import Renderer
 
@@ -55,9 +64,10 @@ EXPLOSION_TICKS = 30        # durata di explosion_m (10 frame a 20 fps)
 EXPLOSION_FOR = {
     "drone": "explosion_s", "weaver": "explosion_s", "diver": "explosion_s",
     "charger": "explosion_m", "gunner": "explosion_m", "bulwark": "explosion_l",
-    "asteroid_s": "explosion_s", "asteroid_m": "explosion_m", "asteroid_l": "explosion_m",
+    "asteroid_s": "dust_s", "asteroid_m": "dust_m", "asteroid_l": "dust_m",
 }
-EXPLOSION_ANIM = {"explosion_s": (3, 8), "explosion_m": (3, 10), "explosion_l": (4, 14)}
+EXPLOSION_ANIM = {"dust_s": (3, 8), "dust_m": (3, 10),
+                  "explosion_s": (3, 8), "explosion_m": (3, 10), "explosion_l": (4, 14)}
 EXPLOSION_MAX_TICKS = max(f * n for f, n in EXPLOSION_ANIM.values())
 ENEMY_HIT_FLASH_TICKS = 4   # lampo di un nemico o asteroide colpito e vivo
 HIT_FLASH_TICKS = 8         # variante 'flash' della nave dopo un colpo
@@ -67,10 +77,26 @@ CHARGE_BLINK_TICKS = 10
 BOMB_WAVE_SPEED = 40
 BOMB_WAVE_LIFE = 17
 BOMB_DELAY_MAX = 12
+# Spinta sui frammenti (px a passo) per causa: colpi e missili arrivano da
+# sinistra, lo speronamento anche; la bomba spinge in fuori dal suo centro
+SHARD_PUSH = {"bullet": 0.5, "missile": 1.3, "ram": 1.1}
+SHARD_PUSH_BOMB = 1.6
+SHARD_SHARE_BOMB = 0.5      # la bomba uccide a decine: meta' dei pezzi
 # Tassello del laser dei boss (assets_src/projectiles.py)
 LASER_TILE = 64
 # Agonia di un boss: negli ultimi passi il contorno resta acceso
 BOSS_GLOW_TICKS = 40
+# Danni visibili dei boss: frazioni di vita a cui lo scafo passa a `d1` e `d2`.
+# Terzi della barra (e soglie di fase di GLACIER e SKYHOLD); l'Eclipse cambia
+# gia' aspetto a 0.66 e 0.33 con le fasi, quindi i danni cadono a meta' delle
+# prime due e il giocatore vede cinque aspetti in fila
+DAMAGE_STEPS = (0.66, 0.33)
+DAMAGE_STEPS_FOR = {"eclipse": (0.83, 0.5)}
+# Per stadio (0-2): passi tra due sbuffi di fumo e tra due spruzzi di
+# scintille, su tutto il boss (il costo non cresce con le parti)
+SMOKE_EVERY = (0, 5, 2)
+SPARKS_EVERY = (0, 50, 18)
+SMOKE_WISP = 24              # passi di fumo di fila dalla stessa ferita
 SHIELD_RADIUS = 16
 FIELD_RADIUS = 40
 
@@ -84,6 +110,25 @@ TELEGRAPH_SPEED = 1
 TELEGRAPH_GAP = 8
 TELEGRAPH_HOT = 0.66
 TELEGRAPH_RETICLE = 9
+
+
+def boss_damage_stage(boss):
+    """Stadio di danno di un boss (0 intatto, 1, 2) dalla sola frazione di
+    vita; in agonia vale l'ultimo."""
+    hp_max = getattr(boss, "hp_max", 0)
+    if hp_max <= 0:
+        return 0
+    left = boss.hp / hp_max
+    steps = DAMAGE_STEPS_FOR.get(getattr(boss, "frame", None), DAMAGE_STEPS)
+    return sum(left <= t for t in steps)
+
+
+def part_damage_stage(part, stage):
+    """Stadio di una parte: i segmenti pari del serpent restano indietro di
+    uno, cosi' il corpo non e' una fila di ferite uguali."""
+    if stage and getattr(part.pdef, "segment", 0) % 2 == 0 and part.role == "turret":
+        return stage - 1
+    return stage
 
 
 class Telegraph:
@@ -123,12 +168,15 @@ class WorldView:
         self.fx = Fx(seed)
         self.fx.shake_enabled = shake
         self.fx.flash_enabled = flash
+        self.fx.debris = shards.install(self.atlas)
         self.particles = particles
         # Sfondo: biomi in rotazione (biome=None) o fisso su un bioma
         self.background = None
         if background:
             from src.parallax import BiomeBackground
             self.background = BiomeBackground(seed, biome=biome)
+        self._contrast = None          # opzione "High contrast" (src/gfx/contrast.py)
+        self._underlay = Underlay()
         self.small = BitmapFont(self.atlas, "small")
         self.big = BitmapFont(self.atlas, "display")
         self.ship_kinds = {t: (f"ship_t{t}" if f"ship_t{t}" in self.atlas else "ship_t1")
@@ -139,6 +187,7 @@ class WorldView:
         self._field = self._ring(FIELD_RADIUS, C["vi3"], 110, fill_alpha=26)
         self.veil = pygame.Surface(LOGICAL_SIZE, pygame.SRCALPHA)
         self.veil.fill((0, 0, 0, 150))
+        self._looks = {}         # (kind, fase, stadio, tono) -> variante del boss
         self.reset()
 
     @property
@@ -148,6 +197,16 @@ class WorldView:
     @bloom.setter
     def bloom(self, value):
         self.renderer.bloom.enabled = bool(value)
+
+    @property
+    def high_contrast(self):
+        return self.renderer.outlines is not None
+
+    @high_contrast.setter
+    def high_contrast(self, value):
+        if value and self._contrast is None:
+            self._contrast = PlayfieldContrast(self.atlas)
+        self.renderer.outlines = self._contrast.outlines if value else None
 
     @staticmethod
     def _ring(radius, rgb, alpha, fill_alpha=0):
@@ -160,21 +219,23 @@ class WorldView:
         pygame.draw.circle(s, (*rgb, alpha // 3), (c, c), radius - 2, 1)
         return s
 
-    def reset(self):
-        """Nuova partita: niente esplosioni, particelle, shake o flash."""
+    def reset(self, biome=None):
+        """Nuova partita: niente esplosioni, particelle, shake o flash.
+        `biome`: sfondo fisso dello stage (campagna)."""
         self.explosions = []     # [x, y, tick di inizio, sprite]
         self.hit_flash = {}      # indice nave -> tick di fine
         self.telegraphs = []     # Telegraph attivi (evento telegraph_start)
         self.scroll = 0.0
         self.tick = 0
         self.ghosts = []         # vittime della bomba: [kind, rect, variante, fine]
-        self.blasts = []         # scoppi in ritardo: [tick, x, y, rampa, n]
+        self.blasts = []         # scoppi in ritardo: [tick, x, y, kind, elite, spinta]
         self.boss_hits = {}      # parte del boss -> tick dell'ultimo colpo valido
         self.dying = None        # boss in agonia (rect dello scafo)
+        self._damage = (None, 0)  # (boss, stadio di danno) dell'ultimo passo
         self._world = None
         self.fx.clear()
         if self.background is not None:
-            self.background.restart()
+            self.background.restart(biome)
 
     # ── eventi ──
 
@@ -191,22 +252,15 @@ class WorldView:
                     continue
                 if bomb is not None and cause == 'bomb':
                     self._bomb_victim(bomb, x, y, tick, data['kind'], data['kind'],
-                                      "elite" if data['elite'] else None, "or", 10)
+                                      "elite" if data['elite'] else None)
                     continue
-                self.explosions.append([x, y, tick, EXPLOSION_FOR.get(data['kind'], "explosion_m")])
-                if parts:
-                    n = 10 if cause == 'bomb' else 18
-                    fx.burst(x, y, n, ramp="or", speed=(0.6, 2.6))
-                    fx.burst(x, y, 5, ramp="ye", speed=(0.3, 1.2), size=2)
-                fx.shake(0.35 if cause == 'ram' else 0.1)
+                self._burst_target(x, y, tick, data['kind'], data['elite'], cause)
             elif etype == 'asteroid_destroyed':
                 if bomb is not None and data.get('cause') == 'bomb':
                     self._bomb_victim(bomb, x, y, tick, data['kind'], f"{data['kind']}0",
-                                      None, "vi", 12)
+                                      None)
                     continue
-                self.explosions.append([x, y, tick, EXPLOSION_FOR.get(data['kind'], "explosion_m")])
-                if parts:
-                    fx.burst(x, y, 12, ramp="vi", speed=(0.5, 2.0))
+                self._burst_target(x, y, tick, data['kind'], False, data.get('cause'))
             elif etype == 'asteroid_hit':
                 if parts:
                     fx.burst(x, y, 4, ramp="vi", speed=(0.4, 1.4), life=(6, 12))
@@ -298,24 +352,52 @@ class WorldView:
                     fx.ring(x, y, "ye", speed=6.0, life=26, width=3)
                     fx.burst(x, y, 40, ramp="or", speed=(1.0, 4.5), life=(16, 34))
 
+    # ── morte dei nemici ──
+
+    def _burst_target(self, x, y, tick, kind, elite, cause):
+        """Morte di un nemico o asteroide: scoppio, frammenti e scintille."""
+        d = shards.DEBRIS.get(kind, shards.DEFAULT_DEBRIS)
+        fx = self.fx
+        rng = fx.rng
+        self.explosions.append([x, y, tick, EXPLOSION_FOR.get(kind, "explosion_m")])
+        # scoppi secondari sfalsati: di piu' sui pesanti e sugli elite
+        for i in range(d.pops + (1 if elite else 0)):
+            r = 9 + 3 * d.pops
+            self.explosions.append([x + rng.randint(-r, r), y + rng.randint(-r, r),
+                                    tick + 5 + 5 * i + rng.randint(0, 4), "explosion_s"])
+        fx.shake(max(0.35, d.shake) if cause == 'ram' else d.shake)
+        if self.particles:
+            self._debris(x, y, kind, elite, (SHARD_PUSH.get(cause, 0.0), 0.0), 1.0)
+
+    def _debris(self, x, y, kind, elite, push, share):
+        """Particelle di una morte: frammenti, scintille, anello degli elite."""
+        fx = self.fx
+        fx.shatter(x, y, kind, elite, push, share)
+        for n, ramp, speed, life, size in shards.DEBRIS.get(kind, shards.DEFAULT_DEBRIS).sparks:
+            fx.burst(x, y, math.ceil(n * share), ramp=ramp, speed=speed, life=life, size=size)
+        if elite:
+            fx.ring(x, y, "or", speed=2.2, life=14, width=2)
+
     # ── bomba ──
 
-    def _bomb_victim(self, bomb, x, y, tick, kind, sprite, variant, ramp, n):
+    def _bomb_victim(self, bomb, x, y, tick, kind, sprite, variant):
         """Bersaglio della bomba: esplode quando l'onda lo raggiunge."""
         dist = math.hypot(x - bomb[0], y - bomb[1])
         at = tick + min(BOMB_DELAY_MAX, int(dist / BOMB_WAVE_SPEED))
         self.explosions.append([x, y, at, EXPLOSION_FOR.get(kind, "explosion_m")])
         if at > tick:
             self.ghosts.append([sprite, (x, y, 0, 0), variant, at])
-        self.blasts.append([at, x, y, ramp, n])
+        k = SHARD_PUSH_BOMB / max(1.0, dist)
+        push = ((x - bomb[0]) * k, (y - bomb[1]) * k)
+        self.blasts.append([at, x, y, kind, variant == "elite", push])
 
     def _run_blasts(self):
         """Particelle degli scoppi arrivati al loro tick, fantasmi scaduti."""
         tick = self.tick
         if self.blasts:
-            for at, x, y, ramp, n in self.blasts:
+            for at, x, y, kind, elite, push in self.blasts:
                 if at <= tick and self.particles:
-                    self.fx.burst(x, y, n, ramp=ramp, speed=(0.6, 2.6))
+                    self._debris(x, y, kind, elite, push, SHARD_SHARE_BOMB)
             self.blasts = [b for b in self.blasts if b[0] > tick]
         if self.ghosts:
             self.ghosts = [g for g in self.ghosts if g[3] > tick]
@@ -391,31 +473,97 @@ class WorldView:
         elif self.boss_hits:
             self.boss_hits.clear()
 
-    def _boss_sprite(self, boss, part, flash):
-        """(kind, variante) dello sprite di una parte del boss nell'atlas.
-
-        Kind: i segmenti del serpent (`_turret` con `segment`) usano
-        `boss_serpent_segment` e l'ultimo `boss_serpent_tail`. Variante: fase
-        (`phase2`/`phase3`, solo se l'atlas le ha), poi `flash` o `enrage`,
-        combinate come nei nomi dell'atlas (`phase2_flash`); se la
-        combinazione manca si ripiega sulle parti, poi sulla palette
-        dell'incontro (`mk2`) e infine sullo sprite base.
-        """
-        sprites = self.atlas.sprites
+    def _boss_kind(self, boss, part):
+        """Kind dell'atlas di una parte: i segmenti del serpent (`_turret` con
+        `segment`) usano `boss_serpent_segment`, l'ultimo `boss_serpent_tail`."""
         kind = part.kind
         seg = getattr(part.pdef, "segment", 0)
         if seg and part.role == "turret" and kind.startswith("boss_serpent"):
             last = max(getattr(p.pdef, "segment", 0) for p in boss.parts)
             alt = "boss_serpent_tail" if seg == last else "boss_serpent_segment"
-            if alt in sprites:
-                kind = alt
-        phase = f"phase{boss.phase + 1}" if boss.phase > 0 else None
-        mod = "flash" if flash else ("enrage" if boss.enraged else None)
-        for cand in (f"{phase}_{mod}" if phase and mod else None, phase, mod,
-                     part.variant):
-            if cand and f"{kind}:{cand}" in sprites:
-                return kind, cand
-        return kind, None
+            if alt in self.atlas.sprites:
+                return alt
+        return kind
+
+    def _boss_look(self, kind, phase, stage, mods):
+        """Variante `<fase>_<danno>_<tono>` piu' vicina tra quelle dell'atlas.
+
+        `mods`: toni in ordine di preferenza (`flash`, `enrage`, `mk2`); si
+        rinuncia per ultimo al tono, prima alla fase e prima ancora al danno
+        (uno stadio alla volta: nuclei e cannoni non ne hanno).
+        """
+        key = (kind, phase, stage, mods)
+        if key not in self._looks:
+            sprites = self.atlas.sprites
+            names = ("_".join(n for n in (ph, f"d{d}" if d else None, mod) if n)
+                     for mod in (*mods, None)
+                     for ph in ((f"phase{phase + 1}", None) if phase > 0 else (None,))
+                     for d in range(stage, -1, -1))
+            self._looks[key] = next((n for n in names if n and f"{kind}:{n}" in sprites), None)
+        return self._looks[key]
+
+    def _boss_sprite(self, boss, part, flash):
+        """(kind, variante) dello sprite di una parte del boss nell'atlas.
+
+        Variante: fase (`phase2`/`phase3`), stadio di danno (`d1`/`d2`) e
+        tono (`flash`, `enrage` o la palette dell'incontro, `mk2`), combinati
+        come nei nomi dell'atlas (`phase2_d1_flash`); vedi `_boss_look`.
+        """
+        kind = self._boss_kind(boss, part)
+        stage = part_damage_stage(part, boss_damage_stage(boss))
+        mods = tuple(m for m in ("flash" if flash else ("enrage" if boss.enraged else None),
+                                 part.variant) if m)
+        return kind, self._boss_look(kind, boss.phase, stage, mods)
+
+    def _boss_vents(self, boss, stage, since=1):
+        """Punti (x, y) a schermo delle ferite che fumano (ancore
+        `smoke<stadio>_<i>` dello sprite), aperte dallo stadio `since` in poi."""
+        out = []
+        for part in boss.parts:
+            spr = self.atlas.sprites.get(self._boss_kind(boss, part))
+            if spr is None:
+                continue
+            top = part_damage_stage(part, stage)
+            for name, (ax, ay) in spr.anchors.items():
+                if name.startswith("smoke") and since <= int(name[5]) <= top:
+                    out.append((part.rect.centerx - spr.half[0] + ax,
+                                part.rect.centery - spr.half[1] + ay))
+        return out
+
+    def _boss_wear(self, world):
+        """Fumo e scintille dalle ferite, schegge quando se ne apre una."""
+        boss = getattr(world, "boss", None)
+        if boss is None:
+            self._damage = (None, 0)
+            return
+        stage = boss_damage_stage(boss)
+        seen, before = self._damage
+        self._damage = (boss, stage)
+        if not stage or not self.particles:
+            return
+        fx = self.fx
+        if seen is boss and stage > before:
+            for x, y in self._boss_vents(boss, stage, stage):
+                fx.burst(x, y, 7, ramp="n", hot=5, speed=(0.6, 2.4), life=(20, 36), size=2,
+                         gravity=0.04)
+                fx.burst(x, y, 6, ramp="or", speed=(0.5, 2.0), life=(10, 20))
+        smoke = self.tick % SMOKE_EVERY[stage] == 0
+        sparks = not self.reduced_flashes and self.tick % SPARKS_EVERY[stage] == 0
+        if not (smoke or sparks):
+            return
+        vents = self._boss_vents(boss, stage)
+        if not vents:
+            return
+        if smoke:
+            # una ferita alla volta: gli sbuffi si toccano e fanno un pennacchio
+            # grigio, non emissivo, che sale e resta indietro
+            x, y = vents[(self.tick // SMOKE_WISP) % len(vents)]
+            fx.burst(x + fx.rng.randint(-1, 1), y, 1, ramp="n", hot=5, speed=(0.55, 0.8),
+                     life=(26, 34 + 12 * stage), size=1 + stage, drag=0.99, gravity=-0.012,
+                     angle=-0.6, spread=0.22)
+        if sparks:
+            x, y = fx.rng.choice(vents)
+            fx.burst(x, y, 2 + stage, ramp="or", speed=(0.4, 1.4), life=(6, 14), gravity=0.05)
 
     # ── sfondo ──
 
@@ -451,6 +599,7 @@ class WorldView:
         self._world = world
         self.on_events(world.events, self.tick)
         self._follow_boss(world)
+        self._boss_wear(world)
         self._run_blasts()
         if self.background is not None:
             self.on_biome_change(world.events)
@@ -482,7 +631,12 @@ class WorldView:
         if self.explosions and t - self.explosions[0][2] >= EXPLOSION_MAX_TICKS:
             self.explosions = [e for e in self.explosions if t - e[2] < EXPLOSION_MAX_TICKS]
         if self.telegraphs:
-            self.telegraphs = [g for g in self.telegraphs if t < g.end]
+            # attacco del boss annullato (bomba, cambio di fase, morte): la sua
+            # linea sparisce, non arriva piu' nessun colpo
+            boss = getattr(world, "boss", None)
+            aiming = boss is not None and boss.telegraphing
+            self.telegraphs = [g for g in self.telegraphs if t < g.end
+                               and (aiming or not (g.kind or "").startswith("boss_"))]
 
     # ── scena ──
 
@@ -533,7 +687,9 @@ class WorldView:
                 if charge and part.role != "core":
                     ring = f"{kind}_charge"
                     if ring in self.atlas.sprites:
-                        app((ring, part.rect, f"phase{boss.phase + 1}", None))
+                        look = self._boss_look(
+                            ring, boss.phase, part_damage_stage(part, boss_damage_stage(boss)), ())
+                        app((ring, part.rect, look, None))
         for e in world.enemies:
             if e.boss is not None:
                 continue
@@ -545,6 +701,15 @@ class WorldView:
                 app((f"{e.kind}_charge", e.rect, None, None))
         for kind, rect, v, _end in self.ghosts:
             app((kind, rect, v, None))
+        # Esplosioni e frammenti sotto le navi e i loro colpi; l'orientamento
+        # dello scoppio viene da posizione e tick (stabile per tutta la durata)
+        for x, y, start, kind in self.explosions:
+            age = tick - start
+            per, n = EXPLOSION_ANIM[kind]
+            if 0 <= age < per * n:
+                app((kind, (x, y, 0, 0), shards.FLIPS[int(x * 7 + y * 5 + start * 3) & 3],
+                     age // per))
+        out.extend(self.fx.shard_items(cold=self.high_contrast))
         for ship in world.ships:
             for m in ship.missiles:
                 app(("missile", m.rect, None, None))
@@ -575,11 +740,6 @@ class WorldView:
                     cx, cy = p.rect.centerx + dx, p.rect.centery
                     app(("ship_pod", (cx, cy - dy, 0, 0), None, None))
                     app(("ship_pod", (cx, cy + dy, 0, 0), None, None))
-        for x, y, start, kind in self.explosions:
-            age = tick - start
-            per, n = EXPLOSION_ANIM[kind]
-            if 0 <= age < per * n:
-                app((kind, (x, y, 0, 0), None, age // per))
         return out
 
     def top_items(self, world):
@@ -685,10 +845,16 @@ class WorldView:
                 f = self._field
                 target.blit(f, (cx - f.get_width() // 2, cy - f.get_height() // 2))
 
-    def draw(self, target, world, overlay=None):
-        """Frame completo del mondo su `target` (surface logica 640x360)."""
+    def draw(self, target, world, overlay=None, under=None):
+        """Frame completo del mondo su `target` (surface logica 640x360).
+
+        `under(target)`: disegnato tra lo sfondo e gli sprite (lastre
+        dell'HUD: non coprono mai nemici e colpi).
+        """
         self._world = world
-        self.renderer.draw(target, self.items(world), background=self.background,
+        backdrop = self._underlay.setup(self.background, under,
+                                        self._contrast if self.high_contrast else None)
+        self.renderer.draw(target, self.items(world), background=backdrop,
                            scroll=self.scroll, fx=self.fx, tick=self.tick,
                            overlay=overlay, extra=self._draw_extra,
                            top=self.top_items(world))

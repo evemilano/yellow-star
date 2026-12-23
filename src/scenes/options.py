@@ -79,6 +79,9 @@ class OptionsScene(MenuScene):
                     Toggle(S.OPT_REDUCED_FLASHES, "reduced_flashes",
                            self._get("video", "reduced_flashes"),
                            self._set("video", "reduced_flashes")),
+                    Toggle(S.OPT_HIGH_CONTRAST, "high_contrast",
+                           self._get("video", "high_contrast"),
+                           self._set("video", "high_contrast"), desc=S.OPT_HIGH_CONTRAST_DESC),
                     Toggle(S.OPT_BLOOM, "bloom", self._get("video", "bloom"),
                            self._set("video", "bloom"))]
         if tab == "controls":

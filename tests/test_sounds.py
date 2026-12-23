@@ -497,7 +497,12 @@ def test_menu_ui_sounds(ui_app):
     rec.played.clear()
     tour.choose(app, "how_to_play")
     rec.played.clear()
-    tour.press(app, inp.UI_CONFIRM)                 # chiude la pagina
+    pages = len(app.scenes.top.tabs.labels)
+    for _ in range(pages - 1):                      # conferma: pagina dopo
+        tour.press(app, inp.UI_CONFIRM)
+    assert rec.played == ["ui_move"] * (pages - 1)
+    rec.played.clear()
+    tour.press(app, inp.UI_CONFIRM)                 # sull'ultima chiude
     assert rec.played == ["ui_back"]
     rec.played.clear()
     tour.press(app, inp.UI_BACK)                    # dialogo di uscita

@@ -1,6 +1,7 @@
 """Pezzi comuni delle scene: sfondo dei menu, scena di menu, dialogo, AI.
 
-- `Backdrop`: City che scorre piano con un velo scuro e il logo con bloom;
+- `Backdrop`: biomi che scorrono piano (a rotazione o quello chiesto dalla
+  scena) con un velo scuro e il logo con bloom;
 - `MenuScene`: scena con titolo, Form/Menu, descrizione della voce e
   barra dei comandi; il mouse segue hover = focus e click = conferma;
 - `ConfirmScene`: dialogo si'/no trasparente sopra la scena corrente;
@@ -25,25 +26,76 @@ from src.ui.widgets import ConfirmDialog, draw_hints
 SCROLL_PX_PER_MS = 0.045     # sfondo dei menu: ~2.7 px/s a 60 fps
 
 
-class Backdrop:
-    """Sfondo animato dei menu: City, velo e logo (con bloom)."""
+ROTATE_TICKS = 40 * 60       # permanenza di un bioma nei menu (40 s)
+ROTATE_FADE = 3 * 60         # dissolvenza della rotazione
+PICK_FADE = 24               # dissolvenza verso il bioma scelto (0.4 s)
+PICK_HOLD_MS = 160           # la scelta deve restare ferma prima della build
 
-    def __init__(self, city):
+
+class Backdrop:
+    """Sfondo animato dei menu: biomi, velo e logo (con bloom).
+
+    Senza richieste i biomi ruotano piano; una scena legata a un bioma lo
+    passa a `update` (`MenuScene.biome`). La richiesta parte solo se resta
+    ferma per PICK_HOLD_MS e se non c'e' gia' una build o una dissolvenza:
+    scorrendo in fretta gli stage si costruisce al massimo un bioma alla
+    volta e alla fine resta quello giusto. Il seed e' quello di WorldView,
+    quindi i biomi pronti passano dai menu alla partita e viceversa
+    (`lend`, `show`) senza ricostruirli.
+    """
+
+    def __init__(self, threaded=True):
         from src.gfx.atlas import default_atlas
         from src.gfx.bloom import Bloom
-        self.city = city
+        from src.parallax import BiomeBackground
+        self.biomes = BiomeBackground(duration=ROTATE_TICKS, fade=ROTATE_FADE,
+                                      threaded=threaded)
+        self._want = None
+        self._hold = 0.0
         self.scroll = 0.0
         self.tick = 0
         self.logo = default_atlas().get("logo")
         self.bloom = Bloom((L.W, L.H))
         self.emissive = pygame.Surface((L.W, L.H))
 
-    def update(self, dt):
+    def update(self, dt, biome=None):
+        """Un frame: scorrimento e bioma (`biome` None = rotazione)."""
         self.scroll += SCROLL_PX_PER_MS * dt
         self.tick += 1
+        bg = self.biomes
+        if biome != self._want:
+            self._want = biome
+            self._hold = 0.0
+        else:
+            self._hold += dt
+        if biome is None:
+            if not bg.rotate:
+                bg.set_fade(ROTATE_FADE)
+                bg.rotating()
+        else:
+            if bg.rotate:
+                bg.rotate = False
+                bg.set_fade(PICK_FADE)
+            if (self._hold >= PICK_HOLD_MS and bg.target != biome
+                    and bg.next is None and not bg.building):
+                bg.fixed(biome)
+        bg.update()
+
+    def lend(self, background, name):
+        """Presta a `background` (la partita) il bioma `name` se e' gia' pronto."""
+        for b in (self.biomes.current, self.biomes.next):
+            if b is not None and b.name == name and background.seed == self.biomes.seed:
+                background.adopt(b)
+                return True
+        return False
+
+    def show(self, background):
+        """Riprende subito il bioma della partita appena finita, senza dissolvenza."""
+        if background is not None and background.seed == self.biomes.seed:
+            self.biomes.adopt(background.current)
 
     def draw(self, surface, dim=120):
-        self.city.draw(surface, self.scroll, tick=self.tick)
+        self.biomes.draw(surface, self.scroll, tick=self.tick)
         theme.fill_alpha(surface, surface.get_rect(), theme.SHADOW, dim)
 
     def draw_logo(self, surface, cy):
@@ -75,7 +127,8 @@ class MenuScene(Scene):
 
     title = ""
     music = "menu"
-    backdrop_dim = 150
+    backdrop_dim = 160      # testi leggibili anche sui biomi piu' chiari (arctic, desert)
+    biome = None            # bioma dello sfondo (None = rotazione dei menu)
 
     def __init__(self, app):
         super().__init__(app)
@@ -116,7 +169,7 @@ class MenuScene(Scene):
         self.on_result(result)
 
     def update(self, dt):
-        self.app.backdrop.update(dt)
+        self.app.backdrop.update(dt, self.biome)
 
     def draw_background(self, surface):
         self.app.backdrop.draw(surface, self.backdrop_dim)

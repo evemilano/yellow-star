@@ -12,7 +12,8 @@ Passi per ogni `SpriteDef`:
    hanno anche `<nome>_charge` (e `<nome>_charge:<var>`): solo il contorno
    acceso, che il renderer sovrappone allo sprite durante il telegraph;
 3. impacchettamento a scaffali di tutti i frame in `sprites.png` (padding di
-   1 px), con la stessa disposizione in `sprites_e.png` che contiene solo i
+   1 px; i frame identici, come i due flash di uno sprite animato, occupano
+   un posto solo), con la stessa disposizione in `sprites_e.png` che contiene solo i
    pixel dei toni emissivi (pagina emissiva per il bloom);
 4. metadati in `sprites.json`: per ogni chiave (`nome` o `nome:variante`)
    dimensione del canvas, hitbox, posizione dei frame, fps, ancore, sprite
@@ -141,12 +142,19 @@ def build():
     entries = expand(defs)
     keys = list(entries)
 
+    # frame identici (stessi pixel e stessi toni emissivi): una sola copia
     sizes = []
+    first = {}
+    slot = {}
     for ki, key in enumerate(keys):
         d, frames = entries[key]
         w, h = d.size
-        for fi in range(len(frames)):
-            sizes.append(((ki, fi), w, h))
+        for fi, f in enumerate(frames):
+            same = (d.emissive_colors, tuple(map(tuple, f)))
+            if same not in first:
+                first[same] = (ki, fi)
+                sizes.append(((ki, fi), w, h))
+            slot[(ki, fi)] = first[same]
     pos, height = pack(sizes)
     height = max(8, height)
 
@@ -161,7 +169,7 @@ def build():
         d, frames = entries[key]
         rects, emissive = [], []
         for fi, f in enumerate(frames):
-            x, y = pos[(ki, fi)]
+            x, y = pos[slot[(ki, fi)]]
             main.blit(pk.to_surface(f), (x, y))
             e = pk.emissive_only(f, d.is_emissive)
             has_e = bool(pk.mask_of(e))

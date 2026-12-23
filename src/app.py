@@ -1,7 +1,7 @@
 """App: un solo ciclo, un solo pygame.event.get, un solo flip, scene a pila.
 
 `App` possiede finestra, surface logica 640x360, InputManager,
-AudioManager, Settings (settings.json), lo sfondo City condiviso dei menu e
+AudioManager, Settings (settings.json), lo sfondo a biomi condiviso dei menu e
 il WorldView condiviso delle partite. Ogni frame (`frame(dt)`):
 
 1. `pump()`: l'unico `pygame.event.get()` del gioco. QUIT chiude, F11
@@ -201,6 +201,10 @@ class SceneManager:
 class App:
     """Applicazione: finestra, input, audio, impostazioni e scene."""
 
+    # Biomi dei menu costruiti in un thread; test e screenshot lo spengono
+    # (tour.make_headless_app): build sincrone, frame deterministici
+    threaded_backdrop = True
+
     def __init__(self, screen=None, settings=None, audio=None, input_manager=None):
         from src.user_settings import Settings
         if screen is None:
@@ -221,7 +225,6 @@ class App:
         self.frame_count = 0
         self.ui_sounds = 0          # suoni d'interfaccia richiesti (test, dispatch)
         widgets.set_ui_sound(self.ui_sound)
-        self._city = None
         self._backdrop = None
         self._view = None
         self.apply_settings()
@@ -230,19 +233,22 @@ class App:
     # ── risorse condivise ──
 
     @property
-    def city(self):
-        """Sfondo City (costruito una volta: menu e partite)."""
-        if self._city is None:
-            from src.gfx.city import CityBiome
-            self._city = CityBiome(7).build().prepare()
-        return self._city
-
-    @property
     def backdrop(self):
+        """Sfondo dei menu (src/scenes/common.py), costruito al primo uso."""
         if self._backdrop is None:
             from src.scenes.common import Backdrop
-            self._backdrop = Backdrop(self.city)
+            self._backdrop = Backdrop(threaded=self.threaded_backdrop)
+            self._backdrop.bloom.enabled = self.settings.data["video"]["bloom"]
         return self._backdrop
+
+    def wait_backgrounds(self):
+        """Attende le build dei biomi in corso (uscita pulita: un thread non
+        deve disegnare su surface dopo pygame.quit)."""
+        if self._backdrop is not None:
+            self._backdrop.biomes.wait()
+        bg = getattr(self._view, "background", None)
+        if bg is not None:
+            bg.wait()
 
     def world_view(self):
         """WorldView condiviso delle partite, con gli effetti delle impostazioni."""
@@ -257,6 +263,7 @@ class App:
         view.fx.shake_enabled = v["screen_shake"]
         view.fx.flash_enabled = True
         view.reduced_flashes = v["reduced_flashes"]
+        view.high_contrast = v["high_contrast"]
         base = self._flash
         if v["reduced_flashes"]:
             # Flash ridotti: stessa durata, intensita' a un terzo
@@ -438,4 +445,5 @@ class App:
             for scene in reversed(self.scenes.stack):
                 scene.active = False
                 scene.exit()
+            self.wait_backgrounds()
             self.save_settings()

@@ -21,6 +21,7 @@ dissolvenza, prebuild 10 s prima. I biomi costruiti restano in una cache
 di al massimo 2 (corrente e successivo).
 """
 
+import sys
 import threading
 
 import pygame
@@ -31,6 +32,10 @@ FPS = 60
 BIOME_TICKS = 60 * FPS
 FADE_TICKS = 3 * FPS
 PREBUILD_LEAD = 10 * FPS
+# Durante una build il thread cede il GIL ogni 0.5 ms (invece di 5): il disegno
+# lo riprende piu' volte a frame e con 5 ms per volta il frame durava decine di ms
+BUILD_SWITCH_S = 0.0005
+_SWITCH_S = sys.getswitchinterval()
 SCALE_RATE = 0.02     # variazione massima del fattore di scorrimento per passo
 
 
@@ -99,7 +104,11 @@ class BiomeBackground:
             return
 
         def job():
-            b = biomes.make(name, self._seed_for(name)).build()
+            sys.setswitchinterval(BUILD_SWITCH_S)
+            try:
+                b = biomes.make(name, self._seed_for(name)).build()
+            finally:
+                sys.setswitchinterval(_SWITCH_S)
             with self._lock:
                 self._ready[name] = b
 
@@ -115,6 +124,11 @@ class BiomeBackground:
         if done:
             self._threads.pop(name, None)
         return done
+
+    @property
+    def building(self):
+        """True se una build e' in corso in un thread."""
+        return any(t.is_alive() for t in self._threads.values())
 
     def wait(self):
         """Attende le build in corso (test e anteprime)."""
@@ -174,11 +188,13 @@ class BiomeBackground:
         if start is not None:
             self.set_biome(start)
 
-    def restart(self):
+    def restart(self, biome=None):
         """Nuova partita: torna subito al bioma iniziale e alla modalita' di
-        partenza (rotazione da `order[0]` o fisso), senza dissolvenza."""
-        self.rotate = self._start is None
-        self.set_biome(self._start or self.order[0], fade=False)
+        partenza (rotazione da `order[0]` o fisso), senza dissolvenza. Con
+        `biome` (campagna) va diretto li', fisso, senza costruire l'iniziale."""
+        biome = biome or self._start
+        self.rotate = biome is None
+        self.set_biome(biome or self.order[0], fade=False)
         self._since = 0
 
     def set_biome(self, name, fade=True):
@@ -190,6 +206,7 @@ class BiomeBackground:
             return
         if name == self.current.name and self.next is None:
             self._pending = None      # richiesta annullata prima della build
+            self._trim_cache()
             return
         if not fade:
             self.current = self._get_now(name)
@@ -199,7 +216,24 @@ class BiomeBackground:
             self._trim_cache()
             return
         self._pending = name
+        self._trim_cache()      # le build delle richieste superate
         self.prebuild(name)
+
+    def adopt(self, biome):
+        """Passa subito a un bioma gia' preparato da un altro gestore con lo
+        stesso `seed` (menu e partite): stesse surface, niente build."""
+        self._cache[biome.name] = biome
+        self.current = biome
+        self.next = None
+        self._pending = None
+        self._since = 0
+        self._trim_cache()
+
+    def set_fade(self, steps):
+        """Durata delle dissolvenze; quella in corso tiene la sua frazione."""
+        steps = max(1, steps)
+        self._fade_t = self._fade_t * steps // self.fade
+        self.fade = steps
 
     def set_scroll_scale(self, f):
         """Fattore dello scorrimento (1 normale, 0 fermo), raggiunto con gradualita'."""

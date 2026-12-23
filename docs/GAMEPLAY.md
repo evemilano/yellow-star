@@ -147,6 +147,24 @@ mixed finale. Stages 2-7 share one choreography in six movements
 archetypes of their biome (more weavers in the jungle, chargers in the
 city, gunners and divers on the arctic shelf), plus a few extra set pieces.
 
+### Reading a kill
+
+Every archetype breaks into its own pieces, so the debris tells you what
+died. It is only visual: pieces never hit anything and are drawn below
+ships, missiles and bullets.
+
+| Target | Debris |
+|---|---|
+| Drone | nose, tail and fins, scattered fast and gone in half a second |
+| Weaver | violet manta wings and tail ribbons that flutter down |
+| Diver | the spear snaps and its pieces keep flying forward |
+| Charger | the steel ram and hull plates carry the charge forward |
+| Gunner | the disc opens into spinning arcs, plus the long barrel |
+| Bulwark | large, slow, falling plates and a chain of small blasts |
+| Asteroid | rock chips and grey dust, no fire |
+
+Elites burn orange, with a ring and one extra blast.
+
 ## Bosses
 
 Seven encounters on four airframes, plus the Eclipse finale. Repeated
@@ -193,6 +211,13 @@ Boss HP is x0.8 on Easy and x1.2 on Hard.
   white; a hit absorbed by the armour only throws grey sparks. A phase change
   sends out a shockwave and wreckage. The killing blow freezes the game for a
   moment, then runs at half speed for about a second while the boss breaks up.
+- **Visible damage**: the hull falls apart as the health drops. At 66% and
+  33% new holes with torn plates and glowing conduits open up, pieces of the
+  silhouette go missing and the wounds start to smoke, more heavily at the
+  second stage. The Eclipse already changes shape with its phases at 66% and
+  33%, so its damage steps are at 83% and 50%. The weak point and the guns
+  never change, and the hitboxes stay the same. With *Reduced flashes* the
+  wounds only smoke, without sparks; with particles off only the hull changes.
 - **Enrage**: after 120 s of fighting the boss enrages (an ENRAGED label
   blinks next to the bar): shorter pauses between attacks, tighter
   volleys, faster bullets and movement.

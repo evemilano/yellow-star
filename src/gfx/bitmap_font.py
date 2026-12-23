@@ -26,6 +26,7 @@ class BitmapFont:
         self.first = info["first"]
         self.last = info["last"]
         self._tinted = {}
+        self._halos = {}        # colore -> glifi allargati di 1 px (contorno)
 
     def _glyphs(self, color):
         color = tuple(color[:3])
@@ -38,6 +39,24 @@ class BitmapFont:
                 glyphs.append(s)
             self._tinted[color] = glyphs
         return glyphs
+
+    def _halo_glyphs(self, color):
+        """Glifi allargati di 1 px per lato in tinta unita (contorno, in cache)."""
+        color = tuple(color[:3])
+        halos = self._halos.get(color)
+        if halos is None:
+            halos = []
+            for g in self._glyphs(color):
+                flat = pygame.mask.from_surface(g).to_surface(setcolor=(*color, 255),
+                                                              unsetcolor=(0, 0, 0, 0))
+                w, h = g.get_size()
+                s = pygame.Surface((w + 2, h + 2), pygame.SRCALPHA)
+                for dx in range(3):
+                    for dy in range(3):
+                        s.blit(flat, (dx, dy))
+                halos.append(s)
+            self._halos[color] = halos
+        return halos
 
     def _index(self, ch):
         c = ord(ch)
@@ -53,8 +72,11 @@ class BitmapFont:
         return w, self.line * (len(lines) - 1) + self.cell[1]
 
     def render_to(self, target, pos, text, color=(230, 236, 255), shadow=None,
-                  align="left"):
+                  align="left", outline=None):
         """Disegna `text` in `target`; `shadow` = colore dell'ombra a (+1, +1).
+
+        `outline` = colore di un contorno pieno di 1 px (sostituisce l'ombra,
+        stesso numero di blit): testo leggibile su qualsiasi sfondo.
 
         `align` 'left', 'center' o 'right' rispetto a pos[0]. Ritorna il rect.
         """
@@ -65,8 +87,10 @@ class BitmapFont:
         elif align == "right":
             x0 -= w
         passes = [((1, 1), shadow), ((0, 0), color)] if shadow else [((0, 0), color)]
+        if outline:
+            passes = [((-1, -1), None), ((0, 0), color)]
         for (ox, oy), col in passes:
-            glyphs = self._glyphs(col)
+            glyphs = self._glyphs(col) if col else self._halo_glyphs(outline)
             yy = y + oy
             for line in text.split("\n"):
                 xx = x0 + ox

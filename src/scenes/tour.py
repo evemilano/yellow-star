@@ -45,6 +45,7 @@ def make_headless_app(tmp, settings=None, redirect=True):
     app = App(screen=screen, settings=st, audio=audio.AudioManager(enabled=False),
               input_manager=inp.InputManager(gamepad=False))
     app.allow_browser = False
+    app.threaded_backdrop = False       # biomi dei menu senza thread: deterministico
     return app
 
 
@@ -283,6 +284,9 @@ def tour(app):
         if key == "leaderboards":
             for a in (inp.UI_RIGHT, inp.UI_RIGHT, inp.UI_DOWN, inp.UI_LEFT, inp.UI_UP):
                 press(app, a)
+        if key == "how_to_play":
+            for _ in range(len(app.scenes.top.tabs.labels)):    # tutte le pagine
+                press(app, inp.UI_RIGHT)
         press(app, inp.UI_BACK)
         expect(app, "MainMenuScene")
 

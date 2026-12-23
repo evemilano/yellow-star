@@ -37,6 +37,10 @@ MAGENTA = C["mg3"]
 PANEL_ALPHA = 214
 VEIL_ALPHA = 150
 
+# Lastre dell'HUD: normali (velo sotto gli sprite) e ad alto contrasto
+PLATE_ALPHA = 158
+PLATE_ALPHA_HIGH = 240
+
 _fonts = {}
 _alpha_cache = {}
 
@@ -105,6 +109,21 @@ def panel(surface, rect, focused=False, accent=None, alpha=PANEL_ALPHA):
         frame(surface, rect, FOCUS, corners=TEXT)
     else:
         frame(surface, rect, LINE, corners=accent or DIM)
+
+
+def plate(surface, rect, high_contrast=False):
+    """Lastra dell'HUD: fondo n0 e tacche agli angoli; quasi opaca e con il
+    bordo intero ad alto contrasto. Senza allocazioni (fondo in cache)."""
+    rect = pygame.Rect(rect)
+    if high_contrast:
+        fill_alpha(surface, rect, SHADOW, PLATE_ALPHA_HIGH)
+        frame(surface, rect, DIM, corners=TEXT)
+        return
+    fill_alpha(surface, rect, SHADOW, PLATE_ALPHA)
+    x0, y0, x1, y1 = rect.left, rect.top, rect.right - 1, rect.bottom - 1
+    for x, y, dx, dy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+        surface.fill(FAINT, (min(x, x + 3 * dx), y, 4, 1))
+        surface.fill(FAINT, (x, min(y, y + 3 * dy), 1, 4))
 
 
 def glow_line(surface, x0, x1, y, color=FOCUS, dark=FOCUS_DARK):

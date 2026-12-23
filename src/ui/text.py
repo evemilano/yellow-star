@@ -13,11 +13,12 @@ ELLIPSIS = "..."
 
 
 def draw(surface, pos, text, color=theme.TEXT, font="small", align="left",
-         shadow=True):
-    """Disegna `text` (ombra n0 a +1,+1 se `shadow`); ritorna il rect."""
+         shadow=True, outline=False):
+    """Disegna `text` (ombra n0 a +1,+1 se `shadow`, contorno n0 di 1 px se
+    `outline`: HUD); ritorna il rect."""
     f = theme.font(font)
     return f.render_to(surface, pos, text, color, shadow=theme.SHADOW if shadow else None,
-                       align=align)
+                       align=align, outline=theme.SHADOW if outline else None)
 
 
 def width(text, font="small"):
@@ -76,7 +77,7 @@ _scaled_cache = {}
 
 
 def digits(surface, pos, value, count=7, color=theme.TEXT, dim=theme.FAINT,
-           font="big", align="left", shadow=True, scale=1):
+           font="big", align="left", shadow=True, scale=1, outline=False):
     """Numero a `count` cifre con gli zeri iniziali attenuati (HUD, classifiche).
 
     `scale` > 1 ingrandisce a pixel interi (score dei risultati): l'immagine
@@ -114,9 +115,10 @@ def digits(surface, pos, value, count=7, color=theme.TEXT, dim=theme.FAINT,
     elif align == "right":
         x -= w
     sh = theme.SHADOW if shadow else None
+    ol = theme.SHADOW if outline else None
     if lead:
-        f.render_to(surface, (x, y), s[:lead], dim, shadow=sh)
-    f.render_to(surface, (x + lead * f.advance, y), s[lead:], color, shadow=sh)
+        f.render_to(surface, (x, y), s[:lead], dim, shadow=sh, outline=ol)
+    f.render_to(surface, (x + lead * f.advance, y), s[lead:], color, shadow=sh, outline=ol)
     return w
 
 

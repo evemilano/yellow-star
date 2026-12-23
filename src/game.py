@@ -196,7 +196,7 @@ class Game:
         else:
             self.ai_ship = None
             self.ai_player = None
-        self.view.reset()
+        self.view.reset(**({"biome": self.stage.biome} if self.campaign else {}))
         self._setup_view()
 
     def _setup_view(self):
@@ -483,29 +483,34 @@ class Game:
             missile_glyph=glyph(inp.MISSILE) if glyph else "M",
             bomb_glyph=glyph(inp.BOMB) if glyph else "B",
             flashes=self.flashes,
+            high_contrast=getattr(self.view, "high_contrast", False),
         )
 
     def draw(self, surface):
         """Frame della partita (mondo, effetti, HUD) su `surface` 640x360."""
-        self.view.draw(surface, self.world, overlay=self._overlay)
+        state = self.hud_state()
+        # lastre dell'HUD sotto gli sprite, testo e icone sopra il bloom
+        self.view.draw(surface, self.world, overlay=lambda s: self._overlay(s, state),
+                       under=lambda s: hud_mod.draw_hud_under(s, state))
 
     def _draw(self):
         """Disegna sulla surface logica della sessione (test, screenshot)."""
         self.draw(self.logical)
 
-    def _overlay(self, surf):
+    def _overlay(self, surf, state):
         """HUD e scritte sopra la scena (dopo il bloom: testo nitido)."""
         from src.ui import text as T
-        hud_mod.draw_hud(surf, self.hud_state())
+        hud_mod.draw_hud(surf, state, under=False)
         cx, cy = surf.get_width() // 2, surf.get_height() // 2
         lm = self.level_manager
         if lm.levelup_timer > 0 and (int(lm.levelup_timer * 6) % 2 == 0 or lm.levelup_timer < 1.5):
             T.draw(surf, (cx, cy - 50), S.HUD_LEVEL_UP.format(level=lm.level), C["ye3"], "big",
-                   align="center")
+                   align="center", outline=True)
         if self.game_over:
-            T.draw(surf, (cx, cy - 8), S.GAME_OVER, C["rd3"], "big", align="center")
+            T.draw(surf, (cx, cy - 8), S.GAME_OVER, C["rd3"], "big", align="center", outline=True)
         elif self.stage_cleared:
-            T.draw(surf, (cx, cy - 8), S.STAGE_CLEAR_BANNER, C["ye3"], "big", align="center")
+            T.draw(surf, (cx, cy - 8), S.STAGE_CLEAR_BANNER, C["ye3"], "big", align="center",
+                   outline=True)
         elif self.warning_timer > 0:
             # Avviso del boss: fascia lampeggiante con il nome
             if int(self.warning_timer * 4) % 2 == 0:
@@ -611,7 +616,7 @@ class Game:
         """Ricomincia il gioco: nuova partita del World e stato della sessione."""
         if reset_world:
             self.world.reset(seed)
-        self.view.reset()
+        self.view.reset(**({"biome": self.stage.biome} if self.campaign else {}))
         self._setup_view()
         if self.campaign:
             self.music = self.stage.music

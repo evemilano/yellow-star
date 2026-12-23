@@ -33,6 +33,12 @@ parte, con `flash`, `enrage` e `mk2`):
   l'Eclipse il cannone in orbita), 2 frame; il serpent usa i segmenti.
 Varianti `mk2`: palette degli incontri ripetuti (GLACIER, SKYHOLD, HYDRA).
 
+Danni (scafi, testa, segmenti e coda; nucleo e cannoni restano intatti):
+varianti `d1` e `d2` (`d1_flash`, `d1_enrage`, `d1_mk2`...), generate da
+assets_src/boss_damage.py sui frame qui sotto. L'Eclipse combina danno e fase
+come le percorre il combattimento: `d1`, `phase2_d1`, `phase2_d2`,
+`phase3_d2` (soglie in src/gfx/view.py `DAMAGE_STEPS`).
+
 Parti agganciate (animate a tempo dal renderer, ereditano la variante):
 - `boss_flame_m` / `boss_flame_l`: fiamme dei motori (magenta, escono a
   destra) alle ancore `flame<i>`.
@@ -43,6 +49,7 @@ import math
 from dataclasses import dataclass, field
 
 from assets_src import archetypes as A
+from assets_src import boss_damage as D
 from assets_src import forms as F
 from assets_src import ship as ship_src
 from tools import pixelkit as pk
@@ -699,6 +706,25 @@ def _body(name, frames, spec, fps, attach=(), anchors=None, hitbox=None, **kw):
                    attach=list(attach), group="boss", **kw)
 
 
+def _damage(name, frames, hitbox):
+    """Varianti `d<stadio>` di uno sprite a fase unica."""
+    return {f"d{s}": D.damaged(frames, name, s, hitbox) for s in D.STAGES}
+
+
+def _hull(name, frames, spec, fps, attach=(), anchors=None):
+    """Scafo con le varianti di danno e le ancore del fumo."""
+    an = {**(_spec_anchors(spec) if anchors is None else anchors), **D.smoke_anchors(name)}
+    return _body(name, frames, spec, fps, attach, an,
+                 variants=_damage(name, frames, spec["hitbox"]))
+
+
+def _serpent_part(name, frames, part, spec):
+    """Segmento o coda del serpent, coi danni."""
+    return BossDef(name=name, frames=frames, hitbox=part["hitbox"], flash=True, fps=5,
+                   swaps=_swaps(spec), group="boss", anchors=D.smoke_anchors(name),
+                   variants=_damage(name, frames, part["hitbox"]))
+
+
 def _core_def(name, frames, spec, **kw):
     w, h = len(frames[0][0]), len(frames[0])
     return BossDef(name=name, frames=frames, hitbox=(0, 0), flash=True, fps=8, outline=False,
@@ -716,12 +742,16 @@ def _turret_def(frame, spec, accent):
 
 def sprites():
     out = []
+    # le fiamme prendono la variante dello scafo: servono anche i nomi col danno
+    # (stessi pixel, l'atlas li tiene una volta sola)
+    flame_swaps = {"enrage": {"mg": "rd"}, "mk2": {"mg": "cy"}}
+    flame_swaps.update({f"d{s}_{v}": m for s in D.STAGES for v, m in tuple(flame_swaps.items())})
     for size in FLAMES:
         frames, origin = _flame(size)
         out.append(pk.SpriteDef(name=f"boss_flame_{size}", frames=frames, hitbox=(0, 0),
                                 outline=False, fps=15, anchors={"origin": origin},
                                 allow_orphans=True,
-                                swaps={"enrage": {"mg": "rd"}, "mk2": {"mg": "cy"}},
+                                swaps=flame_swaps,
                                 group="fx"))
     # Il nucleo (`_core`) e i cannoni (`_turret`) non sono agganciati allo
     # scafo: sono parti della simulazione e il renderer li disegna sui loro
@@ -731,42 +761,43 @@ def sprites():
     spec = B["frigate"]
     fa, fatt = _engines(spec, NOZZLES_FRIGATE)
     an = {**_spec_anchors(spec), **fa}
-    out.append(_body("boss_frigate", [_frigate(0), _frigate(1)], spec, 4, fatt, an))
+    out.append(_hull("boss_frigate", [_frigate(0), _frigate(1)], spec, 4, fatt, an))
     out.append(_core_def("boss_frigate_core", _core_frames(*spec["core"][2:], "mg"), spec))
     out.append(_turret_def("frigate", spec, "mg"))
     # Carrier
     spec = B["carrier"]
     fa, fatt = _engines(spec, NOZZLES_CARRIER)
     an = {**_spec_anchors(spec), **fa}
-    out.append(_body("boss_carrier", [_carrier(0), _carrier(1)], spec, 3, fatt, an))
+    out.append(_hull("boss_carrier", [_carrier(0), _carrier(1)], spec, 3, fatt, an))
     out.append(_core_def("boss_carrier_core", _core_frames(*spec["core"][2:], "or"), spec))
     out.append(_turret_def("carrier", spec, "or"))
     # Serpent (i cannoni sono i segmenti del corpo)
     spec = B["serpent"]
-    out.append(_body("boss_serpent", [_serpent_head(0), _serpent_head(1)], spec, 5))
+    out.append(_hull("boss_serpent", [_serpent_head(0), _serpent_head(1)], spec, 5))
     out.append(_core_def("boss_serpent_core", _core_frames(*spec["core"][2:], "mg"), spec))
-    seg = spec["segment"]
-    out.append(BossDef(name="boss_serpent_segment",
-                       frames=[_serpent_segment(0), _serpent_segment(1)],
-                       hitbox=seg["hitbox"], flash=True, fps=5,
-                       swaps=_swaps(spec), group="boss"))
-    tail = spec["tail"]
-    out.append(BossDef(name="boss_serpent_tail", frames=[_serpent_tail(0), _serpent_tail(1)],
-                       hitbox=tail["hitbox"], flash=True, fps=5,
-                       swaps=_swaps(spec), group="boss"))
+    out.append(_serpent_part("boss_serpent_segment", [_serpent_segment(0), _serpent_segment(1)],
+                             spec["segment"], spec))
+    out.append(_serpent_part("boss_serpent_tail", [_serpent_tail(0), _serpent_tail(1)],
+                             spec["tail"], spec))
     # Fortress
     spec = B["fortress"]
     fa, fatt = _engines(spec, NOZZLES_FORTRESS)
     an = {**_spec_anchors(spec), **fa}
-    out.append(_body("boss_fortress", [_fortress(0), _fortress(1)], spec, 3, fatt, an))
+    out.append(_hull("boss_fortress", [_fortress(0), _fortress(1)], spec, 3, fatt, an))
     out.append(_core_def("boss_fortress_core", _core_frames(*spec["core"][2:], "or"), spec))
     out.append(_turret_def("fortress", spec, "or"))
     # Eclipse: fase 1 base, fasi 2 e 3 come varianti
     spec = B["eclipse"]
     vswaps = {p: {"enrage": m} for p, m in spec["phase_enrage"].items()}
+    looks = {"phase2": [_eclipse(2)], "phase3": [_eclipse(3)]}
+    for var, phase, stage in (("d1", 1, 1), ("phase2_d1", 2, 1), ("phase2_d2", 2, 2),
+                              ("phase3_d2", 3, 2)):
+        looks[var] = D.damaged([_eclipse(phase)], "boss_eclipse", stage, spec["hitbox"], phase)
+        if phase > 1:
+            vswaps[var] = vswaps[f"phase{phase}"]
     out.append(_body("boss_eclipse", [_eclipse(1)], spec, 0,
-                     variants={"phase2": [_eclipse(2)], "phase3": [_eclipse(3)]},
-                     variant_swaps=vswaps))
+                     anchors={**_spec_anchors(spec), **D.smoke_anchors("boss_eclipse")},
+                     variants=looks, variant_swaps=vswaps))
     out.append(_turret_def("eclipse", spec, "vi"))
     out.append(_core_def("boss_eclipse_core", _eclipse_core_frames(1), spec,
                          variants={"phase2": _eclipse_core_frames(2),

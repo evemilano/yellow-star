@@ -47,7 +47,7 @@ MENU_DESC = {
     "ai_lab": "Train the neural network, watch it play, fly with it",
     "leaderboards": "Local high scores by mode and difficulty",
     "options": "Audio, video, controls and data",
-    "how_to_play": "Controls, pickups and weapons",
+    "how_to_play": "Controls, pickups, enemies and bosses",
     "credits": "Who made this",
     "quit": "Back to the desktop",
 }
@@ -76,6 +76,7 @@ HUD_LEVEL = "RANK"
 HUD_RANK = "RANK"
 HUD_AI = "AI"
 HUD_REC = "REC"
+HUD_LAST_LIFE = "LAST LIFE"
 HUD_DEMO = "AI DEMO"
 HUD_ALLY_DOWN = "ALLY DOWN"
 HUD_NO_GENOME = "NO COMPATIBLE AI GENOME - PLAYING SOLO"
@@ -102,7 +103,7 @@ QUIT_RUN_MESSAGE = "The current run ends and its score is lost."
 # ── Results / name entry / leaderboard ──
 RESULTS_TITLE = "RESULTS"
 RESULTS_SCORE = "SCORE"
-RESULTS_LEVEL = "LEVEL"
+RESULTS_LEVEL = "RANK"           # Endless: il rank del director, come nell'HUD
 RESULTS_TIME = "TIME"
 RESULTS_KILLS = "KILLS"
 RESULTS_ACCURACY = "ACCURACY"
@@ -231,6 +232,8 @@ OPT_VSYNC = "VSYNC"
 OPT_VSYNC_NOTE = "Applies after a restart"
 OPT_SHAKE = "SCREEN SHAKE"
 OPT_REDUCED_FLASHES = "REDUCED FLASHES"
+OPT_HIGH_CONTRAST = "HIGH CONTRAST"
+OPT_HIGH_CONTRAST_DESC = "Solid HUD panels, dimmed background, outlined ships and shots"
 OPT_BLOOM = "BLOOM"
 OPT_RECORD = "RECORD MY RUNS FOR THE AI"
 OPT_RECORD_DESC = "Solo runs are saved so the AI can learn from your moves"
@@ -268,28 +271,93 @@ DATA_SCORES_INFO = "Leaderboards: {count} scores saved"
 DATA_PATH_INFO = "Data folder: {path}"
 
 # ── How to play ──
+# I numeri tra graffe li mette src/scenes/info.py `howto_facts()`, che li legge
+# dalle costanti del gioco: non vanno scritti qui.
 HOWTO_TITLE = "HOW TO PLAY"
+HOWTO_TABS = ("BASICS", "PICKUPS", "THREATS", "BOSSES")
+HOWTO_NEXT = "NEXT PAGE"
+HOWTO_DONE = "DONE"
+HOWTO_PAGES = "PAGES"
 HOWTO_CONTROLS = "CONTROLS"
-HOWTO_PICKUPS = "PICKUPS"
-HOWTO_WEAPONS = "WEAPONS"
+HOWTO_KEYBOARD = "KEYBOARD"
+HOWTO_GAMEPAD = "GAMEPAD"
 HOWTO_MOVE = "MOVE"
 HOWTO_FIRE = "FIRE (HOLD)"
 HOWTO_MISSILE = "MISSILE"
 HOWTO_BOMB = "BOMB"
 HOWTO_PAUSE = "PAUSE"
+HOWTO_ALIVE = "STAYING ALIVE"
+HOWTO_ALIVE_LINES = (
+    "You start with {lives_easy} lives on Easy, {lives_normal} on Normal and {lives_hard} on Hard.",
+    "A hit costs one life. If your shield is up, it costs one shield point instead.",
+    "After a hit your ship blinks: nothing can hurt you for about {safe_s} seconds.",
+    "Losing a life clears the enemy shots, but your weapon drops one level (not on Easy).",
+    "On Easy, a hit that would cost a life sets off one of your bombs instead.",
+    "Extra lives come at {life_1} and {life_2} points, then every {life_step}. "
+    "You can hold {lives_cap}.",
+)
+HOWTO_UPGRADES = "UPGRADES"
 HOWTO_PICKUP_TEXT = {
-    "pickup_engine": "ENGINE  faster ship",
-    "pickup_weapon": "WEAPON  more and faster shots",
-    "pickup_shield": "SHIELD  absorbs hits",
-    "pickup_bomb": "BOMB  more bombs, bigger blast",
-    "pickup_missile": "MISSILE  +1 missile in stock",
+    "pickup_weapon": ("WEAPON", "More shots, faster fire"),
+    "pickup_engine": ("ENGINE", "A faster ship"),
+    "pickup_shield": ("SHIELD", "+1 shield; higher levels hold {shield_max}"),
+    "pickup_bomb": ("BOMB", "+1 bomb; higher levels hold {bombs_max}"),
+    "pickup_missile": ("MISSILE", "+1 missile, up to {missiles_max}"),
 }
-HOWTO_WEAPON_LINES = (
-    "Every 2 weapon levels add a shot: up to 5 at level 10.",
-    "Missiles plough through up to 5 enemies each.",
-    "Bombs clear the screen; at high levels they also freeze spawns",
-    "and wrap your ship in a protective field.",
-    "Upgrades drop from destroyed enemies. Each one goes up to level 10.",
+HOWTO_UPGRADE_LINES = (
+    "Shot-down enemies drop them, at least one every {pity} kills. Missiles float in every "
+    "{missile_s} seconds.",
+    "Upgrades stop at level {cap}. In Campaign the weapon limit rises with the stages, "
+    "up to {weapon_cap}.",
+    "A pickup past its limit gives you points.",
+)
+HOWTO_WEAPONS = "YOUR WEAPONS"
+HOWTO_WEAPON_TEXT = (
+    ("GUN", "{shots_max} shots at once at level {cap}. In Campaign, level {wings_level} adds "
+            "diagonal shots and level {plasma_level} adds stronger plasma."),
+    ("MISSILE", "Curves towards enemies ahead and flies through them: {missile_dmg} damage "
+                "in all. It ignores asteroids."),
+    ("BOMB", "Clears enemies, enemy shots and asteroids. Level {freeze_level} also delays new "
+             "enemies, level {double_level} doubles its points, level {field_level} shields you "
+             "for {field_s} seconds."),
+)
+HOWTO_WARNINGS = "READ THE WARNINGS"
+HOWTO_WARNING_LINES = (
+    "A red dashed line means an aimed shot or a charge is coming. Get off the line!",
+    "Not every shot is announced: Weavers and Bulwarks fire without a red line.",
+    "In Endless your RANK rises every {rank_s} seconds, and the waves get harder.",
+)
+HOWTO_ENEMIES = "ENEMIES"
+HOWTO_ENEMY_TEXT = {
+    "drone": ("DRONE", "Flies straight, never shoots"),
+    "weaver": ("WEAVER", "Waves up and down, shoots ahead"),
+    "diver": ("DIVER", "Cuts across and bounces off the edges"),
+    "charger": ("CHARGER", "Lines up with you, then charges"),
+    "gunner": ("GUNNER", "Stops and takes aim at you"),
+    "bulwark": ("BULWARK", "Tough. Always drops an upgrade"),
+}
+HOWTO_ELITE = "Elites wear other colors: twice the health, twice the points"
+HOWTO_ASTEROIDS = "ASTEROIDS"
+HOWTO_ASTEROID_LINES = (
+    "They soak up bullets: a small one takes {ast_s}, a medium one {ast_m}, a large one {ast_l}. "
+    "Plasma counts double.",
+    "Large ones break in two. Crashing into one does not destroy it.",
+)
+HOWTO_BOSS = "FIGHTING A BOSS"
+HOWTO_BOSS_LINES = (
+    "Aim at the glowing core, the weak point. Some cores close: wait until they open.",
+    "Grey sparks mean armor: that part soaks up your shots. Hit somewhere else.",
+    "Marks on the health bar are phases. At each one the boss changes attacks and is briefly invulnerable.",
+    "A thin line across the screen turns into a laser. Leave that height at once.",
+    "Bombs only scratch a boss, but they switch off its lasers.",
+    "Ramming does not hurt a boss, only you.",
+    "Take too long and the boss gets angry. Even longer, and it escapes.",
+)
+HOWTO_CAMPAIGN = "CAMPAIGN RULES"
+HOWTO_CAMPAIGN_LINES = (
+    "{stages} stages, each with a boss at the end. Lives and upgrades carry over.",
+    "Checkpoints: the start of the stage and the moment before the boss.",
+    "Out of lives? You have {continues} continues per run, but your score goes back to zero.",
 )
 
 # ── Credits ──
@@ -416,7 +484,7 @@ TRAINING_NA = "N/A"
 TRAINING_GAME_TOP = "GEN {gen}  GENOME {genome}/{total}  RUN {ep}/{eps}"
 TRAINING_GAME_RECORD = "RECORD {record}"
 TRAINING_GAME_SESSIONS = "HUMAN RUNS {n}"
-TRAINING_GAME_BOTTOM = "SCORE {score}  LIVES {lives}  LEVEL {level}  FRAME {frame}"
+TRAINING_GAME_BOTTOM = "SCORE {score}  LIVES {lives}  RANK {level}  FRAME {frame}"
 TRAINING_VALIDATION = "GEN {gen}  {phase}"
 TRAINING_VALIDATION_COUNT = "RUN {done} / {total}"
 TRAINING_PHASE_SHORT = {
