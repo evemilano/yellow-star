@@ -1,6 +1,7 @@
-"""Training NEAT dall'AI Lab: TrainingScene, TrainerUI e le schermate del trainer.
+"""Training dall'AI Lab: TrainingScene, TrainerUI e le schermate del trainer.
 
-Il trainer (src/neat_trainer.py) e' bloccante e non disegna: riceve una
+TRAIN FAST usa PpoTrainer (src/ppo_trainer.py), TRAIN WATCH NeatTrainer
+(src/neat_trainer.py). Il trainer e' bloccante e non disegna: riceve una
 `TrainerUI` con
 - `poll()`: svuota gli eventi con l'unico `App.pump()` e ritorna i comandi
   ('stop' per Esc/indietro/chiusura, 'dashboard' per il tasto D);
@@ -8,8 +9,9 @@ Il trainer (src/neat_trainer.py) e' bloccante e non disegna: riceve una
   640x360 e fa l'unico `App.present()`.
 
 View model ('kind'):
-- 'stats': schermata del training headless (fase, record, popolazione,
-  specie, grafico della fitness);
+- 'stats': schermata del training senza video (fase, record, grafico della
+  fitness; con `method` 'ppo' partite di allenamento e ultima sfida al
+  record, altrimenti popolazione e specie);
 - 'game': partita del training visuale (`env`: GameEnv con render; il
   disegno usa il suo WorldView) con le barre di generazione e genoma;
 - 'validation': avanzamento della validazione nel training visuale.
@@ -64,10 +66,11 @@ def draw_stats(surface, vm, app=None):
     x0, x1 = L.g(2), L.W - L.g(2)
     title = S.TRAINING_TITLE_FAST if vm.get("headless", True) else S.TRAINING_TITLE_WATCH
     T.draw(surface, (x0, L.g(1) + 4), title, theme.ACCENT, "big")
-    sub = [S.TRAINING_GENERATION.format(gen=vm["generation"]),
+    ppo = vm.get("method") == "ppo"
+    sub = [(S.TRAINING_ITERATION if ppo else S.TRAINING_GENERATION).format(gen=vm["generation"]),
            S.TRAINING_SESSION.format(time=fmt_time(vm.get("session_seconds", 0)))]
     if vm.get("gens_per_min"):
-        sub.append(S.TRAINING_RATE.format(rate=fmt_num(vm["gens_per_min"], 1)))
+        sub.append((S.TRAINING_ITERATION_RATE if ppo else S.TRAINING_RATE).format(rate=fmt_num(vm["gens_per_min"], 1)))
     T.draw(surface, (x1, L.g(1) + 5), "   ".join(sub), theme.MUTED, align="right")
 
     # Fase e avanzamento
@@ -83,7 +86,8 @@ def draw_stats(surface, vm, app=None):
                      (bar.x, bar.y, max(2, int(bar.width * done / total)), bar.height))
 
     _draw_tiles(surface, vm, pygame.Rect(x0, L.g(7), x1 - x0, L.g(9)))
-    _draw_chart(surface, vm.get("chart") or [], pygame.Rect(x0, L.g(17), x1 - x0, L.g(22) + 4))
+    _draw_chart(surface, vm.get("chart") or [], pygame.Rect(x0, L.g(17), x1 - x0, L.g(22) + 4),
+                ppo)
 
     fr = L.FOOTER
     path = vm.get("dashboard_path", "")
@@ -127,48 +131,72 @@ def _draw_tiles(surface, vm, rect):
     else:
         _tile(surface, cols[1], S.TRAINING_RECORD_PLAY, S.TRAINING_NA, theme.TEXT, "", "",
               theme.DIM)
-    # 3. Popolazione
+    # 3. Popolazione (NEAT) o partite di allenamento (PPO)
+    ppo = vm.get("method") == "ppo"
     tr = vm.get("trend")
     if vm.get("pop_mean") is None:
         trend, ct = "", theme.DIM
     elif tr is None:
-        trend, ct = S.TRAINING_TREND_WAIT.format(n=vm.get("trend_wait", 0)), theme.DIM
+        wait = S.TRAINING_GAMES_WAIT if ppo else S.TRAINING_TREND_WAIT
+        trend, ct = wait.format(n=vm.get("trend_wait", 0)), theme.DIM
     elif tr[0] >= 2:
         trend, ct = S.TRAINING_TREND_UP.format(pct=f"{tr[1]:+.0f}%"), theme.GOOD
     elif tr[0] <= -2:
         trend, ct = S.TRAINING_TREND_DOWN.format(pct=f"{tr[1]:+.0f}%"), theme.BAD
     else:
         trend, ct = S.TRAINING_TREND_FLAT, theme.DIM
-    _tile(surface, cols[2], S.TRAINING_POP, fmt_num(vm.get("pop_mean")), theme.TEXT,
-          S.TRAINING_POP_SUB, trend, ct)
+    sub = (S.TRAINING_GAMES_SUB.format(n=T.thousands(vm.get("games", 0))) if ppo
+           else S.TRAINING_POP_SUB)
+    _tile(surface, cols[2], S.TRAINING_GAMES if ppo else S.TRAINING_POP,
+          fmt_num(vm.get("pop_mean")), theme.TEXT, sub, trend, ct)
+    if ppo:
+        _draw_check(surface, vm.get("check") or {}, cols[3])
+        return
     # 4. Specie
     sp = vm.get("species")
     if sp:
         warn = sp["max_stag"] >= sp["limit"] - 3
         _tile(surface, cols[3], S.TRAINING_SPECIES, str(sp["n"]), theme.TEXT,
-              S.TRAINING_SPECIES_SUB.format(t=fmt_num(sp["threshold"], 2)),
+              S.TRAINING_SPECIES_SUB.format(t=fmt_num(sp["threshold"], 3)),
               S.TRAINING_SPECIES_SUB2.format(stag=sp["max_stag"], limit=sp["limit"]),
               theme.BAD if warn else theme.DIM)
     else:
         _tile(surface, cols[3], S.TRAINING_SPECIES, S.TRAINING_NA, theme.TEXT, "", "", theme.DIM)
 
 
+def _draw_check(surface, check, rect):
+    """Ultima sfida al record della rete in allenamento (PPO)."""
+    last = check.get("last")
+    value, line, color = S.TRAINING_NA, S.TRAINING_CHECK_NONE, theme.TEXT
+    if last:
+        value, line = fmt_num(last["estimate"]), ""
+        if last["gain"] is not None:
+            line = S.TRAINING_CHECK_GAIN.format(gain=f"{last['gain']:+,.0f}")
+        color = theme.GOOD if last["won"] else theme.TEXT
+    _tile(surface, rect, S.TRAINING_CHECK, value, color, line,
+          S.TRAINING_CHECK_NEXT.format(n=check.get("next", 0)), theme.DIM)
+
+
 _LEGEND_COLORS = {"good": theme.GOOD, "info": theme.INFO, "accent": theme.ACCENT}
 
 
-def _draw_chart(surface, chart, rect):
-    """Andamento: record (gradini), migliore della selezione (punti), media mobile."""
+def _draw_chart(surface, chart, rect, ppo=False):
+    """Andamento: record (gradini), migliore della selezione o sfida al record
+    (punti), media mobile."""
     theme.panel(surface, rect)
-    T.draw(surface, (rect.x + L.g(1), rect.y + L.g(1) - 2), S.TRAINING_CHART, theme.DIM)
+    T.draw(surface, (rect.x + L.g(1), rect.y + L.g(1) - 2), S.TRAINING_PPO_CHART if ppo else S.TRAINING_CHART,
+           theme.DIM)
     x = rect.right - L.g(1)
-    for label, key in reversed(S.TRAINING_LEGEND):
+    for label, key in reversed(S.TRAINING_PPO_LEGEND if ppo else S.TRAINING_LEGEND):
         x -= T.width(label)
         T.draw(surface, (x, rect.y + L.g(1) - 2), label, theme.MUTED)
         x -= 8
         surface.fill(_LEGEND_COLORS[key], (x, rect.y + L.g(1) + 1, 5, 2))
         x -= L.g(2)
     if len(chart) < 2:
-        T.draw(surface, rect.center, S.TRAINING_CHART_EMPTY, theme.DIM, align="center")
+        T.draw(surface, rect.center,
+               S.TRAINING_PPO_CHART_EMPTY if ppo else S.TRAINING_CHART_EMPTY, theme.DIM,
+               align="center")
         return
     gens = [c[0] for c in chart]
     means = [c[1] for c in chart]
@@ -318,6 +346,9 @@ class TrainingScene(Scene):
         try:
             if self.trainer_factory is not None:
                 trainer = self.trainer_factory(ui)
+            elif self.headless:
+                from src.ppo_trainer import PpoTrainer
+                trainer = PpoTrainer(ui=ui)
             else:
                 from src.neat_trainer import NeatTrainer
                 trainer = NeatTrainer(ui=ui)

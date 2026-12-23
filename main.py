@@ -68,7 +68,7 @@ def _sample_genome(tmp):
 
 
 def _sample_training_vm():
-    """View model d'esempio della schermata del training (solo per il PNG)."""
+    """View model d'esempio della schermata di TRAIN FAST (solo per il PNG)."""
     import math
     chart = []
     rec = None
@@ -77,14 +77,15 @@ def _sample_training_vm():
         val = mean * 1.6 + 120 * math.cos(g / 2)
         if rec is None or (g % 17 == 0):
             rec = max(rec or 0.0, val * 0.97)
-        chart.append((g, mean, rec, val if g % 2 == 0 else None))
-    return {"kind": "stats", "headless": True, "generation": 180, "session_seconds": 5025,
-            "gens_per_min": 1.4, "phase": "valutazione", "done": 136, "total": 200,
-            "record": 6234.5, "record_delta": ("improved", 412.0), "confirmation_seeds": 40,
+        chart.append((g, mean, rec, val if g % 10 == 0 else None))
+    return {"kind": "stats", "method": "ppo", "headless": True, "generation": 180, "session_seconds": 5025,
+            "gens_per_min": 1.4, "phase": "partite", "done": 38, "total": 56,
+            "record": 6234.5, "record_delta": ("improved", 412.0), "confirmation_seeds": 200,
             "record_stats": {"score": 7310, "surv": 171, "level": 9.4, "kills": 212.5,
                              "lives_lost": 2.1},
             "pop_mean": 3720.0, "trend": (3.1, 8.0), "trend_wait": 0,
-            "species": {"n": 7, "threshold": 1.85, "max_stag": 12, "limit": 25},
+            "games": 10080, "check": {"last": {"gain": 412.0, "estimate": 6234.5, "won": True},
+                                      "next": 10},
             "chart": chart, "dashboard_path": "dashboard/index.html"}
 
 
@@ -302,7 +303,7 @@ def take_shots(out_dir, seed=3):
                                      "record": 6234.5, "sessions": 3}, app)
     save("23_training_watch")
     training.draw_validation(app.logical, {"generation": 181, "phase": "conferma", "done": 17,
-                                           "total": 40, "record": 6234.5}, app)
+                                           "total": 200, "record": 6234.5}, app)
     save("24_training_validation")
     env.close()
 

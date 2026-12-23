@@ -2,8 +2,8 @@
 
 Voci: PLAY CO-OP WITH AI (disattivata senza genoma compatibile), WATCH AI
 PLAY (demo senza training: il genoma, o la politica a soglie se manca),
-TRAIN FAST (headless, con dialogo di conferma), TRAIN WATCH (visuale, con
-conferma), OPEN DASHBOARD (dashboard/index.html nel browser), HOW IT WORKS.
+TRAIN FAST (PPO senza video, con conferma; disattivata senza numpy), TRAIN
+WATCH (NEAT visuale, con conferma), OPEN DASHBOARD (dashboard/index.html nel browser), HOW IT WORKS.
 """
 
 import glob
@@ -57,11 +57,13 @@ class AiLabScene(MenuScene):
         self.sessions = count_sessions()
 
     def _items(self):
+        from src import ppo_trainer
         D = S.AILAB_DESC
         return [
             Button(S.AILAB_PLAY_COOP, "coop", enabled=self.ok, reason=self.reason, desc=D["coop"]),
             Button(S.AILAB_WATCH, "watch", desc=D["watch"]),
-            Button(S.AILAB_TRAIN_FAST, "train_fast", desc=D["train_fast"]),
+            Button(S.AILAB_TRAIN_FAST, "train_fast", enabled=ppo_trainer.available(),
+                   reason=S.AILAB_NO_NUMPY, desc=D["train_fast"]),
             Button(S.AILAB_TRAIN_WATCH, "train_watch", desc=D["train_watch"]),
             Button(S.AILAB_DASHBOARD, "dashboard", desc=D["dashboard"]),
             Button(S.AILAB_HOW, "how", desc=D["how"]),
@@ -122,7 +124,8 @@ class AiLabScene(MenuScene):
         if meta:
             rows.append((S.AILAB_RECORD, T.thousands(meta.get("validation_mean", 0)), theme.ACCENT))
             gen = meta.get("generation")
-            rows.append((S.AILAB_GENERATION, str(gen) if gen is not None else "-", theme.TEXT))
+            label = S.AILAB_ITERATION if meta.get("method") == "ppo" else S.AILAB_GENERATION
+            rows.append((label, str(gen) if gen is not None else "-", theme.TEXT))
             if stats:
                 rows.append((S.AILAB_AVG_SCORE, T.thousands(stats.get("score", 0)), theme.TEXT))
                 from settings import FPS

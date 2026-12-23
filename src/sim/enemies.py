@@ -8,7 +8,7 @@ nell'atlas):
 | drone | 1 | 100 | 1 | rettilineo, in formazione | nessuno |
 | weaver | 1 | 150 | 2 | sinusoide | colpo dritto |
 | diver | 1 | 150 | 2 | diagonale, rimbalza sui bordi (attraversa le corsie) | nessuno |
-| charger | 2 | 200 | 3 | entra seguendo la quota, sosta, telegraph 0.5 s, carica | nessuno |
+| charger | 2 | 200 | 3 | entra seguendo la quota (ogni Charger in una corsia sua), sosta, telegraph 0.5 s, carica | nessuno |
 | gunner | 3 | 300 | 4 | entra, sosta al 75% della larghezza (accanto agli altri Gunner della corsia), poi esce | mirato, telegrafato 0.5 s |
 | bulwark | 6 | 500 | 7 | lento | ventaglio da 3; drop garantito |
 
@@ -72,6 +72,9 @@ CHARGER_HOLD_X = 0.72          # frazione della larghezza dove si ferma
 CHARGER_TRACK = 1.0            # px per passo con cui segue la quota della nave
 CHARGER_AIM_TICKS = 20         # sosta seguendo la quota prima del telegraph
 CHARGER_CHARGE_SPEED = 5.0     # px per passo durante la carica
+CHARGER_LANE_GAP = 2           # px liberi in verticale tra due Charger
+CHARGER_YIELD = 2.0            # px per passo con cui chi arriva dopo lascia la corsia
+CHARGER_WAIT_TICKS = 40        # attesa massima di una corsia libera prima di mirare
 GUNNER_HOLD_X = 0.75           # sosta al 75% della larghezza
 GUNNER_SHOTS = 3               # colpi prima di andarsene (elite: +1)
 GUNNER_LEAVE_SPEED = 1.0
@@ -167,6 +170,7 @@ class Enemy(SimSprite):
             self.fy = self.y0
             self.rect.centery = round(self.fy)
         elif kind == "charger":
+            self._yield_side = 0          # verso in cui sta lasciando la corsia
             self.hold_x = SCREEN_WIDTH * CHARGER_HOLD_X
             self.charge_speed = min(CHARGE_SPEED_CAP, CHARGER_CHARGE_SPEED * speed_mult)
         elif kind == "gunner":
@@ -218,15 +222,72 @@ class Enemy(SimSprite):
             self.fy = SCREEN_HEIGHT - DIVER_MARGIN - half
             self.side = -1
 
+    def _lane_rivals(self):
+        """Quote degli altri Charger da cui tenersi lontano: (tutte, con precedenza).
+
+        Ha la precedenza chi e' entrato prima (ordine del gruppo) o ha gia'
+        agganciato la quota. Un Charger che carica ed e' gia' passato oltre
+        non conta piu'.
+        """
+        rivals = []
+        senior = []
+        older = True
+        locked = self.state in ("telegraph", "charge")
+        for e in self.world.enemies:
+            if e is self:
+                older = False
+            elif e.kind == "charger" and e.boss is None:
+                state = e.state
+                if state == "charge" and e.rect.right < self.rect.left:
+                    continue
+                rivals.append(e.fy)
+                if (older and not locked) or state in ("telegraph", "charge"):
+                    senior.append(e.fy)
+        return rivals, senior
+
     def _track(self, dt):
-        ty = self._target_y()
-        dy = ty - self.fy
+        """Segue la quota della nave senza entrare nella corsia di un altro Charger.
+
+        Due Charger che inseguono la stessa nave finivano uno sopra l'altro e
+        sembravano uno solo: ora tra i due restano sempre CHARGER_LANE_GAP px,
+        chi e' dietro si affianca. Se due sono gia' sulla stessa corsia
+        (entrati alla stessa quota) si sposta chi e' arrivato dopo. Ritorna
+        True se la corsia e' libera. Deterministico, senza RNG.
+        """
+        fy = self.fy
+        half = self.rect.height / 2
+        lo, hi = half, SCREEN_HEIGHT - half
+        gap = self.rect.height + CHARGER_LANE_GAP
+        rivals, senior = self._lane_rivals()
+
+        blocking = [y for y in senior if abs(y - fy) < gap]
+        if blocking:
+            side = self._yield_side
+            if side == 0:
+                # Dal lato in cui si trova gia'; a pari quota verso il centro
+                y = min(blocking, key=lambda v: abs(v - fy))
+                side = 1 if fy > y or (fy == y and fy < SCREEN_HEIGHT / 2) else -1
+            target = fy + side * CHARGER_YIELD * dt
+            if target < lo or target > hi or any(
+                    abs(y - fy) >= gap > abs(y - target) for y in senior):
+                side = -side        # bordo o altra corsia occupata: dall'altra parte
+                target = fy + side * CHARGER_YIELD * dt
+            self._yield_side = side
+            self.fy = max(lo, min(hi, target))
+            return False
+
+        self._yield_side = 0
+        dy = max(lo, min(hi, self._target_y())) - fy
         step = CHARGER_TRACK * dt
-        if dy > step:
-            dy = step
-        elif dy < -step:
-            dy = -step
-        self.fy += dy
+        dy = max(-step, min(step, dy))
+        target = fy + dy
+        for y in rivals:
+            # Mai piu' vicino di `gap` a un altro (chi e' gia' piu' vicino
+            # senza precedenza aspetta che l'altro si sposti)
+            if abs(y - target) < gap and abs(y - target) < abs(y - fy):
+                return True
+        self.fy = target
+        return True
 
     def _charger(self, dt, now):
         state = self.state
@@ -237,8 +298,9 @@ class Enemy(SimSprite):
                 self.state = "aim"
                 self.state_until = self.age + CHARGER_AIM_TICKS
         elif state == "aim":
-            self._track(dt)
-            if self.age >= self.state_until:
+            free = self._track(dt)
+            if self.age >= self.state_until and (
+                    free or self.age >= self.state_until + CHARGER_WAIT_TICKS):
                 # Quota agganciata: telegraph lungo la corsia, poi carica
                 self.state = "telegraph"
                 self._start_telegraph(0, self.rect.centery)

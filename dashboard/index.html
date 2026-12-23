@@ -233,6 +233,7 @@ details.card .body p { margin: 0 0 8px; }
 .params dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .empty { text-align: center; padding: 60px 20px; }
 .empty h2 { margin: 0 0 8px; }
+[hidden] { display: none !important; }
 footer { color: var(--faint); font-size: 12px; text-align: center; padding: 10px 24px 30px; }
 </style>
 </head>
@@ -241,11 +242,11 @@ footer { color: var(--faint); font-size: 12px; text-align: center; padding: 10px
   <div class="topbar-in">
     <div class="brand">
       <div class="logo">★</div>
-      <div><h1>AI Training</h1><p>Yellow Star · NEAT neuroevolution</p></div>
+      <div><h1>AI Training</h1><p id="subtitle">Yellow Star</p></div>
     </div>
     <div class="status" id="status"></div>
     <div class="controls">
-      <div class="seg" id="range" role="group" aria-label="Generations shown">
+      <div class="seg" id="range" role="group" aria-label="Points shown">
         <button data-r="50">Last 50</button><button data-r="200">Last 200</button><button data-r="all">All</button>
       </div>
       <button class="icon-btn" id="theme" title="Change theme">Theme: auto</button>
@@ -279,7 +280,7 @@ footer { color: var(--faint); font-size: 12px; text-align: center; padding: 10px
       <article class="card" id="c-kills"></article>
     </div>
 
-    <div class="section-title"><h2>Behaviour</h2><p>Habits of the top 10% of the generation compared with the population.</p></div>
+    <div class="section-title"><h2>Behaviour</h2><p id="behaviour-sub"></p></div>
     <div class="grid three" id="behaviour"></div>
 
     <div class="section-title"><h2>Where the fitness comes from</h2><p>How much each reward and each penalty weighs.</p></div>
@@ -288,17 +289,17 @@ footer { color: var(--faint); font-size: 12px; text-align: center; padding: 10px
       <article class="card" id="c-comp-time"></article>
     </div>
 
-    <div class="section-title"><h2>Species and diversity</h2><p>NEAT splits the population into species to protect new ideas.</p></div>
-    <div class="grid">
+    <div class="section-title neat-only"><h2>Species and diversity</h2><p>NEAT splits the population into species to protect new ideas.</p></div>
+    <div class="grid neat-only">
       <article class="card" id="c-species"></article>
       <article class="card" id="c-species-table"></article>
     </div>
 
-    <div class="section-title"><h2>Networks and timing</h2><p>Neural network complexity, imitation and training speed.</p></div>
+    <div class="section-title"><h2 id="nets-title"></h2><p id="nets-sub"></p></div>
     <div class="grid" id="nets"></div>
 
-    <div class="section-title"><h2>Last generation</h2><p id="top-sub">The 10 genomes with the highest fitness.</p></div>
-    <div class="grid one"><article class="card" id="c-top"></article></div>
+    <div class="section-title neat-only"><h2>Last generation</h2><p id="top-sub">The 10 genomes with the highest fitness.</p></div>
+    <div class="grid one neat-only"><article class="card" id="c-top"></article></div>
 
     <div class="section-title"><h2>Reading guide</h2><p>Training terms and parameters.</p></div>
     <div class="guide-grid" id="guide"></div>
@@ -318,6 +319,17 @@ function pref(key, value) {
   } catch (e) { return null; }
   return null;
 }
+
+/* ───────── metodo di training ─────────
+   TRAIN FAST scrive righe con method 'ppo' (un punto = un'iterazione, una rete
+   sola), TRAIN WATCH righe 'neat' (un punto = una generazione). La pagina
+   mostra il metodo dell'ultima sessione. */
+const isPpo = () => !!(S.data && S.data.static && S.data.static.method === 'ppo');
+const unit = () => isPpo() ? 'iteration' : 'generation';
+const Unit = () => isPpo() ? 'Iteration' : 'Generation';
+// statistiche "buone" delle partite: il 10% migliore in NEAT, tutte in PPO
+const topKey = () => isPpo() ? 'pop_stats' : 'top_stats';
+const topName = () => isPpo() ? 'Training games' : 'Top 10%';
 
 /* ───────── formattazione ───────── */
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
@@ -370,13 +382,14 @@ function trend(vals, k = 15) {
   return { z, pct, from: ma, to: mb, k, dir: z >= 2 ? 1 : z <= -2 ? -1 : 0 };
 }
 function trendBadge(t, better = 'up', d = 1) {
-  if (!t) return '<span class="badge na" title="At least 8 generations with the same fitness version are needed.">trend: not enough data</span>';
+  if (!t) return `<span class="badge na" title="At least 8 ${unit()}s with the same fitness version are needed.">trend: not enough data</span>`;
   const good = t.dir === 0 ? null : (t.dir > 0) === (better === 'up');
-  const cls = t.dir === 0 ? 'flat' : good ? 'good' : 'bad';
+  const neutral = t.dir === 0 || better === 'none';
+  const cls = neutral ? 'flat' : good ? 'good' : 'bad';
   const arrow = t.dir > 0 ? '↑' : t.dir < 0 ? '↓' : '→';
-  const word = t.dir === 0 ? 'stable' : good ? 'improving' : 'worsening';
+  const word = t.dir === 0 ? 'stable' : better === 'none' ? (t.dir > 0 ? 'rising' : 'falling') : good ? 'improving' : 'worsening';
   const pct = t.dir === 0 ? '' : ' ' + sgn(t.pct, 0) + '%';
-  const tip = `Mean of the last ${t.k} generations (${nf(t.to, d)}) against the previous ${t.k} (${nf(t.from, d)}). "Stable" means the difference is within the noise between generations.`;
+  const tip = `Mean of the last ${t.k} ${unit()}s (${nf(t.to, d)}) against the previous ${t.k} (${nf(t.from, d)}). "Stable" means the difference is within the noise between ${unit()}s.`;
   return `<span class="badge ${cls}" title="${esc(tip)}">${arrow} ${word}${pct}</span>`;
 }
 
@@ -537,7 +550,7 @@ function lineChart(host, cfg) {
       svgEl('circle', { cx: X, cy: sy(p.y), r: 4, fill: s.color, stroke: card, 'stroke-width': 2 }, marks);
       rows += tipRow(s.color, s.name, (s.fmt || tipFmt)(p.y));
     });
-    tip.innerHTML = `<div class="tip-h">Generation ${nf(x)}</div>${rows || '<span class="muted">no value</span>'}`;
+    tip.innerHTML = `<div class="tip-h">${Unit()} ${nf(x)}</div>${rows || '<span class="muted">no value</span>'}`;
     tip.hidden = false;
     placeTip(host, tip, ev);
   });
@@ -548,7 +561,7 @@ function lineChart(host, cfg) {
 function stackChart(host, cfg) {
   const f = frame(host, cfg.height || 250, cfg.ml || 50);
   const xs = cfg.xs;
-  if (xs.length < 2) return noData(host, 'At least two generations are needed.');
+  if (xs.length < 2) return noData(host, 'At least two ' + unit() + 's are needed.');
   const tot = xs.map((_, i) => cfg.layers.reduce((s, L) => s + (L.values[i] || 0), 0));
   let y1 = Math.max(...tot, 0);
   if (y1 <= 0) y1 = 1;
@@ -582,7 +595,7 @@ function stackChart(host, cfg) {
     const rows = cfg.layers.map(L => ({ L, v: L.values[i] || 0 })).filter(o => o.v > 0)
       .sort((a, b) => b.v - a.v).slice(0, cfg.tipMax || 12)
       .map(o => tipRow(o.L.color, o.L.name, nf(o.v, tdec))).join('');
-    tip.innerHTML = `<div class="tip-h">Generation ${nf(xs[i])}</div>${rows}<div class="tip-r" style="margin-top:4px"><span>${esc(cfg.totalLabel || 'Total')}</span><b>${nf(tot[i], tdec)}</b></div>`;
+    tip.innerHTML = `<div class="tip-h">${Unit()} ${nf(xs[i])}</div>${rows}<div class="tip-r" style="margin-top:4px"><span>${esc(cfg.totalLabel || 'Total')}</span><b>${nf(tot[i], tdec)}</b></div>`;
     tip.hidden = false;
     placeTip(host, tip, ev);
   });
@@ -666,7 +679,8 @@ const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k])
 function pts(H, fn) { return H.map(r => { let y = null; try { y = fn(r); } catch (e) { y = null; } return { x: r.gen, y: isNum(y) ? y : null }; }); }
 function prepHistory(data) {
   const byGen = new Map();
-  for (const r of data.history || []) byGen.set(r.gen, r);   // generazione ripetuta dopo una ripresa: vale l'ultima
+  const method = (data.static || {}).method || 'neat';
+  for (const r of data.history || []) if ((r.method || 'neat') === method) byGen.set(r.gen, r);   // generazione ripetuta dopo una ripresa: vale l'ultima
   return [...byGen.values()].sort((a, b) => a.gen - b.gen);
 }
 function inRange(all) {
@@ -710,6 +724,7 @@ const COMPONENTS_EN = {
   comp_near_misses: ["Near misses", "Threats that came within 30 px of the ship."],
   comp_pu_approach: ["Approaching power-ups", "Net seconds spent moving towards the nearest power-up (never negative)."],
   comp_shoot_penalty: ["Bursts fired", "Small cost per burst, against pointless constant fire."],
+  comp_ally: ["Teamwork", "Co-op runs only: upgrades taken from the ally ship and time spent on top of it."],
   comp_imitation: ["Player imitation", "Similarity to the best human runs beyond chance (from generation 10)."],
   // fitness v8 e precedenti
   comp_frames: ['Survival', 'Seconds played before the end of the episode.'],
@@ -734,6 +749,8 @@ const PHASES = {
   avvio: 'Starting training',
   rivalutazione: 'Re-checking the record on the confirmation runs',
   valutazione: 'Evaluating the genomes',
+  partite: 'Playing training games',
+  apprendimento: 'Learning from the games',
   validazione: 'Selecting the best on fixed runs',
   conferma: 'Confirming the record candidate',
   fermo: 'Stopped',
@@ -745,22 +762,22 @@ function renderStatus() {
   let pill, text = '', bar = '';
   if (L.phase === 'fermo') {
     pill = '<span class="pill"><span class="dot"></span>Stopped</span>';
-    text = `<span class="muted">stopped at ${clock(L.updated)} · last generation ${nf(L.gen - 1)}</span>`;
+    text = `<span class="muted">stopped at ${clock(L.updated)} · last ${unit()} ${nf(L.gen - 1)}</span>`;
   } else if (age > 180) {
     pill = '<span class="pill warn"><span class="dot"></span>No updates</span>';
     text = `<span class="muted">for ${dur(age)}: training may have closed without saving its state</span>`;
   } else {
     pill = '<span class="pill live"><span class="dot"></span>Running</span>';
-    text = `<span><b>Generation ${nf(L.gen)}</b> · ${esc(PHASES[L.phase] || L.phase)}</span>`;
+    text = `<span><b>${Unit()} ${nf(L.gen)}</b> · ${esc(PHASES[L.phase] || L.phase)}</span>`;
     if (L.total > 0) {
       const p = Math.min(100, L.done / L.total * 100);
       let eta = '';
-      if (L.phase === 'valutazione' && L.gen_start && L.done > 0) {
+      if ((L.phase === 'valutazione' || L.phase === 'partite') && L.gen_start && L.done > 0) {
         const el2 = (L.updated - L.gen_start) / 1000;
-        eta = ` · about ${dur(el2 / L.done * (L.total - L.done))} to validation`;
+        eta = ` · about ${dur(el2 / L.done * (L.total - L.done))} to ${L.phase === 'partite' ? 'learning' : 'validation'}`;
       }
       text += `<span class="muted num">${L.done}/${L.total}${eta}</span>`;
-      bar = `<div class="progress ${L.phase === 'valutazione' ? '' : 'val'}"><span style="width:${p.toFixed(1)}%"></span></div>`;
+      bar = `<div class="progress ${L.phase === 'valutazione' || L.phase === 'partite' ? '' : 'val'}"><span style="width:${p.toFixed(1)}%"></span></div>`;
     }
     if (L.session_start) text += `<span class="muted">session ${dur((L.updated - L.session_start) / 1000)}</span>`;
   }
@@ -768,12 +785,21 @@ function renderStatus() {
 }
 
 /* ───────── giudizio sintetico ───────── */
+/* PPO: esito dell'ultima sfida al record */
+function HlastConf(H) {
+  const r = H.slice().reverse().find(x => x.conf && isNum(x.conf.gain));
+  if (!r) return null;
+  const c = r.conf;
+  return c.won
+    ? { lv: 'good', t: `At iteration ${nf(r.gen)} the network beat the record by <b>${nf(c.gain)}</b> points over ${c.runs} test games and replaced it.` }
+    : { lv: 'info', t: `Last check (iteration ${nf(r.gen)}): ${sgn(c.gain)} against the record over ${c.runs} test games, ${c.gain > 0 ? 'better but still within the noise' : 'not better'}: the record stays.` };
+}
 function renderVerdict(all, D) {
   const fv = D.static.fitness_version;
   const H = all.filter(r => r.fv === fv);
   const el = $('#verdict');
   if (!H.length) {
-    el.innerHTML = `<div class="verdict-h"><span class="big">Waiting for the first generation</span></div><p class="muted">No generation has been completed yet with fitness v${fv}: the summary appears at the end of the first one.</p>`;
+    el.innerHTML = `<div class="verdict-h"><span class="big">Waiting for the first ${unit()}</span></div><p class="muted">No ${unit()} has been completed yet with fitness v${fv}: the summary appears at the end of the first one.</p>`;
     return;
   }
   const last = H[H.length - 1];
@@ -787,34 +813,45 @@ function renderVerdict(all, D) {
   const recDelta = isNum(last.record) && isNum(win[0].record) ? last.record - win[0].record : null;
   let recText = `<b>Validation record ${nf(last.record)}</b>. `;
   if (nImp) {
-    recText += `Improved ${nImp} ${nImp === 1 ? 'time' : 'times'} in the last ${win.length} generations`
+    recText += `Improved ${nImp} ${nImp === 1 ? 'time' : 'times'} in the last ${win.length} ${unit()}s`
       + (recDelta > 0 ? ` (${sgn(recDelta)})` : '') + '; last improvement '
-      + (since === 0 ? 'in this last generation.' : `${since} generations ago.`);
+      + (since === 0 ? `in this last ${unit()}.` : `${since} ${unit()}s ago.`);
   } else {
     recText += since === null
-      ? `No new record in the ${H.length} generations recorded with this fitness.`
-      : `No improvement in the last ${win.length} generations (the last one ${since} generations ago).`;
+      ? `No new record in the ${H.length} ${unit()}s recorded with this fitness.`
+      : `No improvement in the last ${win.length} ${unit()}s (the last one ${since} ${unit()}s ago).`;
   }
   const sinceEff = since === null ? H.length : since;
   items.push({ lv: sinceEff <= 20 ? 'good' : sinceEff <= 60 ? 'warn' : 'bad', t: recText });
   // popolazione
   const t = trend(H.map(r => get(r, 'fit.mean')));
-  if (!t) items.push({ lv: 'info', t: `At least 8 generations with this fitness are needed to estimate the population trend (now ${H.length}).` });
-  else if (t.dir > 0) items.push({ lv: 'good', t: `The mean fitness of the population is <b>improving</b>: ${sgn(t.pct, 0)}% in the last ${t.k} generations against the previous ${t.k}.` });
-  else if (t.dir < 0) items.push({ lv: 'bad', t: `The mean fitness of the population is <b>dropping</b>: ${sgn(t.pct, 0)}% in the last ${t.k} generations against the previous ${t.k}.` });
-  else items.push({ lv: 'warn', t: `The mean fitness of the population is <b>stable</b>: between the last ${t.k} generations and the previous ${t.k} the difference is within the noise of the runs.` });
+  const who = isPpo() ? 'The mean fitness of the training games' : 'The mean fitness of the population';
+  if (!t) items.push({ lv: 'info', t: `At least 8 ${unit()}s with this fitness are needed to estimate the trend (now ${H.length}).` });
+  else if (t.dir > 0) items.push({ lv: 'good', t: `${who} is <b>improving</b>: ${sgn(t.pct, 0)}% in the last ${t.k} ${unit()}s against the previous ${t.k}.` });
+  else if (t.dir < 0) items.push({ lv: 'bad', t: `${who} is <b>dropping</b>: ${sgn(t.pct, 0)}% in the last ${t.k} ${unit()}s against the previous ${t.k}.` });
+  else items.push({ lv: 'warn', t: `${who} is <b>stable</b>: between the last ${t.k} ${unit()}s and the previous ${t.k} the difference is within the noise of the runs.` });
   // come gioca il record
   const rs = get(D, 'snapshot.record.stats');
-  const maxS = D.static.max_episode_s;
+  const maxS = D.static.validation_episode_s ?? D.static.max_episode_s;
   if (rs) {
     let s = `In play the record scores <b>${nf(rs.score)} points</b> on average, survives <b>${nf(rs.surv)} s</b> out of ${nf(maxS)} and reaches level ${nf(rs.level, 1)} (${recSeeds(D.static)} fixed runs, ${nf(rs.lives_lost, 1)} lives lost on average).`;
     if (rs.surv >= 0.9 * maxS) s += ' It almost always reaches the end of the episode: longer runs will be needed to tell the best genomes apart.';
     items.push({ lv: 'info', t: s });
   }
   // abitudini da tenere d'occhio
-  const ts = last.top_stats || {};
-  if (ts.idle_pct > 25) items.push({ lv: 'warn', t: `The top 10% spend <b>${nf(ts.idle_pct)}% of the time standing still</b>, usually pushing against an edge.` });
-  if (ts.missiles > 0.5 && ts.missiles_fired < 0.5 * ts.missiles) items.push({ lv: 'warn', t: `The top 10% launch only ${nf(ts.missiles_fired, 1)} of the ${nf(ts.missiles, 1)} missiles they collect on average.` });
+  const ts = last[topKey()] || {};
+  const top = isPpo() ? 'In the training games the network' : 'The top 10%';
+  // stare fermi non e' un difetto: la politica di riferimento lo e' per meta'
+  // del tempo. E' un segnale solo se le navi sono quasi sempre ferme e muoiono
+  // presto come chi spara senza muoversi (~35-40 s)
+  if (ts.idle_pct > 85 && ts.surv < 45) items.push({ lv: 'warn', t: `${top} ${isPpo() ? 'stands' : 'stand'} still <b>${nf(ts.idle_pct)}% of the time</b> and ${isPpo() ? 'lasts' : 'last'} only ${nf(ts.surv)} s: no dodging.` });
+  if (ts.missiles > 0.5 && ts.missiles_fired < 0.5 * ts.missiles) items.push({ lv: 'warn', t: `${top} ${isPpo() ? 'launches' : 'launch'} only ${nf(ts.missiles_fired, 1)} of the ${nf(ts.missiles, 1)} missiles collected on average.` });
+  if (isPpo()) {
+    const p = last.ppo || {};
+    if (p.warmup) items.push({ lv: 'info', t: `Warm-up: in the first ${D.static.warmup_iterations} iterations only the critic learns; the network starts to change after that.` });
+    else if (p.kl > 30) items.push({ lv: 'warn', t: 'The network changed a lot in the last iteration: if the fitness drops at the same time, the training is unstable. The saved record is not affected.' });
+    if (HlastConf(H)) items.push(HlastConf(H));
+  } else {
   // diversita'
   const sp = last.species || {};
   const maxStag = D.static.max_stagnation;
@@ -823,18 +860,19 @@ function renderVerdict(all, D) {
   else if (sp.n > tMax) items.push({ lv: 'warn', t: `${sp.n} species, above the ${tMin}–${tMax} target: small species easily lose their best lines. The compatibility threshold raises itself to stop creating more; the extra ones disappear when they stop improving.` });
   else if (sp.max_stag >= maxStag - 3) items.push({ lv: 'warn', t: `${sp.n} species. At least one has not improved for ${sp.max_stag} generations: NEAT removes it at ${maxStag}, except the ${D.static.species_elitism} best, which stay protected.` });
   else items.push({ lv: 'good', t: `${sp.n} active species, none close to removal for stagnation (at most ${sp.max_stag} generations without improving out of ${maxStag}).` });
+  }
   // ritmo
   const secs = H.slice(-10).map(r => r.secs).filter(isNum);
-  if (secs.length) items.push({ lv: 'info', t: `A generation takes ${dur(mean(secs))} on average (last ${secs.length}), about ${nf(3600 / mean(secs))} generations per hour.` });
+  if (secs.length) items.push({ lv: 'info', t: `${isPpo() ? 'An iteration' : 'A generation'} takes ${dur(mean(secs))} on average (last ${secs.length}), about ${nf(3600 / mean(secs))} ${unit()}s per hour.` });
 
   let head, cls;
   if ((since !== null && since <= 20) || (t && t.dir > 0)) { head = 'Training is improving'; cls = 'good'; }
   else if (sinceEff > 60 && (!t || t.dir <= 0)) { head = 'Training has stalled'; cls = 'bad'; }
   else { head = 'Training is stable, with no clear recent progress'; cls = 'neutral'; }
   const versions = new Set(all.map(r => r.fv));
-  const note = versions.size > 1 ? `<p class="muted" style="margin:10px 0 0;font-size:12.5px">The charts include generations with different fitness versions (dashed lines “fitness v…”): values before and after a version change are not comparable. The summary uses version ${fv} only.</p>` : '';
+  const note = versions.size > 1 ? `<p class="muted" style="margin:10px 0 0;font-size:12.5px">The charts include ${unit()}s with different fitness versions (dashed lines “fitness v…”): values before and after a version change are not comparable. The summary uses version ${fv} only.</p>` : '';
   const icon = { good: '✓', bad: '!', warn: '!', info: 'i' };
-  el.innerHTML = `<div class="verdict-h"><span class="big">${head}</span><span class="tag ${cls}">generation ${nf(last.gen)}</span></div>`
+  el.innerHTML = `<div class="verdict-h"><span class="big">${head}</span><span class="tag ${cls}">${unit()} ${nf(last.gen)}</span></div>`
     + '<ul>' + items.map(it => `<li><span class="ic ${it.lv}">${icon[it.lv]}</span><span>${it.t}</span></li>`).join('') + '</ul>' + note;
 }
 
@@ -848,14 +886,14 @@ function renderKpis(all, H, D, C) {
   const recDelta = isNum(last.record) && ago && isNum(ago.record) ? last.record - ago.record : null;
   const span = ago ? last.gen - ago.gen : 0;
   const fitRoll = rolling(HV.map(r => get(r, 'fit.mean')));
-  const topRoll = rolling(HV.map(r => get(r, 'top_stats.score')));
+  const topRoll = rolling(HV.map(r => get(r, topKey() + '.score')));
   const Hv = H.filter(r => r.fv === fv);
   const cards = [
     {
       l: 'Validation record', v: nf(last.record),
-      s: span > 0 ? `<span style="color:${recDelta > 0 ? C.good : C.muted}">${recDelta > 0 ? sgn(recDelta) : 'no improvement'}</span> in the last ${span} gen` : `mean fitness on ${recSeeds(D.static)} fixed runs`,
+      s: span > 0 ? `<span style="color:${recDelta > 0 ? C.good : C.muted}">${recDelta > 0 ? sgn(recDelta) : 'no improvement'}</span> in the last ${span} ${isPpo() ? 'iter' : 'gen'}` : `mean fitness on ${recSeeds(D.static)} fixed runs`,
       sp: spark(Hv.map(r => r.record), C.record),
-      tip: `Mean fitness of the saved genome (best_genome.pkl, the one used in co-op) on the ${recSeeds(D.static)} confirmation runs, always the same and different from those that picked the candidate. It only rises when a genome really plays better: the most reliable measure of progress.`,
+      tip: `Mean fitness of the saved genome (best_genome.pkl, the one used in co-op) on the ${recSeeds(D.static)} confirmation runs, always the same and different from those that picked the candidate. It only rises when a network really plays better: the most reliable measure of progress.`,
     },
     {
       l: 'Record score', v: nf(rs.score), u: 'pts',
@@ -865,23 +903,28 @@ function renderKpis(all, H, D, C) {
     },
     {
       l: 'Record survival', v: nf(rs.surv), u: 's',
-      s: `of ${nf(D.static.max_episode_s)} s · level ${nf(rs.level, 1)}`,
+      s: `of ${nf(D.static.validation_episode_s ?? D.static.max_episode_s)} s · level ${nf(rs.level, 1)}`,
       sp: spark(Hv.map(r => get(r, 'record_stats.surv')), C.record),
       tip: `Seconds the record plays on average before losing every life, on the ${recSeeds(D.static)} confirmation runs (maximum: the episode length).`,
     },
     {
-      l: 'Population mean fitness', v: nf(fitRoll[fitRoll.length - 1]),
+      l: isPpo() ? 'Training games fitness' : 'Population mean fitness', v: nf(fitRoll[fitRoll.length - 1]),
       s: trendBadge(trend(HV.map(r => get(r, 'fit.mean')))),
       sp: spark(rolling(Hv.map(r => get(r, 'fit.mean'))), C.pop),
-      tip: 'Mean fitness of every genome, as a rolling mean of the last 10 generations (the runs change every generation, so a single value swings).',
+      tip: isPpo() ? 'Mean fitness of the solo training games, as a rolling mean of the last 10 iterations. The network plays them with some random variation in its moves, so it scores less than in the test games.' : 'Mean fitness of every genome, as a rolling mean of the last 10 generations (the runs change every generation, so a single value swings).',
     },
     {
-      l: 'Top 10% score', v: nf(topRoll[topRoll.length - 1]), u: 'pts',
-      s: trendBadge(trend(HV.map(r => get(r, 'top_stats.score')))),
-      sp: spark(rolling(Hv.map(r => get(r, 'top_stats.score'))), C.top),
-      tip: 'Mean score of the genomes with the highest fitness (10% of the population) in the training runs, rolling mean of 10 generations.',
+      l: isPpo() ? 'Training games score' : 'Top 10% score', v: nf(topRoll[topRoll.length - 1]), u: 'pts',
+      s: trendBadge(trend(HV.map(r => get(r, topKey() + '.score')))),
+      sp: spark(rolling(Hv.map(r => get(r, topKey() + '.score'))), C.top),
+      tip: isPpo() ? 'Mean game score of the solo training games, rolling mean of 10 iterations.' : 'Mean score of the genomes with the highest fitness (10% of the population) in the training runs, rolling mean of 10 generations.',
     },
-    {
+    isPpo() ? {
+      l: 'Games played', v: nf(last.games_total),
+      s: `${nf(D.static.games_per_iteration)} new games per iteration`,
+      sp: spark(Hv.map(r => r.games_total), C.val),
+      tip: 'Training games since this training began, over all its sessions. Every game is new.',
+    } : {
       l: 'Active species', v: nf(get(last, 'species.n')),
       s: `threshold ${nf(get(last, 'species.threshold'), 2)} · max stall ${nf(get(last, 'species.max_stag'))}/${nf(D.static.max_stagnation)}`,
       sp: spark(H.map(r => get(r, 'species.n')), C.val),
@@ -894,42 +937,45 @@ function renderKpis(all, H, D, C) {
 
 /* ───────── sezioni ───────── */
 function renderProgress(H, D, C, mk) {
-  let c = card('c-progress', 'Real progress: record and validated best',
-    D.static.confirmation_seeds
-      ? `Every generation the ${D.static.validation_top_k} genomes with the highest fitness replay the same ${D.static.validation_seeds} selection runs: the blue dots are the best. If it beats the record, it plays ${D.static.confirmation_seeds} more fixed confirmation runs (purple dots) and becomes the <b>record</b> (green line, the genome saved and used in co-op) only if it does better there too. The blue dots are optimistic: the best of ${D.static.validation_top_k} on ${D.static.validation_seeds} runs is often also the luckiest.`
+  const ppo = isPpo();
+  let c = card('c-progress', ppo ? 'Real progress: record and checks' : 'Real progress: record and validated best',
+    ppo ? `Every ${D.static.check_every} iterations the network, without random variation, plays up to ${D.static.confirmation_seeds} fixed test games against the <b>record</b> (green line, the network saved and used in co-op), compared game by game. It replaces the record only if it is better beyond the noise. The purple dots are the checks, on the scale of the record; a check stops early when the network is clearly behind.`
+    : D.static.confirmation_seeds
+      ? `Every generation the ${D.static.validation_top_k} genomes with the highest fitness replay the same ${D.static.validation_seeds} selection runs: the blue dots are the best. If it beats the record, it plays ${D.static.confirmation_seeds} more fixed confirmation runs (purple dots) and becomes the <b>record</b> (green line, the genome saved and used in co-op) only if it is better beyond the noise of the runs, compared game by game. The challenge stops early when the candidate is clearly behind. The blue dots are optimistic: the best of ${D.static.validation_top_k} on ${D.static.validation_seeds} runs is often also the luckiest.`
       : `Every generation the ${D.static.validation_top_k} genomes with the highest fitness replay the same ${D.static.validation_seeds} runs. The blue dots are the validated best of each generation; the green line is the <b>record</b>, the genome saved and used in co-op.`,
-    'Validation fitness does not include the imitation bonus and is computed on full runs, without early stops.');
+    ppo ? 'The test games are longer than the training ones and are never used to learn.' : 'Validation fitness does not include the imitation bonus and is computed on longer runs than training.');
   lineChart(c.body, {
     height: 290, markers: mk,
     series: [
-      { name: 'Best of selection', color: C.val, type: 'dots', points: pts(H, r => get(r, 'val.mean')) },
-      { name: 'Candidate confirmation', color: C.top, type: 'dots', points: pts(H, r => get(r, 'conf.mean')) },
+      ...(ppo ? [] : [{ name: 'Best of selection', color: C.val, type: 'dots', points: pts(H, r => get(r, 'val.mean')) }]),
+      { name: ppo ? 'Check' : 'Candidate confirmation', color: C.top, type: 'dots', r: ppo ? 4 : undefined, points: pts(H, r => ppo ? get(r, 'conf.estimate') : get(r, 'conf.mean')) },
       { name: 'Record', color: C.record, type: 'step', width: 2.6, points: pts(H, r => r.record) },
     ],
   });
-  legend(c.legend, [{ name: 'Record (best_genome.pkl)', color: C.record }, { name: 'Best of selection', color: C.val, kind: 'dot' }, { name: 'Candidate confirmation', color: C.top, kind: 'dot' }]);
+  legend(c.legend, [{ name: 'Record (best_genome.pkl)', color: C.record }, ...(ppo ? [] : [{ name: 'Best of selection', color: C.val, kind: 'dot' }]), { name: ppo ? 'Check' : 'Candidate confirmation', color: C.top, kind: 'dot' }]);
   const recNow = H.length ? H[H.length - 1].record : null;
   c.slot.innerHTML = isNum(recNow) ? `<span class="badge flat">record ${nf(recNow)}</span>` : '';
 
-  c = card('c-fitness', 'Population fitness',
-    `Every genome plays ${D.static.episodes_per_genome} new runs each generation (the same for all), so the curve swings: read the trend on the <b>rolling mean</b> (thick line). The band holds the central 80% of the genomes.`,
-    'Includes the imitation bonus. The generation maximum is often a lucky genome: that is why the record is decided in validation.');
+  c = card('c-fitness', ppo ? 'Training games fitness' : 'Population fitness',
+    ppo ? `Fitness of the solo games of each iteration (${D.static.games_per_iteration} new games, one in ${D.static.coop_every} in co-op and not counted here). The games always change, so the curve swings: read the trend on the <b>rolling mean</b> (thick line). The band holds the central 80% of the games.`
+    : `Every genome plays ${D.static.episodes_per_genome} new runs each generation (the same for all), so the curve swings: read the trend on the <b>rolling mean</b> (thick line). The band holds the central 80% of the genomes.`,
+    ppo ? 'The network tries random variations while it trains, so these values are lower than in the checks.' : 'Includes the imitation bonus. The generation maximum is often a lucky genome: that is why the record is decided in validation.');
   const fitRoll = rolling(H.map(r => get(r, 'fit.mean')));
   lineChart(c.body, {
     height: 260, markers: mk,
     series: [
       { name: 'Central 80% (10th–90th percentile)', color: C.pop, type: 'band', points: H.map(r => ({ x: r.gen, y0: get(r, 'fit.p10'), y1: get(r, 'fit.p90') })) },
-      { name: 'Generation maximum', color: C.faint, type: 'dots', r: 2, points: pts(H, r => get(r, 'fit.max')) },
+      ...(ppo ? [] : [{ name: 'Generation maximum', color: C.faint, type: 'dots', r: 2, points: pts(H, r => get(r, 'fit.max')) }]),
       { name: 'Mean', color: C.pop, width: 1.2, opacity: 0.55, points: pts(H, r => get(r, 'fit.mean')) },
-      { name: 'Rolling mean (10 gen)', color: C.pop, width: 3, points: H.map((r, i) => ({ x: r.gen, y: fitRoll[i] })) },
+      { name: 'Rolling mean (10)', color: C.pop, width: 3, points: H.map((r, i) => ({ x: r.gen, y: fitRoll[i] })) },
     ],
   });
-  legend(c.legend, [{ name: 'Rolling mean (10 gen)', color: C.pop }, { name: 'Generation mean', color: C.pop, opacity: 0.45 }, { name: 'Central 80%', color: C.pop, kind: 'band' }, { name: 'Maximum', color: C.faint, kind: 'dot' }]);
+  legend(c.legend, [{ name: 'Rolling mean (10)', color: C.pop }, { name: Unit() + ' mean', color: C.pop, opacity: 0.45 }, { name: 'Central 80%', color: C.pop, kind: 'band' }, ...(ppo ? [] : [{ name: 'Maximum', color: C.faint, kind: 'dot' }])]);
   c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, 'fit.mean'))));
 
   const rec = get(D, 'snapshot.record');
   c = card('c-seeds', 'The record runs',
-    'Fitness of the record in each of the fixed runs. Very different bars mean the result depends a lot on the run: a good genome must do well in all of them.',
+    'Fitness of the record in each of the fixed runs. Very different bars mean the result depends a lot on the run: a good network must do well in all of them.',
     'Selection and confirmation runs use fixed seeds, different from each other and outside the series used in training.');
   if (rec && rec.per_seed) {
     const vals = rec.per_seed;
@@ -940,57 +986,61 @@ function renderProgress(H, D, C, mk) {
     });
     const sd = Math.sqrt(variance(vals.filter(isNum)));
     c.slot.innerHTML = `<span class="badge flat">genome ${esc(String(rec.key))} · std dev ${nf(sd)}</span>`;
-  } else noData(c.body, 'The detail appears at the end of the first generation.');
+  } else noData(c.body, `The detail appears at the end of the first ${unit()}.`);
 }
 
 function renderGame(H, D, C, mk) {
   const fmtS = v => nf(v, 0) + ' s';
+  // NEAT: popolazione e 10% migliore; PPO: solo le partite di allenamento
+  const popLine = (k, extra) => isPpo() ? [] : [{ name: 'Population (mean)', color: C.faint, width: 1.6, points: pts(H, r => get(r, 'pop_stats.' + k)), ...extra }];
+  const topLine = (k, extra) => ({ name: topName(), color: C.top, width: 2.2, points: pts(H, r => get(r, topKey() + '.' + k)), ...extra });
+  const names = [{ name: 'Record', color: C.record }, { name: topName(), color: C.top }, ...(isPpo() ? [] : [{ name: 'Population', color: C.faint }])];
   let c = card('c-score', 'Score per run',
-    'Game score. "Top 10%" are the genomes with the highest fitness in the training runs; the record is measured on the fixed validation runs.');
+    isPpo() ? 'Game score. The training games are played with some random variation in the moves; the record is measured on the fixed test games.' : 'Game score. "Top 10%" are the genomes with the highest fitness in the training runs; the record is measured on the fixed validation runs.');
   lineChart(c.body, {
     height: 240, markers: mk, zero: true, series: [
-      { name: 'Population (mean)', color: C.faint, width: 1.6, points: pts(H, r => get(r, 'pop_stats.score')) },
-      { name: 'Top 10%', color: C.top, width: 2.2, points: pts(H, r => get(r, 'top_stats.score')) },
+      ...popLine('score'),
+      topLine('score'),
       { name: 'Record (validation)', color: C.record, type: 'step', width: 2.4, points: pts(H, r => get(r, 'record_stats.score')) },
     ],
   });
-  legend(c.legend, [{ name: 'Record', color: C.record }, { name: 'Top 10%', color: C.top }, { name: 'Population', color: C.faint }]);
-  c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, 'top_stats.score'))), 'up', 0);
+  legend(c.legend, names);
+  c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, topKey() + '.score'))), 'up', 0);
 
   c = card('c-surv', 'Survival',
-    `Seconds played before the run ends. In training a run ends at the maximum length (dashed), after ${D.static.early_stop_lives} lives lost (from generation ${D.static.early_stop_lives_gen}) or if the ship stands still for ${nf(D.static.early_stop_idle_pct)}% of the time and has lost a life. In validation it plays until the last life.`);
+    `Seconds played before the run ends: a run stops when the ship has no lives left or at the maximum length (${nf(D.static.max_episode_s)} s in training, dashed; ${nf(D.static.validation_episode_s ?? D.static.max_episode_s)} s in validation).`);
   lineChart(c.body, {
     height: 240, markers: mk, zero: true, unit: ' s', tipDec: 0, fmt: v => nf(v, 0),
     series: [
       { name: 'Maximum episode length', color: C.faint, width: 1.5, dash: '6 5', points: pts(H, r => r.max_s), fmt: fmtS },
-      { name: 'Population (mean)', color: C.faint, width: 1.6, points: pts(H, r => get(r, 'pop_stats.surv')), fmt: fmtS },
-      { name: 'Top 10%', color: C.top, width: 2.2, points: pts(H, r => get(r, 'top_stats.surv')), fmt: fmtS },
+      ...popLine('surv', { fmt: fmtS }),
+      topLine('surv', { fmt: fmtS }),
       { name: 'Record (validation)', color: C.record, type: 'step', width: 2.4, points: pts(H, r => get(r, 'record_stats.surv')), fmt: fmtS },
     ],
   });
-  legend(c.legend, [{ name: 'Record', color: C.record }, { name: 'Top 10%', color: C.top }, { name: 'Population', color: C.faint }, { name: 'Maximum length', color: C.faint, kind: 'dash' }]);
-  c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, 'top_stats.surv'))));
+  legend(c.legend, [...names, { name: 'Maximum length', color: C.faint, kind: 'dash' }]);
+  c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, topKey() + '.surv'))));
 
   c = card('c-level', 'Level reached',
     'The level rises with the score and brings faster, more numerous enemies. Reaching higher means handling a harder game.');
   lineChart(c.body, {
     height: 240, markers: mk, tipDec: 1, series: [
-      { name: 'Population (mean)', color: C.faint, width: 1.6, points: pts(H, r => get(r, 'pop_stats.level')) },
-      { name: 'Top 10%', color: C.top, width: 2.2, points: pts(H, r => get(r, 'top_stats.level')) },
+      ...popLine('level'),
+      topLine('level'),
       { name: 'Record (validation)', color: C.record, type: 'step', width: 2.4, points: pts(H, r => get(r, 'record_stats.level')) },
     ],
   });
-  legend(c.legend, [{ name: 'Record', color: C.record }, { name: 'Top 10%', color: C.top }, { name: 'Population', color: C.faint }]);
-  c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, 'top_stats.level'))));
+  legend(c.legend, names);
+  c.slot.innerHTML = trendBadge(trend(H.filter(r => r.fv === D.static.fitness_version).map(r => get(r, topKey() + '.level'))));
 
-  c = card('c-kills', 'Kills by weapon (top 10%)',
-    'Enemies destroyed per run by the top 10%, split by weapon: it shows whether the AI learns to use missiles and bombs too.');
+  c = card('c-kills', `Kills by weapon (${topName().toLowerCase()})`,
+    'Enemies destroyed per run, split by weapon: it shows whether the AI learns to use missiles and bombs too.');
   stackChart(c.body, {
     height: 240, xs: H.map(r => r.gen), markers: mk, totalLabel: 'Total kills',
     layers: [
-      { name: 'Bullets', color: C.val, values: H.map(r => get(r, 'top_stats.kills') || 0) },
-      { name: 'Missiles', color: C.pop, values: H.map(r => get(r, 'top_stats.missile_kills') || 0) },
-      { name: 'Bomb', color: C.top, values: H.map(r => get(r, 'top_stats.bomb_kills') || 0) },
+      { name: 'Bullets', color: C.val, values: H.map(r => get(r, topKey() + '.kills') || 0) },
+      { name: 'Missiles', color: C.pop, values: H.map(r => get(r, topKey() + '.missile_kills') || 0) },
+      { name: 'Bomb', color: C.top, values: H.map(r => get(r, topKey() + '.bomb_kills') || 0) },
     ],
   });
   legend(c.legend, [{ name: 'Bullets', color: C.val }, { name: 'Missiles', color: C.pop }, { name: 'Bomb', color: C.top }]);
@@ -999,17 +1049,18 @@ function renderGame(H, D, C, mk) {
 function renderBehaviour(H, D, C, mk) {
   const box = $('#behaviour');
   box.innerHTML = '';
+  $('#behaviour-sub').textContent = isPpo() ? 'Habits of the network in the training games.' : 'Habits of the top 10% of the generation compared with the population.';
   const fv = D.static.fitness_version;
   const HV = H.filter(r => r.fv === fv);
   const defs = [
-    { id: 'b-idle', t: 'Time standing still', k: 'idle_pct', unit: '%', better: 'down',
-      how: 'Share of the time the ship does not move, even when pushing against an edge. It is penalised (−15 per second): lower is better.' },
+    { id: 'b-idle', t: 'Time standing still', k: 'idle_pct', unit: '%', better: 'none',
+      how: 'Share of the time the ship does not move, even when pushing against an edge. Neither good nor bad by itself: the hand-written pilot, which plays well, stands still about half of the time.' },
     { id: 'b-acc', t: 'Accuracy', k: 'accuracy', unit: '%', better: 'up',
       how: 'Bursts that hit out of those fired.' },
     { id: 'b-lives', t: 'Lives lost per run', k: 'lives_lost', unit: '', better: 'down',
-      how: `In training a run stops at ${D.static.early_stop_lives} lives lost from generation ${D.static.early_stop_lives_gen}: values close to ${D.static.early_stop_lives} mean almost everyone dies before the maximum length.` },
+      how: 'Ships start with 3 lives and earn extra ones with the score, so good pilots can lose more than 3 in a long run.' },
     { id: 'b-missiles', t: 'Missiles: collected and launched', k: 'missiles_fired', unit: '', better: 'up', extra: 'missiles',
-      how: 'Missiles collected and launched per run (top 10%). If the launched line sits well below the collected one, the AI wastes its missiles.' },
+      how: 'Missiles collected and launched per run. If the launched line sits well below the collected one, the AI wastes its missiles.' },
     { id: 'b-bombs', t: 'Bombs used', k: 'bombs_used', unit: '', better: 'up',
       how: 'Bombs detonated per run: the bomb wipes the enemies on screen.' },
     { id: 'b-pu', t: 'Upgrades collected', k: 'powerups', unit: '', better: 'up',
@@ -1019,17 +1070,15 @@ function renderBehaviour(H, D, C, mk) {
     newCard(box, d.id);
     const c = card(d.id, d.t, d.how);
     const series = [
-      { name: 'Population', color: C.faint, width: 1.5, points: pts(H, r => get(r, 'pop_stats.' + d.k)) },
-      { name: d.extra ? 'Launched (top 10%)' : 'Top 10%', color: C.top, width: 2.2, points: pts(H, r => get(r, 'top_stats.' + d.k)) },
+      { name: d.extra ? 'Launched' : topName(), color: C.top, width: 2.2, points: pts(H, r => get(r, topKey() + '.' + d.k)) },
     ];
-    if (d.extra) {
-      series[0] = { name: 'Collected (top 10%)', color: C.pop, width: 1.8, dash: '5 4', points: pts(H, r => get(r, 'top_stats.' + d.extra)) };
-    }
+    if (d.extra) series.unshift({ name: 'Collected', color: C.pop, width: 1.8, dash: '5 4', points: pts(H, r => get(r, topKey() + '.' + d.extra)) });
+    else if (!isPpo()) series.unshift({ name: 'Population', color: C.faint, width: 1.5, points: pts(H, r => get(r, 'pop_stats.' + d.k)) });
     lineChart(c.body, { height: 170, ml: 44, yTicks: 3, zero: true, markers: mk, unit: d.unit, tipDec: 1, series });
     legend(c.legend, series.map(s => ({ name: s.name, color: s.color, kind: s.dash ? 'dash' : '' })));
     const last = HV[HV.length - 1];
-    const now = last ? get(last, 'top_stats.' + d.k) : null;
-    c.slot.innerHTML = `<span class="badge flat">${nf(now, 1)}${d.unit}</span> ` + trendBadge(trend(HV.map(r => get(r, 'top_stats.' + d.k))), d.better);
+    const now = last ? get(last, topKey() + '.' + d.k) : null;
+    c.slot.innerHTML = `<span class="badge flat">${nf(now, 1)}${d.unit}</span> ` + trendBadge(trend(HV.map(r => get(r, topKey() + '.' + d.k))), d.better);
   }
 }
 
@@ -1041,7 +1090,7 @@ function renderComposition(all, H, D, C, mk) {
   const rec = get(D, 'snapshot.record.comp');
   const pop = last ? last.comp_pop || {} : {};
   let c = card('c-comp', 'Fitness breakdown',
-    'Each row is a reward (green) or a penalty (red). Solid bar: the record, mean of the validation runs. Light bar: the population mean in the last generation. Hover the name for the explanation.');
+    'Each row is a reward (green) or a penalty (red). Solid bar: the record, mean of the validation runs. Light bar: the mean of the last ' + unit() + ' in training. Hover the name for the explanation.');
   if (!last && !rec) { noData(c.body); }
   else {
     const rows = comps.map(k => ({ ...enComponent(k), r: rec ? rec[k.key] ?? 0 : null, p: pop[k.key] ?? 0 }));
@@ -1051,7 +1100,7 @@ function renderComposition(all, H, D, C, mk) {
       if (!isNum(v) || v === 0) return `<div class="cb ${cls}"></div>`;
       return `<div class="cb ${cls}"><span class="${v < 0 ? 'neg' : 'pos'}" style="--w:${(Math.abs(v) / max * 50).toFixed(2)}%"></span></div>`;
     };
-    let html = '<div class="comp"><div class="comp-row head"><span>Component and weight</span><span class="bars-h"></span><span class="num">Record</span><span class="num">Population</span></div>';
+    let html = '<div class="comp"><div class="comp-row head"><span>Component and weight</span><span class="bars-h"></span><span class="num">Record</span><span class="num">' + (isPpo() ? 'Training' : 'Population') + '</span></div>';
     // componenti quasi nulli in entrambe le colonne: una riga riassuntiva
     const small = rows.filter(r => Math.abs(r.r || 0) < 0.5 && Math.abs(r.p) < 0.5);
     for (const r of rows.filter(r => !small.includes(r))) {
@@ -1067,16 +1116,16 @@ function renderComposition(all, H, D, C, mk) {
   }
 
   c = card('c-comp-time', 'How the main components change',
-    'Population mean per generation of the six heaviest components. It helps to see what the population is learning: for example more kills, fewer lives lost, less idling.');
+    `Training mean per ${unit()} of the six heaviest components. It helps to see what is being learnt: for example more kills or fewer lives lost.`);
   const top6 = comps.map(k => ({ ...enComponent(k), w: Math.abs(pop[k.key] || 0) })).sort((a, b) => b.w - a.w).slice(0, 6);
   const cols = [C.val, C.record, C.bad, C.pop, C.top, C.faint];
   const series = top6.map((k, i) => {
     const roll = rolling(H.map(r => get(r, 'comp_pop.' + k.key)), 5);
     return { name: k.label, color: cols[i], width: 2, points: H.map((r, j) => ({ x: r.gen, y: roll[j] })) };
   });
-  lineChart(c.body, { height: 300, markers: mk, zero: true, series, empty: 'No generation yet.' });
+  lineChart(c.body, { height: 300, markers: mk, zero: true, series, empty: `No ${unit()} yet.` });
   legend(c.legend, series.map(s => ({ name: s.name, color: s.color })));
-  c.slot.innerHTML = '<span class="badge flat">rolling mean 5 gen</span>';
+  c.slot.innerHTML = '<span class="badge flat">rolling mean of 5</span>';
 }
 
 function renderSpecies(H, D, C, mk) {
@@ -1114,7 +1163,19 @@ function renderSpecies(H, D, C, mk) {
 function renderNets(H, D, C, mk) {
   const box = $('#nets');
   box.innerHTML = '';
-  const defs = [
+  const ppo = isPpo();
+  $('#nets-title').textContent = ppo ? 'Learning' : 'Networks and timing';
+  $('#nets-sub').textContent = ppo ? 'Health of the learning process and training speed.' : 'Neural network complexity, imitation and training speed.';
+  const defs = ppo ? [
+    { id: 'n-critic', t: 'Critic accuracy', how: 'The critic is a second network that predicts how many points each situation is worth: 100% is a perfect prediction. It should climb in the first iterations and stay high: the network learns by comparing each move with this prediction.', unit: '%',
+      series: [{ name: 'Explained', color: C.val, fn: r => get(r, 'ppo.explained') * 100 }] },
+    { id: 'n-kl', t: 'Change per iteration', how: 'How much the network changes its choices in one iteration (KL divergence, thousandths). Small and steady is healthy; the update stops by itself above 15.',
+      series: [{ name: 'KL x 1000', color: C.pop, k: 'ppo.kl' }] },
+    { id: 'n-coop', t: 'Co-op games fitness', how: `Mean fitness of the training games flown beside a simulated human (one game in ${D.static.coop_every}): they end when the human dies, and taking their upgrades costs points. Few games per iteration, so it swings a lot.`,
+      series: [{ name: 'Co-op games', color: C.top, k: 'coop_fit' }] },
+    { id: 'n-time', t: 'Iteration time', how: 'Seconds to play the games and learn from them. It grows when the network survives longer; the iterations with a check take longer.', unit: ' s',
+      series: [{ name: 'Seconds', color: C.pop, k: 'secs' }] },
+  ] : [
     { id: 'n-nodes', t: 'Network nodes', how: 'Neurons per network (outputs included). NEAT starts from small networks and adds nodes only when they help.',
       series: [{ name: 'Mean', color: C.val, k: 'net.nodes_mean' }, { name: 'Maximum', color: C.faint, k: 'net.nodes_max', dash: '5 4' }] },
     { id: 'n-conns', t: 'Active connections', how: "Active links per network. Slow, steady growth is normal; an explosion without improvements points to bloated networks.",
@@ -1129,7 +1190,7 @@ function renderNets(H, D, C, mk) {
   for (const d of defs) {
     newCard(box, d.id);
     const c = card(d.id, d.t, d.how);
-    const series = d.series.map(s => ({ name: s.name, color: s.color, width: 2, dash: s.dash, points: pts(H, r => get(r, s.k)) }));
+    const series = d.series.map(s => ({ name: s.name, color: s.color, width: 2, dash: s.dash, points: pts(H, s.fn || (r => get(r, s.k))) }));
     lineChart(c.body, { height: 160, ml: 44, yTicks: 3, zero: true, markers: mk, unit: d.unit, tipDec: 1, series });
     legend(c.legend, series.map(s => ({ name: s.name, color: s.color, kind: s.dash ? 'dash' : '' })));
   }
@@ -1153,28 +1214,45 @@ function renderTop(D, C) {
 
 function renderGuide(D) {
   const s = D.static;
-  const g = [
+  const ppo = isPpo();
+  const g = ppo ? [
+    ['Iteration', `One round of learning: the network plays ${nf(s.games_per_iteration)} new games on all cores, learns from every move it made and starts again. There is one network, not a population.`],
+    ['PPO', 'Proximal Policy Optimization. While it trains, the network tries small random variations of its moves. The moves that went better than expected become more likely, the others less likely, in small steps so that one unlucky game cannot ruin what it already knows.'],
+    ['Network', `${nf(s.num_inputs)} values read from the game (ship state, danger and targets in the 7 lanes around the ship, enemies, power-ups, the ally ship), ${nf(s.hidden)} neurons, 5 commands (vertical and horizontal movement, fire, missile, bomb).`],
+    ['Critic', `A second network used only for training: it predicts how many points a situation is worth, so that a move can be judged by what follows it. In the first ${s.warmup_iterations} iterations of a new training only the critic learns.`],
+    ['Fitness', 'The score the network learns to raise: a sum of rewards and penalties (see the breakdown). It is not the game score, although it follows its trend.'],
+    ['Checks and record', `Every ${s.check_every} iterations the network plays up to ${s.confirmation_seeds} fixed test games, full length and without random variation, compared one by one with those of the record. It is saved in best_genome.pkl, which is also the co-op partner, only if the advantage is larger than the noise (95% confidence).`],
+    ['Co-op games', `One training game in ${s.coop_every} is flown as the second ship beside a simulated human: the game ends when the human dies, and taking their upgrades or flying on top of them costs points.`],
+    ['Trend and rolling mean', 'The rolling mean averages the last 10 iterations to remove the swings. The trend badge compares the last 15 iterations with the previous 15 and says "stable" when the difference is within the noise.'],
+    ['Fitness version', `It changes when the formula, the training game rules or the test games change (now v${s.fitness_version}). Values from different versions are not comparable.`],
+  ] : [
     ['Generation', `One cycle of evolution: all ${nf(s.pop_size)} genomes play, the best reproduce (with mutations and crossover) and form the next generation. The ${s.elitism} best of each species pass on unchanged.`],
-    ['Genome and network', 'A genome describes a neural network: 28 values read from the game as input (ship state, danger in the 7 lanes around the ship, enemies, power-ups), 5 commands as output (vertical and horizontal movement, fire, missile, bomb).'],
+    ['Genome and network', `A genome describes a neural network: ${nf(s.num_inputs)} values read from the game as input (ship state, danger and targets in the 7 lanes around the ship, enemies, power-ups, the ally ship), 5 commands as output (vertical and horizontal movement, fire, missile, bomb).`],
     ['Fitness', 'The score NEAT uses to choose who reproduces: a sum of rewards and penalties (see the breakdown). It is not the game score, although it follows its trend.'],
     ['Training runs', `Each generation uses ${s.episodes_per_genome} new runs, the same for every genome: comparing genomes is fair, but from one generation to the next the difficulty changes and the values swing.`],
     ['Validation and record', s.confirmation_seeds
-      ? `At the end of a generation the ${s.validation_top_k} genomes with the highest fitness play ${s.validation_seeds} fixed selection runs, full length and without bonus. If the best beats the record, it plays ${s.confirmation_seeds} more fixed confirmation runs: if it beats the record there too it is saved in best_genome.pkl, which is also the co-op partner. The record is measured on runs that did not pick the candidate, so it does not reward luck: it is the most reliable measure.`
+      ? `At the end of a generation the ${s.validation_top_k} genomes with the highest fitness play ${s.validation_seeds} fixed selection runs, full length and without bonus. If the best beats the record, it plays up to ${s.confirmation_seeds} more fixed confirmation runs, compared one by one with those of the record: it is saved in best_genome.pkl, which is also the co-op partner, only if the advantage is larger than the noise (95% confidence). A lucky genome rarely passes.`
       : `At the end of a generation the ${s.validation_top_k} genomes with the highest fitness play ${s.validation_seeds} fixed runs, full length and without bonus. If one beats the record it is saved in best_genome.pkl, which is also the co-op partner.`],
     ['Top 10%', 'The genomes with the highest fitness of the generation: they show where the good part of the population is heading, with less noise than the single maximum.'],
     ['Species', 'Groups of networks with a similar structure. Each genome competes mostly within its species: a new, barely trained network is not wiped out right away.'],
     ['Compatibility threshold', `How different two networks can be and still share a species. The trainer tunes it by itself to keep between ${speciesTarget(s)[0]} and ${speciesTarget(s)[1]} species: lower when there are fewer, higher when there are more.`],
     ['Stagnation', `Generations since the mean fitness of a species last improved its maximum. At ${s.max_stagnation} the species is removed, except the ${s.species_elitism} best.`],
-    ['Early stop', `In training a run ends early if the ship stands still for ${nf(s.early_stop_idle_pct)}% of the time after losing a life or, from generation ${s.early_stop_lives_gen}, after ${s.early_stop_lives} lives lost. The maximum length grows from ${s.min_episode_s} to ${s.max_episode_s} s over the first 50 generations.`],
+    ['Fitness estimate', 'A strong network can score very differently from one run to the next, so a few runs say little. The fitness of a genome blends its runs with what its parents are worth, and gets more precise for every generation it survives.'],
+    ['Co-op run', 'One training run in four is played as the second ship beside a simulated human: the run ends when the human dies, and taking their upgrades or flying on top of them costs points.'],
     ['Imitation', `From generation ${s.imitation_start_gen} each genome gets up to ${s.imitation_max_bonus} points if, in situations recorded from the human player, it picks moves and shots similar to theirs, beyond what chance would give.`],
     ['Trend and rolling mean', 'The rolling mean averages the last 10 generations to remove the swings. The trend badge compares the last 15 generations with the previous 15 and says "stable" when the difference is within the noise.'],
     ['Fitness version', `It changes when the formula, the training game rules or the validation runs change (now v${s.fitness_version}). Values from different versions are not comparable: in the charts the change is marked by a dashed line.`],
   ];
-  const params = [
+  const params = ppo ? [
+    ['Games per iteration', nf(s.games_per_iteration)], ['Co-op games', `1 in ${s.coop_every}`],
+    ['Parallel processes', nf(s.workers)], ['Check against the record', `every ${s.check_every} iterations`],
+    ['Test games', nf(s.confirmation_seeds)], ['Maximum game length', `${nf(s.max_episode_s)} s (test ${nf(s.validation_episode_s)} s)`],
+    ['Critic warm-up', `${s.warmup_iterations} iterations`], ['Fitness version', 'v' + s.fitness_version],
+  ] : [
     ['Genomes per generation', nf(s.pop_size)], ['Parallel processes', nf(s.workers)],
     ['Runs per genome', nf(s.episodes_per_genome)], ['Selection runs', nf(s.validation_seeds)],
     ['Record confirmation runs', s.confirmation_seeds ? nf(s.confirmation_seeds) : '–'],
-    ['Genomes validated per generation', nf(s.validation_top_k)], ['Target species', `${speciesTarget(s)[0]}–${speciesTarget(s)[1]}`], ['Maximum run length', `${s.min_episode_s} → ${s.max_episode_s} s`],
+    ['Genomes validated per generation', nf(s.validation_top_k)], ['Target species', `${speciesTarget(s)[0]}–${speciesTarget(s)[1]}`], ['Maximum run length', `${nf(s.max_episode_s)} s (validation ${nf(s.validation_episode_s ?? s.max_episode_s)} s)`],
     ['Removal for stagnation', `${s.max_stagnation} generations`], ['Protected species', nf(s.species_elitism)],
     ['Elitism per species', nf(s.elitism)], ['Fitness version', 'v' + s.fitness_version],
   ];
@@ -1185,10 +1263,12 @@ function renderGuide(D) {
 /* ───────── rendering complessivo ───────── */
 function renderAll() {
   const D = S.data;
-  const hasData = D && D.history && D.history.length;
+  const hasData = D && D.history && prepHistory(D).length;
   $('#empty').hidden = !!hasData;
   $('#content').hidden = !hasData;
   if (!hasData) return;
+  $('#subtitle').textContent = 'Yellow Star · ' + (isPpo() ? 'PPO reinforcement learning' : 'NEAT neuroevolution');
+  document.querySelectorAll('.neat-only').forEach(e => { e.hidden = isPpo(); });
   const C = palette();
   const all = prepHistory(D);
   const H = inRange(all);
@@ -1199,12 +1279,12 @@ function renderAll() {
   renderGame(H, D, C, mk);
   renderBehaviour(H, D, C, mk);
   renderComposition(all, H, D, C, mk);
-  renderSpecies(H, D, C, mk);
+  if (!isPpo()) renderSpecies(H, D, C, mk);
   renderNets(H, D, C, mk);
-  renderTop(D, C);
+  if (!isPpo()) renderTop(D, C);
   renderGuide(D);
   const first = all[0], last = all[all.length - 1];
-  $('#footer').textContent = `History: ${nf(all.length)} generations (from ${nf(first.gen)} to ${nf(last.gen)}) in ai/training_history.jsonl · data updated at ${clock(D.stamp)} · the page refreshes by itself every 3 seconds`;
+  $('#footer').textContent = `History: ${nf(all.length)} ${unit()}s (from ${nf(first.gen)} to ${nf(last.gen)}) in ai/training_history.jsonl · data updated at ${clock(D.stamp)} · the page refreshes by itself every 3 seconds`;
 }
 
 /* ───────── caricamento dei dati (tag script: funziona da file://) ───────── */

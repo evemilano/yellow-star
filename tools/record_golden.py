@@ -1,4 +1,4 @@
-"""Golden della simulazione: rete di sicurezza del nucleo (formato 3, rules v3).
+"""Golden della simulazione: rete di sicurezza del nucleo (formato 3, rules v4).
 
 Gioca GameEnv su SEEDS x POLICIES e, ogni CADENCE passi, registra un hash
 dello stato: tick, score, vite perse, rank, rect della nave, rect (con gli HP
@@ -15,6 +15,11 @@ regole: l'hash contiene l'osservazione e la politica a soglie la legge (gioca
 un'altra partita). Le politiche random e shoot non leggono l'osservazione:
 i loro hash calcolati senza l'osservazione (state_repr senza `o=`) e i
 valori finali sono rimasti identici prima e dopo il cambio.
+
+golden_v4.json (rules v4, OBS_VERSION 5): i Charger tengono ognuno la propria
+corsia, quindi lo stesso seed da' un'altra partita. L'osservazione v5 da sola
+non cambiava le partite: con le regole v3 tutti i 24 valori finali erano
+rimasti identici.
 
 Politiche (nessuna dipende da un genoma: con le regole v2 il genoma v2 non
 e' piu' compatibile e il golden v1 con il genoma congelato e' stato
@@ -50,7 +55,7 @@ if _ROOT not in sys.path:
 from tools._headless import init_headless  # noqa: E402
 
 GOLDEN_DIR = os.path.join(_ROOT, "tests", "golden")
-GOLDEN_PATH = os.path.join(GOLDEN_DIR, "golden_v3.json")
+GOLDEN_PATH = os.path.join(GOLDEN_DIR, "golden_v4.json")
 
 GOLDEN_FORMAT = 3
 SEEDS = (1, 2, 3, 7, 42, 123, 2024, 99991)
@@ -297,7 +302,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--record", action="store_true",
-                      help="registra (sovrascrive) tests/golden/golden_v3.json")
+                      help="registra (sovrascrive) tests/golden/golden_v4.json")
     mode.add_argument("--check", action="store_true",
                       help="confronta con il golden registrato")
     parser.add_argument("--golden", default=GOLDEN_PATH, help="percorso del golden")

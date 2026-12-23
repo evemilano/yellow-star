@@ -18,7 +18,7 @@ def test_logical_resolution_and_halved_constants():
     assert obs.LANE_HEIGHT == 20 and obs.LANE_RANGE == 320
     assert world.NEAR_MISS_DIST == 30
     assert SHIP_START_CENTERS[0] == (50, 180)
-    assert obs.OBS_VERSION == 4 and obs.OBS_SIZE == 36
+    assert obs.OBS_VERSION == 5 and obs.OBS_SIZE == 40
 
 
 def test_player_hitbox_fixed_across_weapon_levels():
@@ -245,7 +245,7 @@ def test_trainer_loads_v4_sessions_by_replay(monkeypatch, tmp_path):
     assert trainer._human_sessions_count == 2
     samples = trainer._imitation_samples
     assert samples and len(samples) == neat_trainer.IMITATION_SAMPLES_PER_SESSION
-    assert all(len(obs) == 36 for obs, _a, _w in samples)
+    assert all(len(obs) == trainer.config.genome_config.num_inputs for obs, _a, _w in samples)
 
 
 # ── renderer ──

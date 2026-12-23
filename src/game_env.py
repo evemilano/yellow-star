@@ -10,9 +10,10 @@ Wrapper sottile sul nucleo unico `src.sim.world.World` con una nave:
   scalata sullo schermo se e' piu' grande (training visuale)
 
 Le regole di gioco stanno solo in World: qui ci sono il reward per passo,
-il disegno, il partner scriptato opzionale (seconda nave del World guidata
-da una politica, per gli episodi "coop" del training) e due contatori della
-fitness che il World non tiene (missili e bombe sprecati). Gli attributi letti da trainer, golden e strumenti (gruppi di
+il disegno, il partner scriptato opzionale (l'altra nave del World guidata
+da una politica, per gli episodi "coop" del training) e i contatori della
+fitness che il World non tiene (missili e bombe sprecati, potenziamenti presi
+all'alleato e tempo passato addosso a lui). Gli attributi letti da trainer, golden e strumenti (gruppi di
 sprite, player, level_manager, contatori statistici) sono gli stessi
 oggetti del World; i contatori sono proprieta' che leggono World e nave 0.
 """
@@ -42,11 +43,14 @@ class GameEnv:
     """Ambiente di gioco steppabile per AI (una nave del World)."""
 
     def __init__(self, render=False, screen=None, fx=True, difficulty="normal",
-                 partner=None):
-        """`partner`: politica obs -> azioni della nave 1 (episodi coop del
-        training: src/ai/controller.py threshold_policy) o None (una nave).
-        La rete resta la nave 0, la primaria: l'episodio finisce quando perde
-        l'ultima vita; il partner eliminato smette di giocare."""
+                 partner=None, seat=0):
+        """`partner`: politica obs -> azioni dell'altra nave (episodi coop
+        del training: src/ai/controller.py scripted_human) o None (una nave).
+        `seat`: nave guidata da chi chiama step(), 0 o 1. In coop la rete e'
+        la nave 1 (seat=1) di un umano: l'episodio finisce quando l'umano
+        perde l'ultima vita (fine della partita) o quando la perde lei."""
+        if seat not in (0, 1) or (seat == 1 and partner is None):
+            raise ValueError("seat=1 richiede un partner")
         self.render_mode = render
         self.screen = screen
         self.partner = partner
@@ -57,10 +61,10 @@ class GameEnv:
         # (tools/balance_report.py)
         self.world = World(n_ships=2 if partner is not None else 1,
                            listen=render, difficulty=difficulty)
-        self._ship = self.world.ships[0]
-        self._partner_ship = self.world.ships[1] if partner is not None else None
-        self.missiles_wasted = 0
-        self.bombs_wasted = 0
+        self.seat = seat
+        self._ship = self.world.ships[seat]
+        self._partner_ship = self.world.ships[1 - seat] if partner is not None else None
+        self._reset_counters()
 
         # Stessi oggetti del World, come attributi d'istanza: il golden
         # (tools/record_golden.py) li trova con vars(env)
@@ -85,6 +89,16 @@ class GameEnv:
     score = _world_attr('score')
     done = _world_attr('done')
     bomb_freeze_until = _world_attr('bomb_freeze_until')
+
+    def _reset_counters(self):
+        self.missiles_wasted = 0
+        self.bombs_wasted = 0
+        # Coop: potenziamenti raccolti che erano dell'alleato (piu' vicino a
+        # lui per piu' di meta' del tempo in cui sono stati in gioco) e passi
+        # con le due navi sovrapposte
+        self.pickups_taken = 0
+        self.overlap_frames = 0
+        self._claims = {}       # potenziamento -> [passi dell'alleato, passi]
 
     # Stato e statistiche della nave (fitness: _compute_fitness)
     bomb_field_until = _ship_attr('bomb_field_until')
@@ -128,8 +142,7 @@ class GameEnv:
         """Reset completo del gioco (RNG del World da `seed`). Ritorna
         l'osservazione iniziale."""
         self.world.reset(seed)
-        self.missiles_wasted = 0
-        self.bombs_wasted = 0
+        self._reset_counters()
         if self.view is not None:
             self.view.reset()
         return self.get_observation()
@@ -151,7 +164,7 @@ class GameEnv:
             (observation, reward_delta, done)
         """
         world = self.world
-        if world.done:
+        if world.done or self._ship.eliminated:
             return self.get_observation(), 0.0, True
 
         ship = self._ship
@@ -175,9 +188,14 @@ class GameEnv:
 
         partner = self._partner_ship
         if partner is not None:
+            other = 1 - self.seat
             partner_actions = (None if partner.eliminated
-                               else self.partner(world.observation(1)))
-            done = world.step((actions, partner_actions))
+                               else self.partner(world.observation(other)))
+            self._track_claims()
+            done = world.step((partner_actions, actions) if self.seat
+                              else (actions, partner_actions))
+            self._score_teamwork()
+            done = done or ship.eliminated
         else:
             done = world.step((actions,))
 
@@ -229,9 +247,37 @@ class GameEnv:
 
         return self.get_observation(), reward, done
 
+    def _track_claims(self):
+        """A chi e' piu' vicino ogni potenziamento in gioco (coop)."""
+        partner = self._partner_ship
+        if partner.eliminated:
+            return
+        mx, my = self._ship.player.rect.center
+        ax, ay = partner.player.rect.center
+        for pu in self.world.powerups.spritedict:
+            if pu.ptype == 'missile':
+                continue
+            x, y = pu.rect.center
+            claim = self._claims.setdefault(pu, [0, 0])
+            claim[1] += 1
+            if (x - ax) ** 2 + (y - ay) ** 2 < (x - mx) ** 2 + (y - my) ** 2:
+                claim[0] += 1
+
+    def _score_teamwork(self):
+        """Potenziamenti tolti all'alleato e navi sovrapposte (coop)."""
+        rect = self._ship.player.rect
+        gone = [pu for pu in self._claims if not pu.alive()]
+        for pu in gone:
+            ally_steps, steps = self._claims.pop(pu)
+            if ally_steps * 2 > steps and rect.colliderect(pu.rect):
+                self.pickups_taken += 1
+        partner = self._partner_ship
+        if not partner.eliminated and rect.colliderect(partner.player.rect):
+            self.overlap_frames += 1
+
     def get_observation(self):
         """Osservazione dello stato corrente (build_observation, OBS_SIZE valori)."""
-        return self.world.observation(0)
+        return self.world.observation(self.seat)
 
     def _draw(self):
         """Renderizza il frame corrente (solo se render_mode=True).

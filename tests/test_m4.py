@@ -1,4 +1,4 @@
-"""M4: osservazione v4 (36 valori), fitness v9, partner scriptato, successive
+"""AI: osservazione v5 (40 valori), fitness v10, episodio coop, successive
 halving, versioni di genomi e checkpoint, prestazioni senza cambiare regole."""
 
 import gzip
@@ -31,23 +31,23 @@ def _obs(world, i=0):
 def test_obs_version_size_and_config():
     import configparser
     from src.neat_trainer import CONFIG_PATH
-    assert O.OBS_VERSION == 4 and O.OBS_SIZE == 36
+    assert O.OBS_VERSION == 5 and O.OBS_SIZE == 40
     cp = configparser.ConfigParser()
     cp.read(CONFIG_PATH)
     assert int(cp["DefaultGenome"]["num_inputs"]) == O.OBS_SIZE
-    assert O.IDX_TELEGRAPH == O.OBS_SIZE - 1
+    assert O.IDX_ALLY_CLOSER == O.OBS_SIZE - 1
 
 
 def test_obs_empty_world_values():
     world = _world()
     o = _obs(world)
-    assert len(o) == 36
+    assert len(o) == 40
     p = world.ships[0].player
     assert o[0] == pytest.approx(p.rect.centerx / 640) and o[1] == pytest.approx(p.rect.centery / 360)
     assert o[2] == pytest.approx(3 / 5)                    # Normal: 3 vite su LIVES_CAP
     assert o[7] == pytest.approx(1 / 30)                   # rank 1
     assert o[12:19] == [0.0] * 7 and o[19:26] == [0.0] * 7
-    assert o[26:] == [0.0] * 10
+    assert o[26:] == [0.0] * 14
 
 
 def test_obs_values_bounded_over_a_game():
@@ -57,7 +57,7 @@ def test_obs_values_bounded_over_a_game():
     world.director.next_hazard = 15 * 60
     for _ in range(3000):
         o = _obs(world)
-        assert len(o) == 36
+        assert len(o) == 40
         assert all(-1.0 <= v <= 1.0 for v in o[12:]), o
         assert all(0.0 <= v <= 1.0 for v in o[2:26])
         if world.step((threshold_policy(o),)):
@@ -131,12 +131,12 @@ def test_target_lanes_missile_value_and_screen_threat():
     o = _obs(world)
     k = O.IDX_TARGETS + 3 + 2
     assert o[k] > 0.0 and o[O.IDX_TARGETS + 3] == 0.0
-    assert o[O.IDX_MISSILE_VALUE] == 1.0                        # 6 HP >= 5
-    assert o[O.IDX_SCREEN_THREAT] == pytest.approx(1 / 30)
+    assert o[O.IDX_MISSILE_VALUE] == pytest.approx(6 / 11)      # hp / (hp + 5)
+    assert o[O.IDX_SCREEN_THREAT] == pytest.approx(1 / 16)
     world.enemies.empty()
     world.spawn_enemy("drone", p.rect.centery, x=300)
     o = _obs(world)
-    assert o[O.IDX_MISSILE_VALUE] == pytest.approx(1 / 5)
+    assert o[O.IDX_MISSILE_VALUE] == pytest.approx(1 / 6)
     assert o[O.IDX_TARGETS + 3] == pytest.approx(1 - (300 - 9 - p.rect.right) / 640, abs=0.01)
 
 
@@ -202,6 +202,22 @@ def test_observation_does_not_change_the_world():
     assert run(True) == run(False)
 
 
+def test_ally_slots():
+    from src.powerup import PowerUp
+    world = _world(n_ships=2)
+    a, b = (s.player for s in world.ships)
+    a.rect.center, b.rect.center = (100, 100), (164, 136)
+    k = O.IDX_ALLY
+    assert _obs(world, 0)[k:] == pytest.approx([1.0, 0.1, 0.1, 0.0])
+    assert _obs(world, 1)[k:] == pytest.approx([1.0, -0.1, -0.1, 0.0])
+    world.powerups.add(PowerUp(200, 136, "weapon"))          # vicino alla nave 1
+    assert _obs(world, 0)[O.IDX_ALLY_CLOSER] == 1.0
+    assert _obs(world, 1)[O.IDX_ALLY_CLOSER] == 0.0
+    world.ships[1].eliminated = True
+    assert _obs(world, 0)[k:] == [0.0] * 4
+    assert _obs(_world(), 0)[k:] == [0.0] * 4                # da soli
+
+
 # ── politica a soglie ────────────────────────────────────
 
 def test_threshold_policy_survives_on_normal():
@@ -231,17 +247,67 @@ def test_partner_episode_two_ships():
     env = GameEnv(partner=threshold_policy)
     assert len(env.world.ships) == 2
     o = env.reset(seed=3)
-    assert len(o) == 36
+    assert len(o) == 40
     for _ in range(900):
         o, _r, done = env.step({'shoot': True})
         if done:
             break
     partner = env.world.ships[1]
     assert partner.shots_fired > 0
-    # I contatori e il player di GameEnv sono della nave 0
+    # I contatori e il player di GameEnv sono della nave della rete
     assert env.player is env.world.ships[0].player
     assert env.shots_fired == env.world.ships[0].shots_fired
     env.close()
+
+
+def test_network_flies_as_second_ship():
+    """Nella coop la rete e' la nave 1: osservazione, contatori e fine partita."""
+    from src.ai.controller import scripted_human
+    from src.game_env import GameEnv
+    from src.powerup import PowerUp
+    with pytest.raises(ValueError):
+        GameEnv(seat=1)
+    env = GameEnv(partner=scripted_human, seat=1)
+    o = env.reset(seed=3)
+    human, mine = env.world.ships
+    assert env.player is mine.player and o == env.world.observation(1)
+    env.world.director.next_wave = env.world.director.next_hazard = 10 ** 9
+    # Un potenziamento sempre piu' vicino all'umano, preso dalla rete
+    human.player.rect.center = (300, 100)
+    mine.player.rect.center = (300, 300)
+    pu = PowerUp(304, 110, "weapon")
+    env.world.powerups.add(pu)
+    human.player.reset_position((300, 60))
+    env._track_claims()
+    env._track_claims()
+    mine.player.rect.center = pu.rect.center
+    pu.kill()
+    env._score_teamwork()
+    assert env.pickups_taken == 1
+    human.player.rect.center = mine.player.rect.center
+    env._score_teamwork()
+    assert env.overlap_frames == 1 and env.pickups_taken == 1
+    # La nave della rete eliminata chiude l'episodio, come la morte dell'umano
+    mine.eliminated = True
+    assert env.step({})[2] is True
+    env.reset(seed=3)
+    assert env.pickups_taken == env.overlap_frames == 0
+    env.world.ships[0].player.lives = 1
+    env.world.ships[0].player.shield_hp = 0
+    env.world._take_hit(env.world.ships[0], env.world.now_ms(), 'bullet')
+    assert env.step({})[2] is True
+    env.close()
+
+
+def test_scripted_human_ignores_the_ally():
+    from src.ai.controller import scripted_human, threshold_policy
+    world = _world(n_ships=2)
+    a, b = (s.player for s in world.ships)
+    a.rect.center = b.rect.center = (100, 180)
+    o = _obs(world, 1)
+    assert threshold_policy(o)['vertical'] != 0        # si scosta dall'alleata
+    assert scripted_human(o)['vertical'] == 0
+    assert scripted_human(o)['bomb'] is False
 
 
 def test_wasted_missiles_and_bombs():
@@ -273,7 +339,7 @@ def test_wasted_missiles_and_bombs():
     env.close()
 
 
-# ── fitness v9 ───────────────────────────────────────────
+# ── fitness v10 ───────────────────────────────────────────
 
 def test_fitness_components_are_the_compute_keys_and_english():
     from src import neat_trainer as nt
@@ -294,7 +360,7 @@ def test_fitness_components_are_the_compute_keys_and_english():
         for text in (label, weight, desc):
             assert all(32 <= ord(c) <= 126 for c in text), text
             assert not italian.search(text), text
-    assert nt.FITNESS_VERSION == 9
+    assert nt.FITNESS_VERSION == 10
     # La dashboard ha le stesse voci inglesi
     with open(os.path.join(os.path.dirname(nt.__file__), "..", "dashboard", "index.html"),
               encoding="utf-8") as f:
@@ -304,7 +370,7 @@ def test_fitness_components_are_the_compute_keys_and_english():
 
 
 def test_fitness_rewards_survival_and_kills_over_dying():
-    """Ordine della fitness v9 sulle politiche di riferimento (8 seed)."""
+    """Ordine della fitness v10 sulle politiche di riferimento (8 seed)."""
     from src import neat_trainer as nt
     from src.game_env import GameEnv
     from tools.record_golden import make_policy
@@ -326,34 +392,20 @@ def test_fitness_rewards_survival_and_kills_over_dying():
     assert mean_fitness("threshold") > mean_fitness("shoot") + 2000
 
 
-def test_early_stop_spares_still_ships_that_are_not_hit():
-    """Nel percorso del training (_run_episode con early stop) la politica a
-    soglie, ferma il 90% dei primi secondi, non viene fermata per inattivita'
-    e batte ogni politica costante; una nave ferma che viene colpita si ferma
-    prima della fine dell'episodio."""
+def test_training_episodes_are_never_cut_short():
+    """Un episodio di training e uno di validazione con lo stesso seed danno
+    la stessa fitness fino alla durata del primo: niente early stop, e stare
+    fermi non costa (la v9 fermava la politica a soglie a ~29 s)."""
     from src import neat_trainer as nt
     from src.ai.controller import threshold_policy
-
-    def th(obs):
-        a = threshold_policy(obs)
-        return [a['vertical'], a['horizontal'], 1 if a['shoot'] else -1,
-                1 if a['missile'] else -1, 1 if a['bomb'] else -1]
-
-    still = lambda obs: [0, 0, 1, -1, -1]
-    frames = 40 * 60
-    seeds = nt._generation_seeds(20)[:2]
-    th_runs = [nt._run_episode(th, s, frames, 20) for s in seeds]
-    still_runs = [nt._run_episode(still, s, frames, 20) for s in seeds]
-    assert all(st['frame_count'] > 20 * 60 for _f, st in th_runs)
-    assert min(f for f, _ in th_runs) > max(f for f, _ in still_runs)
-
-    class Fake:
-        idle_frames = 590
-        lives_lost = 0
-    fake = Fake()
-    assert not nt._early_stop(fake, 600, 0)      # fermo ma mai colpito
-    fake.lives_lost = 1
-    assert nt._early_stop(fake, 600, 0)          # fermo e colpito
+    from tools.imitate import _targets
+    th = lambda obs: _targets(threshold_policy(obs))     # noqa: E731
+    assert not hasattr(nt, '_early_stop')
+    for seed in (20000, 20001):
+        _f, st = nt._run_episode(th, seed, 60 * 60)
+        assert st['frame_count'] == 60 * 60 or st['lives_lost'] >= 3
+    assert 'comp_idle' not in st
+    assert nt.VALIDATION_MAX_FRAMES >= nt.MAX_FRAMES_PER_EPISODE
 
 
 def test_rank_component_is_continuous():
@@ -407,8 +459,8 @@ def test_eval_genomes_successive_halving(monkeypatch, trainer_paths):
     """Tutti giocano il primo turno, la meta' migliore anche il secondo."""
     import neat
     from src import neat_trainer as nt
-    monkeypatch.setattr(nt, "MIN_FRAMES_PER_EPISODE", 240)
     monkeypatch.setattr(nt, "MAX_FRAMES_PER_EPISODE", 240)
+    monkeypatch.setattr(nt, "VALIDATION_MAX_FRAMES", 240)
     monkeypatch.setattr(nt, "VALIDATION_SEEDS", (10 ** 9,))
     monkeypatch.setattr(nt, "CONFIRMATION_SEEDS", (10 ** 9 + 1000,))
     trainer = nt.NeatTrainer()
@@ -433,7 +485,7 @@ def test_eval_genomes_successive_halving(monkeypatch, trainer_paths):
 def _save_checkpoint(trainer, pop, path, obs_version):
     config = trainer.config
     config.obs_version = obs_version
-    config.fitness_version = 9
+    config.fitness_version = 10
     with gzip.open(path, "w") as f:
         pickle.dump((5, config, pop.population, pop.species, random.getstate()), f)
 
@@ -443,14 +495,14 @@ def test_checkpoints_and_genomes_of_other_obs_version_are_ignored(trainer_paths)
     from src import neat_trainer as nt
     trainer = nt.NeatTrainer()
     pop = neat.Population(trainer.config)
-    _save_checkpoint(trainer, pop, nt.CHECKPOINT_PREFIX + "7", 3)
+    _save_checkpoint(trainer, pop, nt.CHECKPOINT_PREFIX + "7", 4)
     assert trainer._find_latest_checkpoint() == (None, None)
-    _save_checkpoint(trainer, pop, nt.CHECKPOINT_PREFIX + "5", 4)
+    _save_checkpoint(trainer, pop, nt.CHECKPOINT_PREFIX + "5", 5)
     path, cfg = trainer._find_latest_checkpoint()
-    assert path.endswith("neat-checkpoint-5") and cfg.obs_version == 4
+    assert path.endswith("neat-checkpoint-5") and cfg.obs_version == 5
 
     genome = next(iter(pop.population.values()))
-    genome.obs_version = 3
+    genome.obs_version = 4
     with open(nt.BEST_GENOME_PATH, "wb") as f:
         pickle.dump(genome, f)
     trainer._init_validation_record(trainer.config)
@@ -458,7 +510,7 @@ def test_checkpoints_and_genomes_of_other_obs_version_are_ignored(trainer_paths)
 
 
 def test_coop_works_with_a_saved_genome(monkeypatch, trainer_paths):
-    """Un genoma salvato dal trainer (obs_version 4) abilita la coop."""
+    """Un genoma salvato dal trainer (obs_version 5) abilita la coop."""
     import neat
     from src import neat_trainer as nt
     from src.scenes import common
